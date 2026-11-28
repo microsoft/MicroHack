@@ -1,0 +1,6 @@
+# Your lab values and Work IQ keys (written by create-env.sh / create-env.ps1)
+.env
+.env.tmp
+.venv/
+**/__pycache__/
+**/.ipynb_checkpoints/

@@ -15,16 +15,15 @@ Duration: 35 min
 ## Reference notebook
 
 This challenge is driven by
-[`challenges/workshop/8. publish-and-use-a2a-endpoint.ipynb`](../../challenges/workshop/8.%20publish-and-use-a2a-endpoint.ipynb).
+`challenges/workshop/8. publish-and-use-a2a-endpoint.ipynb`.
 The notebook is the upstream Citadel workshop notebook (unchanged apart from its
 setup cell, which now also reads configuration from the environment) and is the
 authoritative solution — it contains the working code, the expected output, and its own
 `📊 Results Summary` cell.
 
-Participants must first bridge the lab-dashboard credentials into a local azd environment
-with [`labautomation/setup-notebook-env.ps1`](../../labautomation/setup-notebook-env.ps1),
-because the notebook reads its configuration via `azd env get-value`. See
-[labautomation/README.md → Notebook Environment Setup](../../labautomation/README.md#notebook-environment-setup).
+Participants first create `challenges/workshop/.env` with `make_env.py` (see
+[Challenge 1, Part A](../../challenges/challenge-01.md#part-a--set-up-your-notebook-environment-15-min)).
+The notebook reads its configuration from `.env` and falls back to `azd env get-value`.
 
 ## Expected end state
 
@@ -35,26 +34,33 @@ because the notebook reads its configuration via `azd env get-value`. See
 
 ## 🛠️ Task-by-task walkthrough
 
-<!-- TODO(author): Narrate the solution here.
-     Suggested structure, mirroring the sibling labs:
-       ### Task 1 · <what the participant does>
-       - the exact cells/commands to run
-       - the output that proves it worked
-       - why it matters for AI governance
-     Keep the notebook as the source of truth; this file explains and de-risks it. -->
+### Task 1 · Create the agent and its A2A endpoint
 
-_Walkthrough narrative to be written._
+- The notebook resolves the spoke Foundry account from `A2A_FOUNDRY_ACCOUNT_NAME` in `.env`,
+  turns public network access on, and creates the `hr-assistant` prompt agent on `gpt-4.1`.
+  The create cell can retry a few times with `403 Public access is disabled` while the network
+  change propagates.
+- Steps 6 to 8 enable the A2A endpoint and verify the agent card (protocol versions 0.3 and 1.0).
+
+### Task 2 · Network posture
+
+- Step 9 finds no private endpoint in the lab and leaves public access on. Upstream it would make
+  the account private-only and APIM would use its private endpoint.
+
+### Task 3 · Publish through APIM and call it
+
+- Step 10 creates the APIM API (JSON-RPC and agent-card operations), attaches a policy that
+  authenticates to Foundry with the APIM managed identity, and creates the access contract.
+- Step 11 gets the agent card and sends `message/send` with only the subscription key. In the
+  dry run the task completed and the agent answered about parental leave.
 
 ## 🧭 Coaching notes
 
-<!-- TODO(author): Fill in from dry-run experience. -->
-
-- **Common failure:** _TBD_
-- **Where teams get stuck:** _TBD_
-- **Good question to ask the room:** _TBD_
+- **Common failure:** `404 Agent Not Found` through APIM: the APIM identity lacks **Foundry Agent Consumer** on the spoke account. The lab grants it; if a team re-created resources, re-grant it.
+- **Where teams get stuck:** The `403 Public access is disabled` retries during agent creation. Let the cell finish its retries.
+- **Good question to ask the room:** What does publishing the agent through APIM add over calling the Foundry A2A endpoint directly?
 
 ## ✅ How to verify
 
-<!-- TODO(author): The concrete check a coach runs to confirm the team is done. -->
-
-_Verification steps to be written._
+- Step 8 prints `Verified agent 'hr-assistant'`.
+- Step 11 prints `task state: completed` and the agent's answer.

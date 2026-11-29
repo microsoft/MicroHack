@@ -340,6 +340,6 @@ Pools are only created for models supported by **multiple backends**. If only on
 
 ## See Also
 
-- [Dynamic LLM Backend Configuration Guide](../../guides/dynamic-llm-backend-configuration.md)
+- [Dynamic LLM Backend Configuration Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/dynamic-llm-backend-configuration.md)
 - [APIM Backend Pools Documentation](https://learn.microsoft.com/azure/api-management/backends)
 - [AI Foundry Inference](https://learn.microsoft.com/azure/ai-foundry/how-to/inference)

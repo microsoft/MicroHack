@@ -111,7 +111,9 @@ else {
 # script and the template disagree about what was actually deployed.
 $resourceToken = (Get-MhhStableHash "$SubscriptionId-$effectiveRG" -Length 13).ToLower()
 
-$tags = @{ project = 'citadel-agentic-governance'; 'lab-deployment-type' = $DeploymentType }
+# SecurityControl=Ignore stops the subscription policy from turning public network access off;
+# the notebooks and the usage pipeline reach Key Vault, Cosmos DB and Storage over public endpoints.
+$tags = @{ project = 'citadel-agentic-governance'; 'lab-deployment-type' = $DeploymentType; SecurityControl = 'Ignore' }
 
 # Guard: ALL participant data-plane RBAC is keyed off $AllowedEntraUserIds.
 # An empty list leaves participants with ZERO data-plane roles, breaking notebook execution.

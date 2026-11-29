@@ -13,9 +13,10 @@
 > for, and it will not match the credentials on your dashboard.
 >
 > **Start at [`../challenge-01.md`](../challenge-01.md) instead**, and use
-> `labautomation/setup-notebook-env.ps1` to wire the notebooks to your environment.
-> Sections 4 onward of this file (notebook walkthroughs, architecture, concepts) are still
-> accurate and worth reading.
+> `make_env.py` in this folder to wire the notebooks to your environment.
+> Sections 4 to 6 of this file (services, notebook walkthroughs, observability) are still
+> accurate and worth reading. Sections 2, 3 and 7 (tool install, `azd up`, `azd down`) do
+> not apply: never run `azd down` against your lab resource group.
 
 **Duration:** ~3 hours  
 **Level:** Intermediate  
@@ -132,7 +133,7 @@ You can run the workshop from your local machine or from the included Devcontain
 <details>
 <summary><strong>Option B — Devcontainer</strong></summary>
 
-Use the included [Devcontainer](../.devcontainer/devcontainer.json) for a preconfigured VS Code environment with Azure CLI, Azure Developer CLI, Python 3.13, Jupyter, Bicep, Node.js, Git, and workshop dependencies.
+*(MicroHack: this hack does not ship a Devcontainer. Use Option A and [Challenge 1, Part A](../challenge-01.md#part-a--set-up-your-notebook-environment-15-min).)* Upstream, a Devcontainer provides a preconfigured VS Code environment with Azure CLI, Azure Developer CLI, Python 3.13, Jupyter, Bicep, Node.js, Git, and workshop dependencies.
 
 1. Install [VS Code](https://code.visualstudio.com/), [Docker Desktop](https://www.docker.com/products/docker-desktop/), and the [Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers).
 2. Open the repository root in VS Code.
@@ -529,6 +530,8 @@ pip install -r requirements.txt
 
 ### 5.3 Configure Notebook Variables
 
+*(MicroHack: the notebooks read these values from `challenges/workshop/.env`, which `make_env.py` writes in [Challenge 1, Part A](../challenge-01.md#part-a--set-up-your-notebook-environment-15-min); `azd` is not needed.)*
+
 All required variables (resource group name, Azure region, APIM endpoint, etc.) are **automatically configured** in the notebooks. The initialization cell (Step 0) in each notebook retrieves these values from your `azd` environment and Azure resource metadata at runtime — you do not need to manually set anything.
 
 Take a moment to review how this works in the code: the notebooks use `azd env get-values` and Azure CLI commands to discover resource names and endpoints, then inject them as Python variables used throughout the notebook.
@@ -537,14 +540,14 @@ Take a moment to review how this works in the code: the notebooks use `azd env g
 
 The workshop includes a subset of validation notebooks. Execute them in this order:
 
-| Order | Notebook | File | Details |
+| Order | Notebook | File | MicroHack challenge |
 |-------|----------|------|---------|
-| 1 | LLM Backend Onboarding Runner | [`1. llm-backend-onboarding-runner.ipynb`](1.%20llm-backend-onboarding-runner.ipynb) | [Validation guide](../validation/README.md#1-llm-backend-onboarding-runner) |
-| 2 | Universal LLM API — All-Models Tests | [`2. citadel-universal-llm-api-all-models-tests.ipynb`](2.%20citadel-universal-llm-api-all-models-tests.ipynb) | [Validation guide](../validation/README.md#2-universal-llm-api--all-models-tests) |
-| 3 | Citadel Access Contracts Tests | [`3. citadel-access-contracts-tests.ipynb`](3.%20citadel-access-contracts-tests.ipynb) | [Validation guide](../validation/README.md#3-citadel-access-contracts-tests) |
-| 4 | Citadel Agent Frameworks Tests | [`4. citadel-agent-frameworks-tests.ipynb`](4.%20citadel-agent-frameworks-tests.ipynb) | [Validation guide](../validation/README.md#4-citadel-agent-frameworks-tests) |
-| 5 | Citadel PII Processing Tests | [`5. citadel-pii-processing-tests.ipynb`](5.%20citadel-pii-processing-tests.ipynb) | [Validation guide](../validation/README.md#5-citadel-pii-processing-tests) |
-| 6 | Citadel Unified AI API Tests | [`6. citadel-unified-ai-api-tests.ipynb`](6.%20citadel-unified-ai-api-tests.ipynb) | [Validation guide](../validation/README.md#6-unified-ai-api) |
+| 1 | LLM Backend Onboarding Runner | `1. llm-backend-onboarding-runner.ipynb` | [Challenge 1](../challenge-01.md) |
+| 2 | Universal LLM API — All-Models Tests | `2. citadel-universal-llm-api-all-models-tests.ipynb` | [Challenge 2](../challenge-02.md) |
+| 3 | Citadel Access Contracts Tests | `3. citadel-access-contracts-tests.ipynb` | [Challenge 3](../challenge-03.md) |
+| 4 | Citadel Agent Frameworks Tests | `4. citadel-agent-frameworks-tests.ipynb` | [Challenge 4](../challenge-04.md) |
+| 5 | Citadel PII Processing Tests | `5. citadel-pii-processing-tests.ipynb` | [Challenge 5](../challenge-05.md) |
+| 6 | Citadel Unified AI API Tests | `6. citadel-unified-ai-api-tests.ipynb` | [Challenge 6](../challenge-06.md) |
 
 > **Lab context:** For the purposes of this lab, the same backends that were already provisioned by `azd up` will be re-provisioned through the notebook. In a real-world scenario, you would first provision new backends (e.g. a new AI Foundry account) and then use this notebook to register them with APIM. Note that all backends must be included in a single provisioning run — if only one new backend is added via the notebook, previously registered backends will be removed. For example, if `backend1` and `backend2` are already registered and you want to add `backend3`, all three must be specified in the notebook.
 
@@ -557,7 +560,7 @@ The following three notebooks are **optional** and can be run after notebooks 1�
 
 | | |
 |---|---|
-| **Notebook** | [`7. citadel-hosted-agent-with-agt.ipynb`](7.%20citadel-hosted-agent-with-agt.ipynb) |
+| **Notebook** | `7. citadel-hosted-agent-with-agt.ipynb` |
 | **Extra pre-reqs** | None beyond the standard notebooks 1–6 pre-requisites |
 
 Builds a **Foundry Hosted Agent** for a Contoso HR scenario, governed end-to-end with the **Microsoft Agent Governance Toolkit (AGT)**. The notebook generates the agent source, builds and pushes the container image with `az acr build` (no local Docker), deploys it as a hosted agent version to the spoke Foundry project, assigns the required RBAC, and tests it end-to-end — including governance enforcement (PII/SSN blocking, third-party salary lookups, destructive-tool denial), multi-turn conversations, and streaming responses. AGT policy and audit decisions are exported to Application Insights.
@@ -569,7 +572,7 @@ Builds a **Foundry Hosted Agent** for a Contoso HR scenario, governed end-to-end
 
 | | |
 |---|---|
-| **Notebook** | [`8. publish-and-use-a2a-endpoint.ipynb`](8.%20publish-and-use-a2a-endpoint.ipynb) |
+| **Notebook** | `8. publish-and-use-a2a-endpoint.ipynb` |
 | **Extra pre-reqs** | None beyond the standard notebooks 1–6 pre-requisites |
 
 Walks through the full lifecycle of running an HR **prompt agent** on Microsoft Foundry, enabling its incoming **Agent-to-Agent (A2A)** endpoint, verifying the agent card, and publishing it through the Citadel Governance Hub (APIM) as a governed **access contract** (product + subscription). It then calls the agent through APIM with only a subscription key — proving APIM reaches the agent over its private endpoint even with public network access disabled. Everything is resolved from your current `azd` environment, so no resource names are hardcoded.
@@ -581,7 +584,7 @@ Walks through the full lifecycle of running an HR **prompt agent** on Microsoft 
 
 | | |
 |---|---|
-| **Notebook** | [`9. publish-and-use-hr-mcp-via-apim.ipynb`](9.%20publish-and-use-hr-mcp-via-apim.ipynb) |
+| **Notebook** | `9. publish-and-use-hr-mcp-via-apim.ipynb` |
 | **Extra pre-reqs** | The HR MCP server must be deployed and published first (see steps below) |
 
 Demonstrates the HR **Model Context Protocol (MCP)** server through **Azure API Management only**. It validates the Citadel-style APIM access contract, exercises MCP protocol/tool calls, demonstrates the APIM `5 tools/call per 30 seconds` rate-limit policy, inspects APIM logs, and deploys a Foundry hosted agent whose tools come from the APIM-published MCP endpoint. Everything required to run this notebook lives in the `mcp-hr/` folder.
@@ -616,7 +619,7 @@ Once these scripts complete successfully, run the notebook.
 
 - ✅ **Run All is fine** — you can use **Run All** to execute the entire notebook, but review the output of each cell afterwards to understand what happened
 - 🔐 **Azure CLI auth** — ensure you are logged in with `az login` before running notebooks; this is required for notebooks to discover resources and authenticate
-- 🧹 **Cleanup** — do not clean up resources created by notebooks individually; at the end of the workshop, run `azd down --purge --force`
+- 🧹 **Cleanup** — do not clean up resources created by notebooks individually. *(MicroHack: do not run `azd down`; the lab environment is removed for you after the event.)*
 - 🛠️ **Errors?** — Check the [Troubleshooting](#8-troubleshooting) section
 
 ---
@@ -809,7 +812,7 @@ Once you have a successful run, proceed with importing model pricing data.
 <details>
 <summary><strong>Optional — visualize usage data in Power BI</strong></summary>
 
-You can now visualize the data in Cosmos DB using the provided Power BI template. See the [Power BI Dashboard guide](../guides/power-bi-dashboard.md) for instructions.
+You can now visualize the data in Cosmos DB using the provided Power BI template. See the [Power BI Dashboard guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/power-bi-dashboard.md) for instructions.
 
 </details>
 
@@ -1005,8 +1008,8 @@ azd down --purge --force    # Delete all resources
 ### Useful Links
 
 - [Citadel Governance Hub Repository](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator)
-- [Quick Deployment Guide](../guides/quick-deployment-guide.md)
-- [Full Deployment Guide](../guides/full-deployment-guide.md)
-- [Parameters Usage Guide](../guides/parameters-usage-guide.md)
+- [Quick Deployment Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/quick-deployment-guide.md)
+- [Full Deployment Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/full-deployment-guide.md)
+- [Parameters Usage Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/parameters-usage-guide.md)
 - [Azure API Management Documentation](https://learn.microsoft.com/azure/api-management/)
 - [Azure Developer CLI Documentation](https://learn.microsoft.com/azure/developer/azure-developer-cli/)

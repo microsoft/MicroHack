@@ -14,7 +14,7 @@ right operation for each model (chat completions, embeddings, or the Responses A
 This challenge deploys its own **Access Contract** (an APIM product + subscription) via
 Bicep — a dynamically generated product policy with no model RBAC restriction and a
 generous capacity allocation. Make sure your notebook configuration is already
-in place (see [Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min))
+in place (see [Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min))
 before you start.
 
 ## ✅ Tasks
@@ -32,7 +32,7 @@ before you start.
 
 Same prerequisite as every notebook in this MicroHack: confirm your attendee
 credentials are in `challenges/workshop/.env` (or bridged via `azd`) — see
-[Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min).
+[Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min).
 
 ### Part B — Run the Universal LLM API validation notebook (25 min)
 
@@ -68,7 +68,7 @@ credentials are in `challenges/workshop/.env` (or bridged via `azd`) — see
 
 | Symptom | Fix |
 |---------|-----|
-| Setup cell raises a missing-key error | Your `challenges/workshop/.env` is missing that key (or you haven't run the `azd` bridge) — see [Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min). |
+| Setup cell raises a missing-key error | Your `challenges/workshop/.env` is missing that key (or you haven't run the `azd` bridge) — see [Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min). |
 | A model in the catalogue fails every operation | Check whether that backend was onboarded in [Challenge 1](challenge-01.md) or is otherwise disabled in APIM. |
 | Responses API calls fail for a `gpt` model | Some models don't implement the Responses API trio — the notebook's classification is a heuristic based on the model name, not a guarantee. |
 

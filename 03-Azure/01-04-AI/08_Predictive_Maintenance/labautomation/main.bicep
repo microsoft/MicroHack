@@ -39,8 +39,10 @@ var openAiContributorRoleId = subscriptionResourceId('Microsoft.Authorization/ro
 var storageBlobDataContributorRoleId = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
 var cosmosDbDataContributorRoleId = '00000000-0000-0000-0000-000000000002'
 
-// The 10 Cosmos containers seeded with sample factory-operations data.
-// Matches challenge-0/seed-data.sh's `containers_config` in the source hack.
+// The 10 Cosmos containers seeded with sample factory-operations data, plus the 3 that the
+// challenge 4 agents write to (created empty so the agents never need to create them).
+// Matches challenge-0/seed-data.sh's `containers_config` in the source hack and the partition
+// keys in src/agents/services/cosmos_db_service.py.
 var cosmosContainers = [
   { name: 'Machines', partitionKeyPath: '/type' }
   { name: 'Thresholds', partitionKeyPath: '/machineType' }
@@ -52,6 +54,9 @@ var cosmosContainers = [
   { name: 'MaintenanceHistory', partitionKeyPath: '/machineId' }
   { name: 'MaintenanceWindows', partitionKeyPath: '/isAvailable' }
   { name: 'Suppliers', partitionKeyPath: '/category' }
+  { name: 'MaintenanceSchedules', partitionKeyPath: '/id' }
+  { name: 'PartsOrders', partitionKeyPath: '/id' }
+  { name: 'ChatHistories', partitionKeyPath: '/entityId' }
 ]
 
 resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {

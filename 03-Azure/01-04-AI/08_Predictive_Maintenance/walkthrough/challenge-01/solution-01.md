@@ -82,7 +82,7 @@ az cosmosdb sql container list \
   --account-name "$COSMOS_ACCOUNT_NAME" \
   --resource-group "$RESOURCE_GROUP" \
   --database-name "FactoryOpsDB" \
-  --query "[].id" --output tsv
+  --query "[].name" --output tsv
 ```
 
 Expected output (order may vary):
@@ -95,6 +95,12 @@ KnowledgeBase
 PartsInventory
 Technicians
 WorkOrders
+MaintenanceHistory
+MaintenanceWindows
+Suppliers
+MaintenanceSchedules
+PartsOrders
+ChatHistories
 ```
 
 ```bash
@@ -112,7 +118,7 @@ Expected output: `5`
 
   ```bash
   # Re-upload the knowledge base wiki articles
-  for f in data/kb-wiki/*.md; do
+  for f in 03-Azure/01-04-AI/08_Predictive_Maintenance/labautomation/data/kb-wiki/*.md; do
     az storage blob upload \
       --connection-string "$AZURE_STORAGE_CONNECTION_STRING" \
       --container-name machine-wiki \

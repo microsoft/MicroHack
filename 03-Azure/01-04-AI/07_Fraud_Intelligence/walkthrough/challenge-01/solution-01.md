@@ -1,6 +1,6 @@
 # Solution 1 - Prepare the Environment
 
-**[Home](../README.md)** | [Next solution](solution-02.md)
+**[Home](../../README.md)** | [Next solution](../challenge-02/solution-02.md)
 
 ## 🎯 Objective
 
@@ -128,7 +128,7 @@ bash "$walkthroughHome/challenge-01/prepare-scripts.sh"
 
 ## 🚀 Go Further
 
-Review the [solution architecture](../README.md#architecture) and identify where each deployed Azure resource is used in the five build challenges.
+Review the [solution architecture](../../README.md#architecture) and identify where each deployed Azure resource is used in the five build challenges.
 
 ## 🛠️ Troubleshooting
 
@@ -139,4 +139,4 @@ Review the [solution architecture](../README.md#architecture) and identify where
 
 ## 🧠 Conclusion
 
-You have verified the Azure resources and opened the configured development environment. Continue to [Challenge 2](solution-02.md) to build the Evidence Enrichment Agent.
+You have verified the Azure resources and opened the configured development environment. Continue to [Challenge 2](../challenge-02/solution-02.md) to build the Evidence Enrichment Agent.

@@ -6,6 +6,7 @@ from agent_framework import AgentExecutor, WorkflowBuilder
 from agent_framework.foundry import FoundryAgent
 from agent_framework_foundry_hosting import ResponsesHostServer
 from azure.ai.agentserver.core.tasks import set_resilient_tasks_enabled
+from azure.ai.projects import AIProjectClient
 from azure.identity import DefaultAzureCredential
 from dotenv import load_dotenv
 
@@ -16,9 +17,16 @@ def get_foundry_agent(
     *,
     project_endpoint: str,
     credential: DefaultAzureCredential,
-    agent_name: str,
-    agent_version: str,
+    env_prefix: str,
+    default_name: str,
 ) -> FoundryAgent:
+    # Names and versions come from .env, for example AML_REPORT_AGENT_VERSION=3.
+    # Without a version, the latest version saved in Microsoft Foundry is used.
+    agent_name = os.getenv(f"{env_prefix}_NAME") or default_name
+    agent_version = os.getenv(f"{env_prefix}_VERSION")
+    if not agent_version:
+        with AIProjectClient(endpoint=project_endpoint, credential=credential) as client:
+            agent_version = client.agents.get(agent_name=agent_name).versions.latest.version
     print(f"Getting Foundry agent: {agent_name} v{agent_version}")
     return FoundryAgent(
         project_endpoint=project_endpoint,
@@ -38,29 +46,29 @@ def main():
     evidence_enrichment_agent = get_foundry_agent(
         project_endpoint=project_endpoint,
         credential=credential,
-        agent_name="EvidenceEnrichmentAgent",
-        agent_version="7",
+        env_prefix="EVIDENCE_ENRICHMENT_AGENT",
+        default_name="EvidenceEnrichmentAgent",
     )
 
     regulatory_assessment_agent = get_foundry_agent(
         project_endpoint=project_endpoint,
         credential=credential,
-        agent_name="RegulatoryAssessmentAgent",
-        agent_version="2",
+        env_prefix="REGULATORY_ASSESSMENT_AGENT",
+        default_name="RegulatoryAssessmentAgent",
     )
 
     aml_report_agent = get_foundry_agent(
         project_endpoint=project_endpoint,
         credential=credential,
-        agent_name="AMLReportAgent",
-        agent_version="2",
+        env_prefix="AML_REPORT_AGENT",
+        default_name="AMLReportAgent",
     )
 
     alert_manager_agent = get_foundry_agent(
         project_endpoint=project_endpoint,
         credential=credential,
-        agent_name="AlertManagerAgent",
-        agent_version="7",
+        env_prefix="ALERT_MANAGER_AGENT",
+        default_name="AlertManagerAgent",
     )
 
     # Set the context mode to `last_agent` so that each agent only sees the output of the

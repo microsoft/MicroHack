@@ -1,6 +1,6 @@
 # Challenge 2 - Build the Evidence Enrichment Agent
 
-[Previous challenge](solution-01.md) | **[Home](../README.md)** | [Next challenge](solution-03.md)
+[Previous challenge](../challenge-01/solution-01.md) | **[Home](../../README.md)** | [Next challenge](../challenge-03/solution-03.md)
 
 ## 🎯 Objective
 
@@ -111,6 +111,12 @@ Copy the value of the `mcp_extension` key and add it to `hackenv`:
 echo 'financialEvidenceMcpSystemKey=<mcp-extension-value>' >> hackenv
 ```
 
+Or read the key from the terminal instead of the portal:
+
+```bash
+echo "financialEvidenceMcpSystemKey=$(az functionapp keys list -g "$rg" -n "$functionAppName" --query systemKeys.mcp_extension -o tsv)" >> hackenv
+```
+
 Load the new environment variables into your shell:
 
 ```bash
@@ -127,13 +133,13 @@ In the Azure portal, open your **Microsoft Foundry** resource and select **Go to
 
 #### Explore the Foundry project
 
-The provided Microsoft Foundry project contains two model deployments: a chat model used by the agent and an embedding model. Find both deployments and review their details.
+The provided Microsoft Foundry project contains two model deployments: a chat model used by the agent and an embedding model. Open **Models** under **Build** to find both deployments and review their details.
 
 Next, connect the Application Insights resource deployed in your environment to the Foundry project. This connection allows you to monitor agent performance and investigate issues.
 
-Open **Manage** and select **Project details** from the left menu. Select **Connected resources**, then **Add connection**.
+Open **Manage** and select **Project details** from the left menu. Select the **Connections** tab, then **Add connection**.
 
-![Connected resources in Microsoft Foundry](../../challenges/images/foundry-connected-resources.png)
+![Project connections in Microsoft Foundry](../../challenges/images/foundry-connected-resources.png)
 
 Select **Application Insights**, then select **Continue**. Choose the Application Insights resource deployed for your lab, leave **API key** as the authentication method, and select **Connect**.
 
@@ -145,11 +151,9 @@ Under **Build**, open **Agents**, select **New agent**, then select **Build an a
 
 Name the agent `EvidenceEnrichmentAgent`.
 
-The new agent opens with a blank configuration:
+The new agent opens with a blank configuration. Its **Model** may default to `model-router`, listed under **Models**. Open the **Model** list and select `gpt-5.6-luna` under **Deployments**. This is the chat model deployed for the lab; the embedding deployment is not a chat model.
 
-![Blank agent in Microsoft Foundry](../../challenges/images/foundry-blank-agent.png)
-
-The chat model is selected automatically because it is the only deployed model that can power this agent. The embedding deployment is not a chat model.
+![Select the gpt-5.6-luna deployment in Microsoft Foundry](../../challenges/images/foundry-blank-agent.png)
 
 Select **Instructions** and copy the contents of `walkthrough/challenge-02/evidence-enrichment-agent/instructions.md` into the instruction editor.
 
@@ -173,9 +177,9 @@ Configure these values:
 
 Select **Connect**. Foundry returns to the agent page and displays the new MCP tool.
 
-Open the MCP tool's `...` menu and select **Configure**:
+Open the MCP tool's `...` menu and select **Edit**:
 
-![Configure MCP tool menu in Microsoft Foundry](../../challenges/images/foundry-configure-mcp-tool-menu.png)
+![Edit MCP tool menu in Microsoft Foundry](../../challenges/images/foundry-configure-mcp-tool-menu.png)
 
 Then enable **Always auto-approve all tools**.
 
@@ -232,4 +236,4 @@ Run the Financial Evidence MCP locally with Azure Functions Core Tools, invoke e
 
 ## 🧠 Conclusion
 
-You have built an Evidence Enrichment Agent that retrieves traceable financial evidence from Azure Cosmos DB through a read-only MCP. Continue to [Challenge 3](solution-03.md), where the enriched transaction will be assessed against global and regional regulations.
+You have built an Evidence Enrichment Agent that retrieves traceable financial evidence from Azure Cosmos DB through a read-only MCP. Continue to [Challenge 3](../challenge-03/solution-03.md), where the enriched transaction will be assessed against global and regional regulations.

@@ -3,8 +3,8 @@
 // -----------------------------------------------------------------------------
 // One reusable module for BOTH workloads:
 //   - api:      target port 3000, ingress (internal or external — a TODO decision)
-//   - frontend: target port 80, external ingress, with API_HOST/API_PORT env
-//               vars pointing at the api app so nginx can proxy /api.
+//   - frontend: target port 80, external ingress, with API_HOST/API_PORT/
+//               API_PROTOCOL env vars that become the API URL the browser calls.
 //
 // STARTER SKELETON — compiles as-is; decisions left as // TODO.
 // =============================================================================

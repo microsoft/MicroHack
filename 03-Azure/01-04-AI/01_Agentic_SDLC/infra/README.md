@@ -19,13 +19,16 @@ Azure **Container Apps** as the compute target:
    ┌──────────── Container Apps Environment ────────────┐
    │                                                    │
    │   frontend (nginx)            api (Node/Express)   │
-   │   external ingress :80  ────► ingress :3000        │
-   │   proxies /api via nginx      (internal OR external)│
+   │   external ingress :80        external ingress     │
+   │   serves static files         :443 -> :3000        │
    │                                                    │
    └────────────────────┬───────────────────────────────┘
                         │ logs
                         ▼
              Log Analytics workspace
+
+   Browser ──loads app──► frontend
+   Browser ──calls /api/*──► api public FQDN (https)
 ```
 
 - **ACR** — stores the two images the apps pull.
@@ -33,22 +36,35 @@ Azure **Container Apps** as the compute target:
   environment; provisioned first.
 - **Container Apps Environment** — the shared boundary both apps run in. Apps in
   the same environment can address each other by app name (service discovery).
-- **`api` Container App** — target port **3000** (matches `src/api-ts/Dockerfile`,
-  which `EXPOSE`s 3000 and runs `npm start`).
-- **`frontend` Container App** — external ingress on port **80** (matches
-  `src/frontend/Dockerfile`, nginx). It is configured with `API_HOST` /
-  `API_PORT` env vars pointing at the `api` app so nginx can reverse-proxy `/api`
-  (see `src/frontend/nginx.conf` + `src/frontend/entrypoint.sh`).
+- **`api` Container App**: target port **3000** (matches `src/api-ts/Dockerfile`,
+  which `EXPOSE`s 3000 and runs `npm start`). It needs external ingress because
+  the browser calls it directly.
+- **`frontend` Container App**: external ingress on port **80** (matches
+  `src/frontend/Dockerfile`, nginx). nginx only serves the static app. It does
+  not proxy `/api`. At start, `src/frontend/entrypoint.sh` writes
+  `runtime-config.js` with `API_URL = API_PROTOCOL://API_HOST[:API_PORT]`, and
+  the browser calls that URL. The Bicep sets `API_HOST` to the api's public FQDN,
+  `API_PORT` to `443`, and `API_PROTOCOL` to `https`. The api already allows CORS
+  from `*.azurecontainerapps.io`.
 
 ## How the Bicep maps to the two Dockerfiles
 
-| Dockerfile | Port | Container App | Notes |
-| --- | --- | --- | --- |
-| `src/api-ts/Dockerfile` | `EXPOSE 3000` | `<prefix>-<env>-api` | `targetPort: 3000`. Ingress internal-vs-external is a **TODO** decision. |
-| `src/frontend/Dockerfile` | `EXPOSE 80` | `<prefix>-<env>-frontend` | `targetPort: 80`, external. Gets `API_HOST` = the api app name and `API_PORT` = `3000`. The entrypoint also honours `API_PROTOCOL` (default `https`). |
+| Dockerfile | Build context | Port | Container App | Notes |
+| --- | --- | --- | --- | --- |
+| `src/api-ts/Dockerfile` | `src` | `EXPOSE 3000` | `<prefix>-<env>-api` | `targetPort: 3000`, external. The context is `src` (not `src/api-ts`) because the image also needs the shared SQL files in `src/database`. |
+| `src/frontend/Dockerfile` | `src/frontend` | `EXPOSE 80` | `<prefix>-<env>-frontend` | `targetPort: 80`, external. Gets `API_HOST` = the api FQDN, `API_PORT` = `443`, `API_PROTOCOL` = `https`. |
 
-The workflow builds each image from its own context (`src/api-ts` and
-`src/frontend`) and pushes to ACR; the Bicep then references those image tags.
+Build commands, run from the folder that contains `src/` and `infra/`:
+
+```bash
+docker build -f src/api-ts/Dockerfile -t api src
+docker build -f src/frontend/Dockerfile -t frontend src/frontend
+# or build in Azure without a local Docker daemon:
+az acr build -r <acr-name> -t api:<tag> -f src/api-ts/Dockerfile src
+az acr build -r <acr-name> -t frontend:<tag> -f src/frontend/Dockerfile src/frontend
+```
+
+The workflow pushes both images to ACR, and the Bicep then references those image tags.
 
 ## Files
 
@@ -59,7 +75,13 @@ The workflow builds each image from its own context (`src/api-ts` and
 | `modules/loganalytics.bicep` | Log Analytics workspace (stub — retention/SKU TODO). |
 | `modules/containerapp-env.bicep` | Container Apps managed environment. |
 | `modules/containerapp.bicep` | Generic app module, reused for **both** api and frontend. |
-| `main.parameters.json` | Placeholder parameter values with TODO comments. |
+| `main.parameters.json` | Placeholder parameter values. Replace `<acr>` in the image references, and change `namePrefix` to something unique (see the note below). |
+
+> **Unique names.** The ACR name is derived as `<namePrefix><environmentName>acr`
+> and must be globally unique across Azure. With the defaults every team gets
+> `octocatdevacr` and only the first deploy wins. Set `namePrefix` to something
+> personal, for example your GitHub handle (lowercase letters and digits, up to
+> 12 characters).
 
 ## What's provided vs. deliberately left as `TODO`
 
@@ -69,15 +91,16 @@ The workflow builds each image from its own context (`src/api-ts` and
 - Sensible parameters (`location`, `namePrefix`, `environmentName`, image
   references, `minReplicas` / `maxReplicas`) and outputs (ACR login server,
   frontend URL, api FQDN).
-- The port mapping (api `3000`, frontend `80`) and the `API_HOST` / `API_PORT`
-  proxy wiring between frontend and api.
+- The port mapping (api `3000`, frontend `80`) and the `API_HOST` / `API_PORT` /
+  `API_PROTOCOL` wiring that tells the browser where the api lives.
 - OIDC-based CI/CD plumbing in the workflow (no long-lived secrets).
 
 **Left as `TODO` (the decisions that make this a real deploy — do these):**
 
 - **SKUs** — ACR tier, Log Analytics retention, container CPU/memory.
-- **api ingress visibility** — public (its own URL, easy debugging) vs.
-  internal-only (reached solely by the frontend inside the environment).
+- **api ingress visibility**: public today, because the browser calls the api
+  directly. Internal-only is possible, but then you must add a `/api` reverse
+  proxy to `src/frontend/nginx.conf` and point the frontend at its own origin.
 - **Database / storage strategy** — the api ships with an in-container
   **SQLite** DB. In Container Apps that is **ephemeral** (it resets on every
   revision/scale event). Choose one: keep it ephemeral for a demo, mount an
@@ -89,8 +112,9 @@ The workflow builds each image from its own context (`src/api-ts` and
 - **Env vars / secrets** — real app configuration and how it's referenced.
 - **Scaling rules** — replica counts are set, but add real scale triggers
   (HTTP concurrency, CPU, ...).
-- **Service discovery** — confirm the frontend→api wiring works with whichever
-  ingress visibility you pick.
+- **Service discovery**: confirm the frontend to api wiring works. Open the
+  frontend URL, open the browser dev tools, and check that `/api/products` calls
+  go to the api FQDN and return 200.
 
 ## Deploy it manually
 
@@ -101,12 +125,13 @@ az bicep build --file infra/main.bicep        # or: bicep build infra/main.bicep
 # 2. Create a resource group
 az group create --name <rg-name> --location <region>
 
-# 3. Deploy (fill in the image references — see main.parameters.json TODOs)
+# 3. Deploy (fill in the image references and a unique namePrefix)
 az deployment group create \
   --resource-group <rg-name> \
   --template-file infra/main.bicep \
   --parameters infra/main.parameters.json \
   --parameters \
+      namePrefix="<unique-prefix>" \
       apiImage="<acr>.azurecr.io/api:<tag>" \
       frontendImage="<acr>.azurecr.io/frontend:<tag>"
 
@@ -129,6 +154,11 @@ OIDC-wired scaffold with `# TODO` steps (checkout → `azure/login` → build/pu
 by default**: the `push` trigger is commented out and it needs the OIDC secrets
 below. Set those up, finish the TODO steps with Copilot, then run it from the
 **Actions** tab (`workflow_dispatch`).
+
+> GitHub Actions only reads workflows from `.github/workflows/` at the **root of
+> the repository**. `scripts/setup-fork.sh` (run in [Challenge 1](../challenges/challenge-01.md))
+> copies this file to the root of your MicroHack fork, so edit and run that copy. Its
+> `run` steps start in the hack folder (`defaults.run.working-directory`).
 
 Required GitHub **secrets**: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
 `AZURE_SUBSCRIPTION_ID`. Required **variables**: `AZURE_RESOURCE_GROUP`,

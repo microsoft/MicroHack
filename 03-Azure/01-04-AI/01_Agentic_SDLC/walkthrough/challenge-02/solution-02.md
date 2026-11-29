@@ -25,6 +25,7 @@ Validate end to end                           ~4 min
 ### Task 1: Understand what already exists
 
 - Ask Copilot to explain the existing cart-related code in the frontend and API and to point out what's missing. Note the repo patterns you must follow: repository pattern, DTOs/types, error handling, consistent HTTP status codes (see `.github/instructions/api.instructions.md`).
+- What teams usually find: the only cart code is `handleAddToCart` in `src/frontend/src/components/entity/product/Products.tsx` (a `TODO` plus an `alert`) and a "My Cart" link in the footer. No API variant has cart endpoints, and the schema in `src/database/migrations/` has no cart table yet. A new migration file there is shared by all four APIs.
 
 ### Task 2: Design the behaviours first
 

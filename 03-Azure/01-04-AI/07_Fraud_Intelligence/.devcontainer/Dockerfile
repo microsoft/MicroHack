@@ -1,4 +1,5 @@
-FROM mcr.microsoft.com/devcontainers/python:3.12-bookworm
+# Python 3.13 matches the Azure Functions runtime of the Financial Evidence MCP (azure-functions 2.x needs 3.13).
+FROM mcr.microsoft.com/devcontainers/python:3.13-bookworm
 
 USER root
 

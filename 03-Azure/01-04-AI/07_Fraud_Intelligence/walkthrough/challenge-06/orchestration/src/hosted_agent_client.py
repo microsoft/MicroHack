@@ -3,6 +3,7 @@ import json
 import os
 import random
 import string
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -17,6 +18,11 @@ DEFAULT_DATABASE_NAME = "aml"
 DEFAULT_BANK_CONTAINER = "dim-bank"
 DEFAULT_PATTERN_CONTAINER = "fact-laundering-pattern-txn"
 MAX_BANK_SELECTION_ATTEMPTS = 20
+# One orchestration run uses roughly 80-90K tokens, so back-to-back runs can exceed the
+# lab's per-minute model quota. An empty answer means an agent in the workflow was throttled.
+DEFAULT_DELAY_SECONDS = 30
+MAX_INVOKE_ATTEMPTS = 3
+RETRY_WAIT_SECONDS = 60
 
 CURRENCIES = ("EUR", "USD", "GBP", "CHF", "JPY", "CAD", "AUD")
 ORIGINATOR_NAMES = (
@@ -243,10 +249,21 @@ def invoke_hosted_agent(
     payload: dict[str, Any],
 ) -> str:
     openai_client = project_client.get_openai_client(agent_name=agent_name)
-    response = openai_client.responses.create(
-        input=json.dumps(payload),
-    )
-    return response.output_text
+    for attempt in range(1, MAX_INVOKE_ATTEMPTS + 1):
+        try:
+            response = openai_client.responses.create(
+                input=json.dumps(payload),
+            )
+            if response.output_text.strip():
+                return response.output_text
+            problem = "empty response (an agent in the workflow was probably rate limited)"
+        except Exception as error:  # noqa: BLE001 - report and retry any service error
+            problem = str(error)[:200]
+        if attempt < MAX_INVOKE_ATTEMPTS:
+            wait = RETRY_WAIT_SECONDS * attempt
+            print(f"Attempt {attempt} failed: {problem}. Retrying in {wait}s...")
+            time.sleep(wait)
+    return f"No response after {MAX_INVOKE_ATTEMPTS} attempts: {problem}"
 
 
 def parse_args() -> argparse.Namespace:
@@ -256,6 +273,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--count", type=int, default=1, help="Number of independent requests to send")
     parser.add_argument("--seed", type=int, help="Seed for reproducible data selection")
     parser.add_argument("--dry-run", action="store_true", help="Print payloads without invoking the agent")
+    parser.add_argument(
+        "--delay",
+        type=int,
+        default=DEFAULT_DELAY_SECONDS,
+        help="Seconds to wait between requests to stay within the model quota",
+    )
     parser.add_argument("--project-endpoint", default=os.getenv("FOUNDRY_PROJECT_ENDPOINT"))
     parser.add_argument("--agent-name", default=os.getenv("FOUNDRY_HOSTED_AGENT_NAME", DEFAULT_AGENT_NAME))
     parser.add_argument("--cosmos-endpoint", default=os.getenv("AZURE_COSMOS_ENDPOINT"))
@@ -317,6 +340,8 @@ def main() -> None:
                         payload=payload,
                     )
                     print(f"Response:\n{result}")
+                    if request_index < args.count - 1 and args.delay > 0:
+                        time.sleep(args.delay)
         finally:
             if project_client is not None:
                 project_client.close()

@@ -52,9 +52,11 @@ After the resource is created, select **Create a knowledge base** and set the fo
 
 - **Name**: kb-aml
 - **Description**: Synthetic AML / CFT / KYC corpus for Fraud Intelligence
-- **Chat completion model**: gpt-5-mini (or gpt-5.4-mini, new models are being added/delete to/from this configuration section)
+
+Then expand **Improve retrieval** and set:
+
+- **Chat completions model**: `gpt-5.6-luna` (the chat model deployed in your lab; it is the only one in the list)
 - **Retrieval reasoning effort**: Minimal
-- **Output mode**: Extractive data
 - **Retrieval instructions**: You have to always retrieve first the global policies and rules.
 
 ![Foundry IQ Knowledge Base Creation](./images/foundry-iq-knowledge-base-creation.png)
@@ -150,7 +152,7 @@ Because this is the second agent, follow the same **Microsoft Foundry** agent cr
 Relevant steps you should not miss include:
 
 - Define the agent's name as `RegulatoryAssessmentAgent`
-- Set the model: `gpt-5.6-luna`
+- Set the model: `gpt-5.6-luna` (under **Deployments**, not `model-router`)
 - Set instructions: find them under `walkthrough/challenge-03/regulatory-assessment-agent/instructions.md`. Review and validate content.
 - Remove the `Web Search` tool, irrelevant for this agent.
 
@@ -367,7 +369,7 @@ Next, add the internal and regional policy sources.
 
 Return to **Knowledge** and select the `kb-aml` knowledge base you created.
 
-First, modify the **Retrieval instructions** to include the internal and regional policy sources after the global policies:
+First, expand **Improve retrieval** and modify the **Retrieval instructions** to include the internal and regional policy sources after the global policies:
 
 ```text
 You have to always retrieve first the global policies and rules, then the internal rules and policies, and finally the regional rules and policies based on the transaction's bank origin and destination. Only the ones for these countries if documentation exists.

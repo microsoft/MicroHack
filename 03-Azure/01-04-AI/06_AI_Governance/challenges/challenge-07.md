@@ -26,7 +26,7 @@ questions.
 `Hub-HR-ChatAgent-DEV-LLM` BYO Gateway connection. Your lab's spoke Foundry resources and
 Azure Container Registry are already provisioned — make sure `SPOKE_ACR_NAME` and
 `SPOKE_ACR_LOGIN_SERVER` are set (see
-[Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min))
+[Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min))
 so the notebook can resolve them.
 
 ## ✅ Tasks
@@ -34,7 +34,7 @@ so the notebook can resolve them.
 ### Part A — Confirm your notebook environment is ready (2 min)
 
 Same prerequisite as every notebook in this MicroHack — see
-[Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min).
+[Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min).
 
 ### Part B — Run the hosted agent notebook (40 min)
 
@@ -73,7 +73,7 @@ Same prerequisite as every notebook in this MicroHack — see
 
 | Symptom | Fix |
 |---------|-----|
-| Setup cell raises a missing-key error | Your `challenges/workshop/.env` is missing that key (or you haven't run the `azd` bridge) — see [Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min). |
+| Setup cell raises a missing-key error | Your `challenges/workshop/.env` is missing that key (or you haven't run the `azd` bridge) — see [Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min). |
 | Connection `Hub-HR-ChatAgent-DEV-LLM` not found | Run [Challenge 3](challenge-03.md) first — it creates this Foundry connection. |
 | Agent stays in a non-active state after step `5️⃣` | Container deployments can take a few minutes to come up; re-run the wait cell rather than assuming failure. |
 | Step `6a` doesn't deny the disallowed request | Confirm `policies/hr-policy.yaml` was actually bundled into the container image built in step `3️⃣` — re-run `2️⃣`–`4️⃣` if the source files changed after the last build. |

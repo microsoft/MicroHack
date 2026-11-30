@@ -20,7 +20,7 @@ explore optional Key Vault and Microsoft Foundry connection integrations.
 The Foundry connection name(s) this notebook prints are consumed by
 [Challenge 4](challenge-04.md), so keep this notebook's output around before moving on.
 As always, confirm your notebook configuration is in place — see
-[Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min).
+[Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min).
 
 ## ✅ Tasks
 
@@ -36,7 +36,7 @@ As always, confirm your notebook configuration is in place — see
 ### Part A — Confirm your notebook environment is ready (2 min)
 
 Same prerequisite as every notebook in this MicroHack — see
-[Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min).
+[Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min).
 
 ### Part B — Run the access contracts notebook (35 min)
 
@@ -72,7 +72,8 @@ Same prerequisite as every notebook in this MicroHack — see
 
 | Symptom | Fix |
 |---------|-----|
-| Setup cell raises a missing-key error | Your `challenges/workshop/.env` is missing that key (or you haven't run the `azd` bridge) — see [Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min). |
+| Section 6 shows `❌ Error ... access_error` (403) for `LLM-Support-Bot-DEV` | Expected. The Support-Bot contract does not allow `gpt-5.4-mini`, so the gateway rejects it. That 403 is the model RBAC working. |
+| Setup cell raises a missing-key error | Your `challenges/workshop/.env` is missing that key (or you haven't run the `azd` bridge) — see [Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min). |
 | Key Vault integration fails to resolve a secret | Confirm the spoke Key Vault name resolved correctly and your identity has data-plane access (RBAC propagation can take a minute). |
 | Foundry connection step fails | Confirm `SPOKE_AI_FOUNDRY_ACCOUNT_NAME` and `SPOKE_AI_FOUNDRY_PROJECT_NAME` match the `SpokeAiFoundryAccountName` / `SpokeAiFoundryProjectName` credentials on your dashboard. |
 | Load test results look flat (no 429s) | Capacity limits are per-contract; make sure you're hitting the right subscription key for the contract you're testing. |

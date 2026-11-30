@@ -15,16 +15,15 @@ Duration: variable
 ## Reference notebook
 
 This challenge is driven by
-[`challenges/workshop/9. publish-and-use-hr-mcp-via-apim.ipynb`](../../challenges/workshop/9.%20publish-and-use-hr-mcp-via-apim.ipynb).
+`challenges/workshop/9. publish-and-use-hr-mcp-via-apim.ipynb`.
 The notebook is the upstream Citadel workshop notebook (unchanged apart from its
 setup cell, which now also reads configuration from the environment) and is the
 authoritative solution — it contains the working code, the expected output, and its own
 `📊 Results Summary` cell.
 
-Participants must first bridge the lab-dashboard credentials into a local azd environment
-with [`labautomation/setup-notebook-env.ps1`](../../labautomation/setup-notebook-env.ps1),
-because the notebook reads its configuration via `azd env get-value`. See
-[labautomation/README.md → Notebook Environment Setup](../../labautomation/README.md#notebook-environment-setup).
+Participants first create `challenges/workshop/.env` with `make_env.py` (see
+[Challenge 1, Part A](../../challenges/challenge-01.md#part-a--set-up-your-notebook-environment-15-min)).
+The notebook reads its configuration from `.env` and falls back to `azd env get-value`.
 
 ## Expected end state
 
@@ -36,26 +35,30 @@ because the notebook reads its configuration via `azd env get-value`. See
 
 ## 🛠️ Task-by-task walkthrough
 
-<!-- TODO(author): Narrate the solution here.
-     Suggested structure, mirroring the sibling labs:
-       ### Task 1 · <what the participant does>
-       - the exact cells/commands to run
-       - the output that proves it worked
-       - why it matters for AI governance
-     Keep the notebook as the source of truth; this file explains and de-risks it. -->
+### Read-through path (default)
 
-_Walkthrough narrative to be written._
+- Most teams run only sections 0 to 2. Section 2 lists which `HR_MCP_*` values are missing,
+  because the lab does not deploy the HR MCP server, its Entra app registration or the
+  `Mcp.Invoke` app role.
+- Walk through the remaining sections as a reading exercise: the delegated token (3), the
+  APIM access contract (4 and 5), the MCP calls (7), the `5 tools/call per 30 seconds` rate
+  limit (8), the APIM body logs (9) and the hosted agent that uses the MCP through APIM (10).
+
+### Instructor-led path
+
+- The facilitator runs `workshop/mcp-hr/scripts/deploy-hr-mcp.*` and
+  `publish-hr-mcp-apim.*` once (this needs permission to create an app registration), then shares
+  the `HR_MCP_*` values. Teams set them in `.env` and run the whole notebook.
 
 ## 🧭 Coaching notes
 
-<!-- TODO(author): Fill in from dry-run experience. -->
-
-- **Common failure:** _TBD_
-- **Where teams get stuck:** _TBD_
-- **Good question to ask the room:** _TBD_
+- **Common failure:** Running past section 2 without the facilitator's `HR_MCP_*` values. The token cell fails by design.
+- **Where teams get stuck:** Deciding whether to attempt it. Make the call for the whole room before the event: read-through, or instructor-led with the scripts run in advance.
+- **Good question to ask the room:** Why does the hosted agent need both a delegated user token and an APIM subscription key?
 
 ## ✅ How to verify
 
-<!-- TODO(author): The concrete check a coach runs to confirm the team is done. -->
-
-_Verification steps to be written._
+- Read-through: section 2 output lists the missing `HR_MCP_*` values, and the team can explain
+  each section's purpose.
+- Instructor-led: the challenge's success criteria, including the `429` on the sixth rapid
+  `tools/call` in section 8.

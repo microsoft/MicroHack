@@ -26,7 +26,7 @@ resources itself.
 ### Part A — Confirm your notebook environment is ready (2 min)
 
 Same prerequisite as every notebook in this MicroHack — see
-[Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min).
+[Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min).
 
 ### Part B — Run the agent frameworks notebook (30 min)
 
@@ -59,6 +59,7 @@ Same prerequisite as every notebook in this MicroHack — see
 
 | Symptom | Fix |
 |---------|-----|
+| The LangChain Support-Bot prints `Rate limited (429)` and waits up to 90 seconds | Expected. The Support-Bot contract has the smallest token budget, and the agent waits for the `Retry-After` the gateway sends. Let the cell finish; if you ran challenge 3's load test just before, give it a minute first. |
 | API key retrieval fails | This notebook does not create access contracts — run [Challenge 3](challenge-03.md) first. |
 | `Key Vault unreachable … using APIM credentials instead` | Expected in this environment, and not an error. The lab tenant enforces an Azure Policy that disables public network access on every Key Vault, so the Sales agent cannot read its secrets from the vault data plane. Challenge 3 still writes those secrets successfully, because that goes through the ARM control plane. The agent falls back to the same endpoint and contract subscription key read from APIM, so the run continues normally. |
 | Foundry SDK connection step fails | Confirm the Foundry connection name printed at the end of Challenge 3 (`4️⃣.2`) matches what this notebook resolves. |

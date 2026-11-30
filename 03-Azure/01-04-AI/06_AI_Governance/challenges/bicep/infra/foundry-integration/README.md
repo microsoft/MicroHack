@@ -139,7 +139,7 @@ az deployment group create --name foundry-integration --resource-group <foundry-
 
 Check the connection in Azure AI Foundry portal:
 1. Navigate to your Foundry project
-2. Go to **Operate → Admin → Connected resources**
+2. Go to **Manage** > **Project details** > **Connections**
 3. Verify the connection appears and is active
 
 ---

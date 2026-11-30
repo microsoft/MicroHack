@@ -79,18 +79,19 @@ To complete this MicroHack you'll need:
 
 - Your lab's attendee credentials (`HackboxCredential` values) from the MicroHack
   dashboard — resource group, subscription, and the Spoke Foundry/Key Vault/ACR names.
-- The Azure CLI (`az`), logged in (`az login`) against your lab's subscription/tenant.
+- Python 3.13 or later, [uv](https://docs.astral.sh/uv/getting-started/installation/), and the Azure CLI (`az`) with Bicep, logged in (`az login`) against your lab's subscription/tenant.
 - The workshop's Python environment set up (`uv sync` — see
   [`challenges/workshop/readme.md`](challenges/workshop/readme.md) — or
   `pip install -r requirements.txt` from the `challenges/workshop/` folder).
 - Comfort running and reading Jupyter notebooks in VS Code.
 
 `azd` is **optional**. The notebooks read their configuration from the environment
-first, so you can simply paste your dashboard values into a `.env` file:
+first, and `make_env.py` writes that `.env` file from your lab deployment:
 
 ```bash
 cd challenges/workshop
-cp .env.template .env      # then fill in the values from your dashboard
+uv sync                                                   # Python 3.13 environment
+uv run python make_env.py --resource-group <ResourceGroup>  # writes .env from your deployment
 ```
 
 If you'd rather use the original `azd`-based workflow, install `azd` and run

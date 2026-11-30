@@ -190,7 +190,7 @@ Collecting throttling events can help in setting up alerts in Application Insigh
 
 Based on this policy, you can configure alerts in Application Insights to monitor for high throttling events and take necessary actions.
 
->NOTE: Detailed guide on how to setup throttling events handling can be found in [Throttling Events Handling Guide](./throttling-events-handling.md)
+>NOTE: Detailed guide on how to setup throttling events handling can be found in [Throttling Events Handling Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/bicep/infra/citadel-access-contracts/throttling-events-handling.md)
 
 
 ### Response Headers Policy
@@ -268,8 +268,8 @@ JWT (JSON Web Token) authentication adds a second security layer on top of subsc
 
 JWT validation is handled by the unified `security-handler` policy fragment, which is included in **all three API endpoints** (Azure OpenAI API, Universal LLM API, and Unified AI API). The fragment validates the token's audience, issuer, signature, and expiry against either gateway-level APIM named values or per-product custom overrides.
 
-> **Full JWT setup guide:** See [JWT Authentication Guide](../../../guides/entraid-auth-validation.md) for gateway-level configuration.
-> **Client identity & permissions:** See [JWT Client Identity and Permissions Guide](../../../guides/jwt-client-identity-permissions.md) for configuring client applications to acquire tokens.
+> **Full JWT setup guide:** See [JWT Authentication Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/entraid-auth-validation.md) for gateway-level configuration.
+> **Client identity & permissions:** See [JWT Client Identity and Permissions Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/jwt-client-identity-permissions.md) for configuring client applications to acquire tokens.
 
 **Prerequisites:**
 - APIM named values configured: `JWT-TenantId`, `JWT-AppRegistrationId`, `JWT-Issuer`, `JWT-OpenIdConfigUrl`
@@ -402,8 +402,8 @@ The gateway's Entra ID app registration defines the following app roles (provisi
 | Agent.Read | `Agent.Read` | Access to agent endpoints |
 
 > **Full setup guides:**
-> - [JWT Authentication Guide](../../../guides/entraid-auth-validation.md) — Gateway-level configuration
-> - [JWT Client Identity and Permissions Guide](../../../guides/jwt-client-identity-permissions.md) — Assigning roles to client identities
+> - [JWT Authentication Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/entraid-auth-validation.md) — Gateway-level configuration
+> - [JWT Client Identity and Permissions Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/jwt-client-identity-permissions.md) — Assigning roles to client identities
 
 **Basic Usage — Require a Single Role:**
 
@@ -647,7 +647,7 @@ When `piiStateSavingEnabled` is set to `"true"`, the `pii-state-saving` fragment
 - PII mappings (for detailed audit trails)
 - Content length metrics
 
->**NOTE:** For detailed implementation information and advanced scenarios, see [PII Masking Guide](../../../guides/pii-masking-apim.md).
+>**NOTE:** For detailed implementation information and advanced scenarios, see [PII Masking Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/pii-masking-apim.md).
 
 ## Examples of Applying Policies
 

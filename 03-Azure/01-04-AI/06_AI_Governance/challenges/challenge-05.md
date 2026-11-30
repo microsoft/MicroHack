@@ -31,7 +31,7 @@ don't need to provision anything extra beyond confirming your notebook environme
 ### Part A — Confirm your notebook environment is ready (2 min)
 
 Same prerequisite as every notebook in this MicroHack — see
-[Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min).
+[Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min).
 
 ### Part B — Run the PII processing notebook (35 min)
 
@@ -85,7 +85,7 @@ Same prerequisite as every notebook in this MicroHack — see
 
 | Symptom | Fix |
 |---------|-----|
-| Setup cell raises a missing-key error | Your `challenges/workshop/.env` is missing that key (or you haven't run the `azd` bridge) — see [Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min). |
+| Setup cell raises a missing-key error | Your `challenges/workshop/.env` is missing that key (or you haven't run the `azd` bridge) — see [Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min). |
 | `CosmosHttpResponseError: (Forbidden) Request originated from IP ...` | Expected — Use Case 3 is optional and cannot run here. Azure Policy keeps Cosmos DB's public network access disabled and reverts any attempt to enable it. The notebook skips the section automatically; carry on. |
 | Masking tests all pass but you're unsure anything was masked | Run the masking verification cell. Because deanonymization restores the original values, a `200` looks identical whether or not masking occurred — the probe asks the model a question only an *unmasked* request could answer. |
 | PII detection doesn't fire on a sample | Confirm the Azure AI Language Service instance is configured and reachable; some PII types need the exact regex/entity category the notebook defines. |

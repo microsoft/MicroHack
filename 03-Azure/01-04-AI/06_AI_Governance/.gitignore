@@ -1,0 +1,6 @@
+# Files the workshop notebooks generate while you run them
+challenges/bicep/infra/citadel-access-contracts/contracts/
+challenges/bicep/infra/llm-backend-onboarding/llm-backends-generated-local.bicepparam
+challenges/workshop/*.png
+challenges/workshop/.env
+challenges/workshop/.venv/

@@ -18,7 +18,7 @@ sign in to Azure, then write a `.env` file that every workshop notebook reads.
 
 ## ✅ Tasks
 
-### Part A — Set up your notebook environment (10 min)
+### Part A — Set up your notebook environment (15 min)
 
 Your lab resources are **already deployed**. You do not run `azd up`. This section
 connects your machine to them, and it applies to all nine challenges — do it once.
@@ -48,7 +48,39 @@ end of the event.
 > pick it up instead. If notebook cells return 401/403, run `az account show` and
 > confirm you are the lab user.
 
-#### A.2 — Find your resource token
+#### A.2 — Install the workshop environment
+
+You run the notebooks on your own machine. You need **Python 3.13 or later**, [uv](https://docs.astral.sh/uv/getting-started/installation/),
+the Azure CLI with Bicep (`az bicep install`), and **VS Code** with the **Python** and **Jupyter** extensions.
+
+```bash
+cd challenges/workshop
+uv sync
+```
+
+`uv sync` creates `challenges/workshop/.venv` with every package the notebooks need (it downloads
+Python 3.13 if you don't have it). In VS Code, open a notebook, select **Select Kernel** >
+**Python Environments** > `.venv`. Without uv, `python -m venv .venv` followed by
+`pip install -r requirements.txt` also works.
+
+#### A.3 — Create `.env` from your deployment
+
+The notebooks read their settings from `challenges/workshop/.env`. Generate it from your lab
+deployment with one command, using the **ResourceGroup** value from your lab credentials:
+
+```bash
+cd challenges/workshop
+uv run python make_env.py --resource-group <ResourceGroup>
+```
+
+Expect `OK - 1 backend, 6 models`. The script reads the resource names and the
+`LLM_BACKEND_CONFIG` JSON from your deployment outputs, so there is nothing to copy by hand.
+`.env` is gitignored, so your settings stay out of source control.
+
+<details>
+<summary>Fallback: fill in <code>.env</code> by hand</summary>
+
+**Find your resource token.**
 
 Every resource in your lab is named with the same random token, and the `.env` values
 are built from it. In the portal, open your resource group (`rg-labuser-00XX`) and find
@@ -73,7 +105,7 @@ az apim list -g <your-rg> --query "[].name" -o tsv
 > az cognitiveservices account list -g <your-rg> --query "[].name" -o tsv
 > ```
 
-#### A.3 — Fill in `.env`
+**Fill in `.env`.**
 
 ```bash
 cd challenges/workshop
@@ -82,7 +114,7 @@ cp .env.template .env
 
 Open `.env` and set the values below, replacing `<TOKEN>` throughout. The first three
 come straight from the dashboard / portal Overview blade; the rest are derived from the
-token, except the two Foundry account names you copied in A.2.
+token, except the two Foundry account names you copied above.
 
 ```bash
 AZURE_RESOURCE_GROUP=rg-labuser-00XX
@@ -100,11 +132,11 @@ A2A_FOUNDRY_ACCOUNT_NAME=<SPOKE_FOUNDRY_ACCOUNT>        # same value as above
 
 Challenges 1-6 need only the first four values plus `LLM_BACKEND_CONFIG`.
 
-#### A.4 — Fill in `LLM_BACKEND_CONFIG`
+**Fill in `LLM_BACKEND_CONFIG`.**
 
 This one is a single line of JSON describing your gateway's backend and its six models.
 Paste the block below as **one line**, replacing `<HUB_FOUNDRY_ACCOUNT>` in **both**
-places with the full `aif-hub-...` name you copied in A.2:
+places with the full `aif-hub-...` name you copied above:
 
 ```
 LLM_BACKEND_CONFIG=[{"backendId":"<HUB_FOUNDRY_ACCOUNT>","backendType":"ai-foundry","endpoint":"https://<HUB_FOUNDRY_ACCOUNT>.openai.azure.com","authScheme":"managedIdentity","authType":"managed-identity","priority":1,"weight":100,"supportedModels":[{"name":"gpt-4.1","sku":"GlobalStandard","capacity":20,"modelFormat":"OpenAI","modelVersion":"2025-04-14","retirementDate":"2027-04-14"},{"name":"gpt-5.4-mini","sku":"GlobalStandard","capacity":20,"modelFormat":"OpenAI","modelVersion":"2026-03-17","retirementDate":"2027-09-21"},{"name":"gpt-5.2","sku":"GlobalStandard","capacity":20,"modelFormat":"OpenAI","modelVersion":"2025-12-11","retirementDate":"2027-06-08"},{"name":"text-embedding-3-large","sku":"GlobalStandard","capacity":20,"modelFormat":"OpenAI","modelVersion":"1","retirementDate":"2028-02-09"},{"name":"Mistral-Large-3","sku":"GlobalStandard","capacity":20,"modelFormat":"Mistral AI","modelVersion":"1","retirementDate":"2099-12-31"},{"name":"Phi-4","sku":"GlobalStandard","capacity":1,"modelFormat":"Microsoft","modelVersion":"7","retirementDate":"2099-12-31"}]}]
@@ -136,7 +168,22 @@ for d in json.load(sys.stdin):
 "
 ```
 
-#### A.5 — Open network access on three resources
+
+</details>
+
+#### A.4 — Network access (already done for you)
+
+A subscription policy turns public network access off on new resources unless they carry the
+tag `SecurityControl` = `Ignore`. The lab deployment adds that tag to every resource, so the
+usage storage account, Cosmos DB and the Key Vaults stay reachable for the notebooks and the usage pipeline.
+You have nothing to do unless you see one of these symptoms:
+
+- Challenge 4: *"Key Vault unreachable (HttpResponseError); using APIM credentials instead"*
+- Challenge 5: *"No analytics summary to send (DataFrame is empty)"*, or the Logic App returns 503
+
+<details>
+<summary>If you see one of them: open access by hand</summary>
+
 
 An Azure Policy on the subscription turns **public network access off** (and shared-key
 access off on storage) for new resources. The notebooks and the usage-logging pipeline
@@ -169,14 +216,15 @@ Without this, notebook 5 prints *"No analytics summary to send (DataFrame is emp
 
 1. **Tags** → add `SecurityControl` = `Ignore` → **Apply**.
 2. **Networking** → **Enabled from all networks** → **Apply**.
-3. **Access control (IAM)** → **Add role assignment** → **Key Vault Secrets User** → assign
-   it to **your own user**.
 
 Without this, notebook 4 prints *"Key Vault unreachable (HttpResponseError); using APIM
 credentials instead"*. The notebook still works through the APIM fallback, so you can
 skip this step.
 
-#### A.6 — Validate before you start
+
+</details>
+
+#### A.5 — Validate before you start
 
 ```bash
 cd challenges/workshop
@@ -189,10 +237,8 @@ c=json.loads(v)
 print('OK -', len(c), 'backend,', len(c[0]['supportedModels']), 'models')"
 ```
 
-Expect `OK - 1 backend, 6 models`. If it raises instead, re-read the warning above —
-a missing final `]` is by far the most common cause.
-
-`.env` is gitignored, so your credentials stay out of source control.
+Expect `OK - 1 backend, 6 models`. If it raises and you filled `.env` by hand, a missing
+final `]` is by far the most common cause.
 
 > [!TIP]
 > **If you edit `.env` after starting Jupyter, restart the kernel.** The notebook only
@@ -245,11 +291,11 @@ resource group, your location, and `LLM Backends: 1 backend(s) configured`.
 | Symptom | Fix |
 |---------|-----|
 | Setup cell raises a missing-key error | That key isn't in your `.env` (and no `azd` environment supplied it) — see Part A. The error message tells you which key is missing and whether a `.env` file was found. |
-| `LLM_BACKEND_CONFIG` fails to parse | It must be one unbroken line, with no surrounding quotes, ending in `}]}]`. A missing final bracket is the usual cause — run the validation snippet in Part A.6, which reports the exact position. |
+| `LLM_BACKEND_CONFIG` fails to parse | It must be one unbroken line, with no surrounding quotes, ending in `}]}]`. A missing final bracket is the usual cause. Run `uv run python make_env.py --resource-group <ResourceGroup>` again, or the validation snippet in Part A.5. |
 | You fixed `.env` but the notebook reports the old error | The kernel caches environment values from startup. Restart the Jupyter kernel and re-run. |
 | `ResourceGroupNotFound` for a resource group you can see in the portal | Your `az` CLI is signed in to a *different* tenant (commonly your corporate account). The portal session and the CLI session are independent. Run `az account show` — if the user isn't `labuser-XXXX@emea.microhack.cloud`, redo the `az login` in Part A.1. |
 | `AuthorizationFailed` on `Microsoft.Resources/deployments/...` over a **subscription** scope | You're running an older copy of the notebooks. All deployments must be resource-group scoped (`az deployment group create`); you hold Owner on your own resource group but only Reader on the subscription. Re-download the challenge files. |
-| Challenge 4 warns *Key Vault unreachable*, or challenge 5 shows an empty analytics DataFrame or the Logic App returns 503 | Network access is still closed by policy. Complete Part A.5 (tag first, then open access), wait 1-2 minutes, and re-run. |
+| Challenge 4 warns *Key Vault unreachable*, or challenge 5 shows an empty analytics DataFrame or the Logic App returns 503 | Network access is still closed by policy. Follow the fallback steps in Part A.4 (tag first, then open access), wait 1-2 minutes, and re-run. |
 | Backend deployment succeeds but test calls 401/403 | APIM RBAC / managed-identity propagation can take a minute after a fresh deployment — wait and retry. |
 | A model call fails with a region/quota error | Model availability is region-specific; double-check the model/SKU you configured is available in your lab's region. |
 

@@ -11,16 +11,15 @@ Duration: 25 min
 ## Reference notebook
 
 This challenge is driven by
-[`challenges/workshop/2. citadel-universal-llm-api-all-models-tests.ipynb`](../../challenges/workshop/2.%20citadel-universal-llm-api-all-models-tests.ipynb).
+`challenges/workshop/2. citadel-universal-llm-api-all-models-tests.ipynb`.
 The notebook is the upstream Citadel workshop notebook (unchanged apart from its
 setup cell, which now also reads configuration from the environment) and is the
 authoritative solution — it contains the working code, the expected output, and its own
 `📊 Results Summary` cell.
 
-Participants must first bridge the lab-dashboard credentials into a local azd environment
-with [`labautomation/setup-notebook-env.ps1`](../../labautomation/setup-notebook-env.ps1),
-because the notebook reads its configuration via `azd env get-value`. See
-[labautomation/README.md → Notebook Environment Setup](../../labautomation/README.md#notebook-environment-setup).
+Participants first create `challenges/workshop/.env` with `make_env.py` (see
+[Challenge 1, Part A](../../challenges/challenge-01.md#part-a--set-up-your-notebook-environment-15-min)).
+The notebook reads its configuration from `.env` and falls back to `azd env get-value`.
 
 ## Expected end state
 
@@ -31,26 +30,29 @@ because the notebook reads its configuration via `azd env get-value`. See
 
 ## 🛠️ Task-by-task walkthrough
 
-<!-- TODO(author): Narrate the solution here.
-     Suggested structure, mirroring the sibling labs:
-       ### Task 1 · <what the participant does>
-       - the exact cells/commands to run
-       - the output that proves it worked
-       - why it matters for AI governance
-     Keep the notebook as the source of truth; this file explains and de-risks it. -->
+### Task 1 · Deploy an all-models access contract
 
-_Walkthrough narrative to be written._
+- The notebook deploys an access contract (APIM product + subscription) with `allowedModels = ""`,
+  which means every model the gateway serves.
+
+### Task 2 · Discover the catalogue
+
+- `GET /models/models` returns the live list of six models. The notebook classifies each one as
+  chat or embedding before testing it.
+
+### Task 3 · Test every model
+
+- Chat models get a chat completion, the embedding model gets an embeddings call.
+- The bogus-model check is a negative test: `Bogus model correctly rejected by gateway: 400` is a pass.
+- In the dry run the per-model results were `total=15, success=15, failure=0` in about 1.5 minutes.
 
 ## 🧭 Coaching notes
 
-<!-- TODO(author): Fill in from dry-run experience. -->
-
-- **Common failure:** _TBD_
-- **Where teams get stuck:** _TBD_
-- **Good question to ask the room:** _TBD_
+- **Common failure:** Running this before challenge 1 finished, so the backend pool does not exist yet. Run challenge 1 to the end first.
+- **Where teams get stuck:** Reading the bogus-model 400 as a failure. It is the gateway doing its job.
+- **Good question to ask the room:** Why expose a model catalogue at the gateway instead of letting each application call Foundry directly?
 
 ## ✅ How to verify
 
-<!-- TODO(author): The concrete check a coach runs to confirm the team is done. -->
-
-_Verification steps to be written._
+- The per-model results cell reports `failure=0`.
+- APIM > **Products** shows the all-models contract with an active subscription.

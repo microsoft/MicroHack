@@ -15,16 +15,15 @@ Duration: 40 min
 ## Reference notebook
 
 This challenge is driven by
-[`challenges/workshop/7. citadel-hosted-agent-with-agt.ipynb`](../../challenges/workshop/7.%20citadel-hosted-agent-with-agt.ipynb).
+`challenges/workshop/7. citadel-hosted-agent-with-agt.ipynb`.
 The notebook is the upstream Citadel workshop notebook (unchanged apart from its
 setup cell, which now also reads configuration from the environment) and is the
 authoritative solution — it contains the working code, the expected output, and its own
 `📊 Results Summary` cell.
 
-Participants must first bridge the lab-dashboard credentials into a local azd environment
-with [`labautomation/setup-notebook-env.ps1`](../../labautomation/setup-notebook-env.ps1),
-because the notebook reads its configuration via `azd env get-value`. See
-[labautomation/README.md → Notebook Environment Setup](../../labautomation/README.md#notebook-environment-setup).
+Participants first create `challenges/workshop/.env` with `make_env.py` (see
+[Challenge 1, Part A](../../challenges/challenge-01.md#part-a--set-up-your-notebook-environment-15-min)).
+The notebook reads its configuration from `.env` and falls back to `azd env get-value`.
 
 ## Expected end state
 
@@ -36,26 +35,32 @@ because the notebook reads its configuration via `azd env get-value`. See
 
 ## 🛠️ Task-by-task walkthrough
 
-<!-- TODO(author): Narrate the solution here.
-     Suggested structure, mirroring the sibling labs:
-       ### Task 1 · <what the participant does>
-       - the exact cells/commands to run
-       - the output that proves it worked
-       - why it matters for AI governance
-     Keep the notebook as the source of truth; this file explains and de-risks it. -->
+### Task 1 · Build and deploy the hosted agent
 
-_Walkthrough narrative to be written._
+- The notebook generates the agent source, builds the image with `az acr build` (no local Docker)
+  and deploys it as a hosted agent version in the spoke Foundry project.
+- Step `5a` assigns the RBAC the agent identity needs.
+
+### Task 2 · Prove the governance
+
+- Step `6a` sends three requests the AGT policy must refuse: an SSN, another employee's salary,
+  and a user deletion. In the dry run all three returned `BLOCKED → Policy violation`.
+- A normal question (401(k) match) is answered.
+
+### Task 3 · Conversations and audit
+
+- Multi-turn and streaming conversations work end to end.
+- AGT decisions are exported to Application Insights as `agt.audit.event` traces.
+
+In the dry run the notebook ran in about 7 minutes without errors.
 
 ## 🧭 Coaching notes
 
-<!-- TODO(author): Fill in from dry-run experience. -->
-
-- **Common failure:** _TBD_
-- **Where teams get stuck:** _TBD_
-- **Good question to ask the room:** _TBD_
+- **Common failure:** A `403` right after step `5a`: role assignments take a minute or two to propagate. Wait and re-run the cell.
+- **Where teams get stuck:** `az acr build` takes 2 to 4 minutes with little output.
+- **Good question to ask the room:** When should a rule live in the agent (AGT policy) and when at the gateway (APIM policy)?
 
 ## ✅ How to verify
 
-<!-- TODO(author): The concrete check a coach runs to confirm the team is done. -->
-
-_Verification steps to be written._
+- Step `6a` shows three `BLOCKED` lines and one allowed answer.
+- Application Insights > **Transaction search** finds an `agt.audit.event` record for a denied request.

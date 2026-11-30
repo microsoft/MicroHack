@@ -24,7 +24,7 @@ Fix findings                             ~3 min
 
 ### Task 1: Establish a green baseline
 
-- Run the existing API and frontend suites and confirm they pass. If the baseline fails on a clean checkout, it's usually an environment issue from Challenge 1 — fix that first (Codespaces), then re-run.
+- Run the existing API and frontend suites and confirm they pass. The exact commands are in the [Challenge 4 test commands table](../../challenges/challenge-04.md#test-commands). A clean checkout is green: `make test-ts` (18 tests), `make test-cs` (2), `make test-py` (1), `make test-java` (5), and `make test-e2e` (3). If the baseline fails, it's usually an environment issue from Challenge 1. Common ones: Playwright browser libraries missing (run `make test-e2e`, which installs them), or port 3000 not **Public** in a Codespace. Fix that first, then re-run.
 
 ### Task 2: Find the gaps
 
@@ -38,8 +38,9 @@ Fix findings                             ~3 min
 
 ### Task 4: Agent-assisted review
 
-- Run the code review agent (or Copilot review) on your recent changes.
+- Ask Copilot Chat in agent mode to review your diff, or open a pull request and request **Copilot** as a reviewer (Copilot code review). Both read the repo instructions in `.github/`.
 - Triage findings by the escalation order: **security / data integrity → correctness → performance → maintainability → style.** Fix the top; note the rest. Don't drown in nits.
+- Coach hint: the TypeScript API contains planted security issues for the review to find, for example a command injection in the `PUT /api/deliveries/:id/status` route (`src/api-ts/src/routes/delivery.ts`) and a committed sample private key (`src/api-ts/ca.key`). They are intentional challenge content. Teams fix them in their own copy; do not remove them from the MicroHack source.
 
 ### Task 5: Fix findings
 

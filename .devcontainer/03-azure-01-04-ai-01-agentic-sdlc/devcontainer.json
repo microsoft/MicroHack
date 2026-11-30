@@ -80,6 +80,12 @@
       ],
       "settings": {
         "terminal.integrated.defaultProfile.linux": "bash",
+        "git.openRepositoryInParentFolders": "always",
+        "workbench.editorAssociations": {
+          "**/01_Agentic_SDLC/Readme.md": "vscode.markdown.preview.editor",
+          "**/01_Agentic_SDLC/challenges/*.md": "vscode.markdown.preview.editor",
+          "**/01_Agentic_SDLC/walkthrough/**/*.md": "vscode.markdown.preview.editor"
+        },
         "editor.inlineSuggest.experimentalInlineEditsEnabled": true,
         "github.copilot.chat.advanced.inlineEdits.enabled": true,
         "github.copilot.chat.agent.enabled": true,

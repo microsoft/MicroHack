@@ -4,15 +4,17 @@
 // Target architecture expressed here (Azure Container Apps):
 //
 //   ACR ──images──> ┌─────────────── Container Apps Environment ───────────────┐
-//                   │  frontend (nginx, :80, external)  ──proxy──>  api (:3000) │
+//                   │  frontend (nginx, :80, external)      api (:3000, external) │
 //                   └───────────────────────────────────────────────────────────┘
 //                                    │ logs
 //                            Log Analytics workspace
 //
-// The frontend's nginx proxies /api to the api app using API_HOST / API_PORT
-// (see src/frontend/entrypoint.sh + nginx.conf). Within one Container Apps
-// environment, apps can address each other by app name, which is what makes
-// that service discovery work.
+// The frontend is a static React app. nginx only serves files; it does NOT
+// proxy /api. At container start, src/frontend/entrypoint.sh writes
+// runtime-config.js with API_URL = API_PROTOCOL://API_HOST[:API_PORT], and the
+// user's BROWSER calls that URL directly. So the api needs external ingress and
+// API_HOST must be its public FQDN (port 443, https). The api already allows
+// CORS from *.azurecontainerapps.io (see src/api-ts/src/index.ts).
 //
 // WHAT'S PROVIDED: the wiring, parameters, module structure, outputs.
 // WHAT'S LEFT TO YOU (look for // TODO): SKUs, ingress visibility for the api,
@@ -72,7 +74,7 @@ var frontendAppName = '${baseName}-frontend'
 
 var commonTags = {
   project: 'octocat-supply'
-  challenge: 'challenge-4-azure-deploy'
+  challenge: 'challenge-5-azure-deploy'
   managedBy: 'bicep'
   environment: environmentName
 }
@@ -118,9 +120,10 @@ module environment 'modules/containerapp-env.bicep' = {
 // API container app — listens on 3000.
 // -----------------------------------------------------------------------------
 // TODO: Ingress visibility decision. `externalIngress: true` gives the api its
-//       own public URL (handy for debugging/tests). Set it to false to make the
-//       api internal-only and reachable solely by the frontend inside the env —
-//       usually the more correct production choice. Pick one deliberately.
+//       own public URL, and the browser-side frontend needs that today. To make
+//       the api internal-only you must first add a reverse proxy for /api to
+//       src/frontend/nginx.conf and point the frontend at its own origin.
+//       Pick one deliberately.
 module apiApp 'modules/containerapp.bicep' = {
   name: 'api-app'
   params: {
@@ -143,10 +146,10 @@ module apiApp 'modules/containerapp.bicep' = {
 }
 
 // -----------------------------------------------------------------------------
-// Frontend container app — nginx on 80, external, proxying to the api.
+// Frontend container app: nginx on 80, external, serving the static app.
 // -----------------------------------------------------------------------------
-// The API_HOST/API_PORT env vars tell nginx where the api lives. Using the api
-// app name resolves inside the environment for service discovery.
+// API_HOST/API_PORT/API_PROTOCOL become the API_URL the browser calls, so they
+// point at the api's public FQDN on 443.
 module frontendApp 'modules/containerapp.bicep' = {
   name: 'frontend-app'
   params: {
@@ -165,17 +168,17 @@ module frontendApp 'modules/containerapp.bicep' = {
     env: [
       {
         name: 'API_HOST'
-        value: apiAppName
+        value: apiApp.outputs.fqdn
       }
       {
+        // Container Apps ingress serves https on 443 and forwards to port 3000.
         name: 'API_PORT'
-        // TODO: If you make the api internal-only, confirm the frontend still
-        //       reaches it on 3000 within the environment (it should). If you
-        //       front the api on 443/https externally, adjust API_PORT/PROTOCOL.
-        value: '3000'
+        value: '443'
       }
-      // TODO: The entrypoint also honours API_PROTOCOL (default https). Add it
-      //       here if your ingress/scheme requires it.
+      {
+        name: 'API_PROTOCOL'
+        value: 'https'
+      }
     ]
   }
 }

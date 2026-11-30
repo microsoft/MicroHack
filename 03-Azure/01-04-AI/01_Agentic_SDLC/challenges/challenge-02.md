@@ -8,6 +8,8 @@ Deliver a new feature for the Octocat Supply application by completing the incom
 
 The shopping cart is incomplete and lacks payment integration, which is blocking the launch. The focus of this challenge is **using Copilot well** — giving it the right context and iterating — not just writing code.
 
+> Work in **VS Code Copilot Chat in agent mode**: open the **Chat** view and set the mode picker to **Agent**. The agent can read files, edit across the stack, and run terminal commands such as `make build-ts`. Review each change before you keep it.
+
 ## Actions
 
 * **Understand the current state** — Review the existing cart-related code in the frontend and API. Use Copilot to explain what exists and what's missing.

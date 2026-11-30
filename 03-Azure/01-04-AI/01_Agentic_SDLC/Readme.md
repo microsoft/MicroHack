@@ -22,7 +22,7 @@ flowchart LR
     F --> G[Maintain]
     G -.-> A
     subgraph Agents
-      Copilot[GitHub Copilot / Copilot App]
+      Copilot[GitHub Copilot: agent mode, cloud agent, code review]
       Actions[GitHub Actions CI/CD]
       SRE[Azure SRE Agent]
       GHAW[GitHub Agentic Workflows]
@@ -43,7 +43,7 @@ This lab is **not** a full explanation of GitHub Copilot or Azure as technologie
 - [Azure Container Apps](https://learn.microsoft.com/en-us/azure/container-apps/)
 - [Azure SRE Agent](https://learn.microsoft.com/en-us/azure/sre-agent/)
 
-> **What's included.** This MicroHack folder is **self-contained** — everything you need ships with it: the **Octocat Supply** application source ([`src/`](src/README.md)), the Azure infrastructure scaffold ([`infra/`](infra/README.md)), helper [`scripts/`](scripts/README.md), the dev containers ([`.devcontainer/`](.devcontainer/)), the editor config ([`.vscode/`](.vscode/)), and the repo custom instructions, custom agents, and workflows ([`.github/`](.github/)). The Challenge 3 inputs — the product backlog and the mock **WorkIQ** organizational knowledge (Teams thread, support-ticket digest, stakeholder email) — live under [`assets/`](assets/). Facilitators create a copy/fork of this MicroHack per team before the event; participants work in their team's copy.
+> **What's included.** This MicroHack folder is **self-contained**: everything you need ships with it: the **Octocat Supply** application source ([`src/`](src/README.md)), the Azure infrastructure scaffold ([`infra/`](infra/README.md)), helper [`scripts/`](scripts/README.md), the dev containers ([`.devcontainer/`](.devcontainer/)), the editor config ([`.vscode/`](.vscode/)), and the repo custom instructions, custom agents, and workflows ([`.github/`](.github/)). The Challenge 3 inputs (the product backlog and the mock **WorkIQ** organizational knowledge (Teams thread, support-ticket digest, stakeholder email) live under [`assets/`](assets/). In Challenge 1 each participant forks the `microhack` repository in the event organization, opens it in a Codespace with the **Azure / AI / Agentic SDLC** configuration, and runs `scripts/setup-fork.sh` once.
 
 ## MicroHack context
 
@@ -70,16 +70,25 @@ This MicroHack has a few but important prerequisites. Completing them before the
 
 In summary:
 
-- A **GitHub account** with access to your team's copy of this MicroHack repo and an **active GitHub Copilot seat** (Copilot Business/Enterprise, with Chat, agents, CLI, and MCP policies enabled).
-- Either **GitHub Codespaces** (recommended — nothing to install) **or** local **VS Code** with the **Dev Container** plus the **GitHub Copilot / Copilot Chat** extensions. The container preinstalls **Node.js 24, Python 3.13, .NET 10, Java 17**.
-- For **Challenges 5 & 6**, **Azure access**:
-  - An **Azure subscription** with budget.
+- The **hackathon-provided GitHub account** from your lab credentials. For each event the MicroHack platform creates a GitHub organization and allocates Copilot seats to lab accounts, which are Entra managed users (EMU). You fork the `microhack` repository inside that organization in [Challenge 1](challenges/challenge-01.md). Running the hack outside the platform? Any GitHub account with an active Copilot license (Business, Enterprise, Pro or Pro+) works; for Business and Enterprise your admin must enable the policies in the coach checklist below.
+- **GitHub Codespaces** in the event organization (recommended, nothing to install) **or** local **VS Code** with the **Dev Containers** extension and Docker. The dev container preinstalls **Node.js 24, Python 3.13, .NET 10, Java 17**, the GitHub CLI, the Azure CLI, and the GitHub Copilot and Copilot Chat extensions.
+- For **Challenges 5 & 6** only, **Azure access**:
+  - An **Azure subscription** with budget. On the MicroHack platform each lab gets an empty resource group with Owner rights (lab credentials **ResourceGroupName** and **AzureRegion**, see [`labautomation/`](labautomation/README.md)).
   - A **Resource Group** for the team.
-  - **Contributor** permissions on that scope (plus any roles the Azure SRE Agent needs on the monitored resources).
-  - A GitHub ↔ Azure **OIDC federated credential** for pipeline authentication.
+  - **Owner** on that scope, or **Contributor** plus **User Access Administrator**. The OIDC setup and the Azure SRE Agent both create role assignments.
+  - A GitHub ↔ Azure **OIDC federated credential** for pipeline authentication (`scripts/setup-oidc.sh` creates it).
   - **Azure SRE Agent** available in the team's region/subscription.
 
-> Facilitators: work through the pre-event admin checklist (Copilot enablement, repo access, backlog issue seeding, Azure prerequisites) before running the event.
+> **Running with Copilot licenses only.** Challenges 1 to 4 and 7 need no Azure. Challenge 5 has a [no-Azure path](challenges/challenge-05.md#no-azure-path) (green CI run plus a compiling template), and Challenge 6 has a local detect, diagnose, remediate loop. The full day works without an Azure subscription.
+
+### Coach checklist (before the event)
+
+- Every participant has received a hackathon-provided GitHub account (lab account) with a Copilot seat, and can sign in to it on the event network.
+- The MicroHack platform assigns the Copilot seats. Confirm in the event organization (**Settings** > **Copilot** > **Policies**, or ask the platform team) that these are enabled, because a seat alone does not turn them on: **Copilot in the IDE** (Chat and agent mode), **MCP servers in Copilot**, **Copilot cloud agent** (formerly coding agent, Challenge 3), **Copilot code review** (Challenge 4), and **Copilot CLI** (Challenge 3 stretch and the GitHub Copilot app).
+- Lab accounts can create repositories and **Codespaces** in the event organization. Forks must be owned by the organization, not by the lab account itself: lab accounts are Entra managed users, and the Copilot cloud agent is not available in repositories a managed user owns personally. Forking of the `microhack` repository within the organization must be allowed.
+- **GitHub Actions** is allowed for those repositories (Challenges 3, 5, and 7 run in Actions).
+- Do a dry run **with one lab account**, a day before: fork `microhack` in the event organization, open a Codespace with the **Azure / AI / Agentic SDLC** configuration, run `bash scripts/setup-fork.sh`, `bash scripts/seed-backlog.sh`, `cd src && make dev` and `make test`, assign one issue to Copilot, and request a Copilot review on a pull request.
+- If you run the Azure path: the platform creates one resource group per lab with Owner rights in an SRE Agent region. Check that `sre.azure.com` and `*.azuresre.ai` are reachable on the event network, and delete the SRE Agents afterwards.
 
 ### Challenges
 

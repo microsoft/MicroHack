@@ -6,7 +6,7 @@ Duration: 60 minutes
 
 ## Prerequisites
 
-Complete [Challenge 4](../challenge-04/solution-04.md). Confirm your **Azure prerequisites**: subscription/budget, Contributor on your scope, a working GitHub ↔ Azure **OIDC federated credential**, and region capacity.
+Complete [Challenge 4](../challenge-04/solution-04.md). Confirm your **Azure prerequisites**: subscription/budget, **Owner** (or Contributor plus User Access Administrator) on your resource group, a working GitHub ↔ Azure **OIDC federated credential**, and region capacity. No Azure? Use the [no-Azure path](../../challenges/challenge-05.md#no-azure-path) and aim for a green CI run plus a compiling template.
 
 ## Approach
 
@@ -24,7 +24,9 @@ Deploy and verify                        ~10 min
 ### Task 1: Choose IaC and author templates
 
 - Pick **Bicep** or **Terraform** and let Copilot scaffold the resources: compute for frontend/API, storage/database, supporting services.
-- 💡 **Optional starter scaffold** — [`infra/`](../../infra/README.md) (Bicep) is bundled in this MicroHack folder; combined with the bundled [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml) it sketches a **Container Apps + ACR + Log Analytics + OIDC** topology — two apps (`api` on port 3000, `frontend`/nginx on port 80). The design decisions (SKUs, database/storage strategy, API ingress visibility, secrets, scaling, image build/push, frontend→api discovery) are deliberately left as `TODO`. It's a de-risking starting point, **not** a required or "correct" answer — extend it, replace it, or ignore it. See [`infra/README.md`](../../infra/README.md).
+- 💡 **Optional starter scaffold**: [`infra/`](../../infra/README.md) (Bicep) is bundled in this MicroHack folder; combined with the bundled [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml) it sketches a **Container Apps + ACR + Log Analytics + OIDC** topology with two apps (`api` on port 3000, `frontend`/nginx on port 80). The design decisions (SKUs, database/storage strategy, API ingress visibility, secrets, scaling, image build/push order) are deliberately left as `TODO`. The workflow steps after `azure/login` only print `TODO` until you complete them. It's a de-risking starting point, **not** a required or "correct" answer. Extend it, replace it, or ignore it. See [`infra/README.md`](../../infra/README.md).
+- 🔑 Three traps that cost teams time: (1) the API image must be built with `src` as the context (`docker build -f src/api-ts/Dockerfile src` or `az acr build ... -f src/api-ts/Dockerfile src`) because it copies `src/database`; (2) the ACR name `<namePrefix><environmentName>acr` is global, so set a unique `namePrefix`; (3) the browser calls the API directly (nginx does not proxy `/api`), so the API keeps external ingress and the frontend gets the API FQDN on 443. The Bicep already wires (3).
+- First deploy ordering: the images live in the ACR that the template creates. The simplest order is to create the ACR first (`az acr create` with the same name the Bicep derives), push both images with `az acr build`, then deploy `main.bicep`. A public placeholder image also works for a first pass, but it listens on a different port, so expect an unhealthy revision until the real images are in place.
 
 ### Task 2: Build one linear pipeline
 
@@ -32,11 +34,11 @@ Deploy and verify                        ~10 min
 
 ### Task 3: Configure secure auth
 
-- 🔑 Use **OIDC federated credentials** (with User-Assigned Managed Identity) for Azure auth, not long-lived secrets. The **most common wall** is the federated-credential subject (`repo:<owner>/<repo>:ref:refs/heads/main` or an environment subject) or a missing role. If auth fails in the pipeline, check this first and confirm the identity has Contributor on your scope. Note that [`setup-oidc.sh`](../../scripts/setup-oidc.sh) is bundled in `scripts/` to help with this configuration.
+- 🔑 Use **OIDC federated credentials** (with User-Assigned Managed Identity) for Azure auth, not long-lived secrets. The **most common wall** is the federated-credential subject (`repo:<owner>/<repo>:ref:refs/heads/main` or an environment subject) or a missing role. If auth fails in the pipeline, check this first and confirm the identity has Contributor on your scope. [`setup-oidc.sh`](../../scripts/setup-oidc.sh) is bundled in `scripts/` to do this setup: in the Codespace run `az login --use-device-code`, then `bash scripts/setup-oidc.sh -g <resource-group> -l <region>`. Creating the role assignment needs Owner or User Access Administrator on the resource group.
 
 ### Task 4: Deploy and verify
 
-- Get a simple deploy reachable first, then refine SKUs and structure. Load the app's Azure URL and exercise a real flow (e.g. the cart). Ask Copilot for **Azure Well-Architected** guidance when choosing SKUs/services.
+- Get a simple deploy reachable first, then refine SKUs and structure. Load the app's Azure URL and exercise a real flow (e.g. browse the products, or the cart if the team built it; the starter app's cart is a `TODO` stub). Ask Copilot for **Azure Well-Architected** guidance when choosing SKUs/services.
 
 ## Common blockers
 

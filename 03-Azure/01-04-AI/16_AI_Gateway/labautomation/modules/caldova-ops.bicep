@@ -1,5 +1,5 @@
-// Northwind Expeditions backend: one Container App serving the booking REST API (OpenAPI) and the
-// northwind-ops MCP server. No image build: a stock Microsoft Python image downloads the code from GitHub at start.
+// Caldova Ops backend: one Container App serving the Caldova Ops REST API (OpenAPI) and the
+// caldova-ops MCP server. No image build: a stock Microsoft Python image downloads the code from GitHub at start.
 // One replica only, because the demo data lives in memory.
 
 @minLength(6)
@@ -35,7 +35,7 @@ resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
 
 var bootstrap = 'python3 -c "import os,ssl,urllib.request as u; from pip._vendor import certifi; open(\'/tmp/start.sh\',\'wb\').write(u.urlopen(os.environ[\'SOURCE_BASE_URL\'].rstrip(\'/\')+\'/start.sh\', context=ssl.create_default_context(cafile=certifi.where())).read())" && sh /tmp/start.sh'
 
-var appName = 'northwind-${take(suffix, 8)}'
+var appName = 'caldova-${take(suffix, 8)}'
 
 resource app 'Microsoft.App/containerApps@2024-03-01' = {
   name: appName
@@ -53,7 +53,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
     template: {
       containers: [
         {
-          name: 'northwind'
+          name: 'caldova'
           image: 'mcr.microsoft.com/azurelinux/base/python:3.12'
           command: [ 'sh', '-c', bootstrap ]
           env: [

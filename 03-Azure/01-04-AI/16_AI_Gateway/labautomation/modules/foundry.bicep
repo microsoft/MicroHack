@@ -37,11 +37,11 @@ resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
 
 resource project 'Microsoft.CognitiveServices/accounts/projects@2025-06-01' = {
   parent: account
-  name: 'northwind'
+  name: 'caldova'
   location: location
   identity: { type: 'SystemAssigned' }
   properties: {
-    displayName: 'Northwind Expeditions'
+    displayName: 'Caldova Pharmaceuticals'
   }
 }
 

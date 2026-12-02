@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-Deploys the per-participant resources for the AI Gateway MicroHack ("Northwind Expeditions").
+Deploys the per-participant resources for the AI Gateway MicroHack ("Caldova: seven days to launch").
 .DESCRIPTION
 Each participant gets a Microsoft Foundry account with the models they route through AI Gateway (GPT, embeddings,
 a deliberately tiny deployment for the failover challenge and, where the subscription allows it, Claude), plus a
-Container App running the Northwind booking REST API and the northwind-ops MCP server. Participants create the
+Container App running the Caldova Ops REST API and the caldova-ops MCP server. Participants create the
 AI Gateway themselves in challenge 1, so it is not deployed here.
 The platform runs this script once per participant, in its own process, with the Az context already set to
 $SubscriptionId.
@@ -53,7 +53,7 @@ elseif ([string]::IsNullOrWhiteSpace($ResourceGroupName)) {
 # The hash includes the subscription, so the same lab user in two subscriptions never collides on global names.
 $suffix = (Get-MhhStableHash (@($SubscriptionId) + $AllowedEntraUserIds) -Length 12).ToLower()
 
-# The Northwind container downloads its code from here at start. Builders can point it at a fork branch.
+# The Caldova Ops container downloads its code from here at start. Builders can point it at a fork branch.
 $sourceBaseUrl = if ($env:MH_AIGW_SOURCE_BASE_URL) { $env:MH_AIGW_SOURCE_BASE_URL } else {
     'https://raw.githubusercontent.com/microsoft/MicroHack/main/03-Azure/01-04-AI/16_AI_Gateway/src/services'
 }
@@ -90,7 +90,7 @@ catch {
     Write-Warning "Claude deployments skipped: $($_.Exception.Message)"
 }
 
-$northwind = $outputs['northwindUrl']
+$caldovaOps = $outputs['caldovaOpsUrl']
 @{ HackboxCredential = @{ name = 'Region'; value = $deployment.LocationUsed; note = 'Create your AI Gateway in this region' } }
 if ($DeploymentType -eq 'subscription') {
     @{ HackboxCredential = @{ name = 'Lab Resource Group'; value = $ResourceGroupName; note = 'Resource group with your lab resources' } }
@@ -100,5 +100,5 @@ if ($DeploymentType -eq 'subscription') {
 @{ HackboxCredential = @{ name = 'Foundry endpoint'; value = $outputs['foundryEndpoint']; note = 'Entra ID only (Foundry User role); no keys' } }
 @{ HackboxCredential = @{ name = 'Foundry project endpoint'; value = $outputs['projectEndpoint']; note = 'Project for agents in challenge 5' } }
 @{ HackboxCredential = @{ name = 'Claude models'; value = $claude; note = 'Claude deployments on your Foundry account' } }
-@{ HackboxCredential = @{ name = 'Northwind API'; value = "$northwind/openapi.json"; note = 'OpenAPI document of the booking API' } }
-@{ HackboxCredential = @{ name = 'Northwind MCP server'; value = "$northwind/mcp"; note = 'northwind-ops MCP server (streamable HTTP)' } }
+@{ HackboxCredential = @{ name = 'Caldova Ops API'; value = "$caldovaOps/openapi.json"; note = 'OpenAPI document of the Caldova Ops REST API' } }
+@{ HackboxCredential = @{ name = 'Caldova Ops MCP server'; value = "$caldovaOps/mcp"; note = 'caldova-ops MCP server (streamable HTTP)' } }

@@ -10,7 +10,7 @@ import os, ssl, urllib.request
 from pip._vendor import certifi
 ctx = ssl.create_default_context(cafile=certifi.where())
 base = os.environ["SOURCE_BASE_URL"].rstrip("/")
-for f in ["app.py", "requirements.txt", "data/northwind.json"]:
+for f in ["app.py", "requirements.txt", "data/caldova.json"]:
     with urllib.request.urlopen(f"{base}/{f}", context=ctx) as r, open(f, "wb") as out:
         out.write(r.read())
 PY

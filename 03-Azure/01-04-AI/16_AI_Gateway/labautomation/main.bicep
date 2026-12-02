@@ -1,11 +1,11 @@
-// Per-participant lab for the AI Gateway MicroHack: Foundry models plus the Northwind backend.
+// Per-participant lab for the AI Gateway MicroHack: Foundry models plus the Caldova Ops backend.
 // Participants create the AI Gateway themselves on Day 1, so it is not deployed here.
 
 @minLength(6)
 param suffix string
 param userObjectId string
 param location string = resourceGroup().location
-@description('Raw GitHub folder with the Northwind service code (src/services).')
+@description('Raw GitHub folder with the Caldova Ops service code (src/services).')
 param sourceBaseUrl string
 
 var tags = { hack: 'ai-gateway', SecurityControl: 'Ignore' }
@@ -20,8 +20,8 @@ module foundry 'modules/foundry.bicep' = {
   }
 }
 
-module northwind 'modules/northwind.bicep' = {
-  name: 'northwind'
+module caldova 'modules/caldova-ops.bicep' = {
+  name: 'caldova'
   params: {
     suffix: suffix
     location: location
@@ -34,4 +34,4 @@ output foundryAccountName string = foundry.outputs.accountName
 output foundryAccountId string = foundry.outputs.accountId
 output foundryEndpoint string = foundry.outputs.endpoint
 output projectEndpoint string = foundry.outputs.projectEndpoint
-output northwindUrl string = northwind.outputs.url
+output caldovaOpsUrl string = caldova.outputs.url

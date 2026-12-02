@@ -1,8 +1,8 @@
-"""Northwind Expeditions backend.
+"""Caldova Ops backend (fictional demo data, not medical advice).
 
 One container, two faces:
-  * /api/...  Booking REST API with an OpenAPI document at /openapi.json
-  * /mcp      "northwind-ops" MCP server (streamable HTTP, stateless)
+  * /api/...  Caldova Ops REST API with an OpenAPI document at /openapi.json
+  * /mcp      "caldova-ops" MCP server (streamable HTTP, stateless)
 
 State lives in memory and resets on restart or via POST /api/reset.
 """
@@ -18,133 +18,125 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-SEED = json.loads((Path(__file__).parent / "data" / "northwind.json").read_text(encoding="utf-8"))
+SEED = json.loads((Path(__file__).parent / "data" / "caldova.json").read_text(encoding="utf-8"))
 STATE: dict = copy.deepcopy(SEED)
 
 
-def _trip(trip_id: str) -> dict:
-    for t in STATE["trips"]:
-        if t["id"].lower() == trip_id.lower():
-            return t
-    raise KeyError(f"Trip {trip_id} not found")
+def _find(collection: str, item_id: str) -> dict:
+    for item in STATE[collection]:
+        if item["id"].lower() == item_id.lower():
+            return item
+    raise KeyError(f"{collection[:-1].replace('_', ' ').capitalize()} {item_id} not found")
 
 
-def _booking(booking_id: str) -> dict:
-    for b in STATE["bookings"]:
-        if b["id"].lower() == booking_id.lower():
-            return b
-    raise KeyError(f"Booking {booking_id} not found")
-
-
-def _customer(customer_id: str) -> dict:
-    for c in STATE["customers"]:
-        if c["id"].lower() == customer_id.lower():
-            return c
-    raise KeyError(f"Customer {customer_id} not found")
-
-
-def _search(destination: str | None, month: str | None, max_price_eur: int | None) -> list[dict]:
-    out = STATE["trips"]
-    if destination:
-        out = [t for t in out if destination.lower() in t["destination"].lower() or destination.lower() in t["name"].lower()]
-    if month:
-        out = [t for t in out if t["month"].lower() == month.lower()]
-    if max_price_eur:
-        out = [t for t in out if t["price_eur"] <= max_price_eur]
+def _search_products(query: str | None, status: str | None, market: str | None) -> list[dict]:
+    out = STATE["products"]
+    if query:
+        q = query.lower()
+        out = [p for p in out if q in p["name"].lower() or q in p["therapy_area"].lower() or q in p["id"].lower()]
+    if status:
+        out = [p for p in out if p["status"] == status.lower()]
+    if market:
+        out = [p for p in out if market.lower() in (m.lower() for m in p["markets"])]
     return out
 
 
-def _create_booking(customer_id: str, trip_id: str, travellers: int) -> dict:
-    _customer(customer_id)
-    trip = _trip(trip_id)
-    if travellers < 1:
-        raise ValueError("travellers must be at least 1")
-    if trip["seats_left"] < travellers:
-        raise ValueError(f"Only {trip['seats_left']} seats left on {trip['id']}")
-    trip["seats_left"] -= travellers
-    booking = {
-        "id": f"BK-{24017 + len(STATE['bookings'])}",
-        "customer_id": customer_id,
-        "trip_id": trip["id"],
-        "travellers": travellers,
-        "status": "confirmed",
-        "paid_eur": trip["price_eur"] * travellers,
+def _inventory(product_id: str) -> dict:
+    product = _find("products", product_id)
+    batches = [b for b in STATE["batches"] if b["product_id"] == product["id"]]
+    return {
+        "product_id": product["id"],
+        "released_units": sum(b["units"] for b in batches if b["status"] == "released"),
+        "batches": batches,
     }
-    STATE["bookings"].append(booking)
-    return booking
 
 
-def _cancel(booking_id: str) -> dict:
-    b = _booking(booking_id)
-    if b["status"] != "cancelled":
-        b["status"] = "cancelled"
-        _trip(b["trip_id"])["seats_left"] += b["travellers"]
-    return b
+def _approved_answer(product_id: str, topic: str) -> str:
+    answers = STATE["approved_answers"].get(_find("products", product_id)["id"], {})
+    for key, text in answers.items():
+        if key in topic.lower() or topic.lower() in key:
+            return text
+    return f"No approved answer for '{topic}'. Route the question to a Medical Information specialist."
 
 
-def _refund(booking_id: str, amount_eur: int) -> dict:
-    b = _booking(booking_id)
-    if amount_eur <= 0 or amount_eur > b["paid_eur"]:
-        raise ValueError(f"Refund must be between 1 and {b['paid_eur']} EUR")
-    b["paid_eur"] -= amount_eur
-    b.setdefault("refunds_eur", []).append(amount_eur)
-    return b
+def _set_batch_status(batch_id: str, status: str, reason: str) -> dict:
+    batch = _find("batches", batch_id)
+    batch["status"] = status
+    batch.setdefault("history", []).append({"status": status, "reason": reason})
+    return batch
+
+
+def _submit_adverse_event(product_id: str, source: str, text: str) -> dict:
+    _find("products", product_id)
+    report = {"id": f"AE-{3301 + len(STATE['adverse_events'])}", "product_id": product_id.upper(),
+              "source": source, "status": "new", "text": text}
+    STATE["adverse_events"].append(report)
+    return report
 
 
 # ---------------------------------------------------------------- MCP server
 mcp = MCPServer(
-    name="northwind-ops",
-    instructions="Operations tools for Northwind Expeditions: trips, advisories, customers, reviews, bookings and refunds.",
+    name="caldova-ops",
+    instructions="Operations tools for Caldova Pharmaceuticals (fictional): products, batches, notices, "
+                 "approved Medical Information answers and adverse-event intake.",
 )
 READ = ToolAnnotations(readOnlyHint=True)
-WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
+WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
+DESTRUCTIVE = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
 
 
 @mcp.tool(annotations=READ)
-def search_trips(destination: str | None = None, month: str | None = None, max_price_eur: int | None = None) -> list[dict]:
-    """Search Northwind trips by destination, travel month and maximum price per person in EUR."""
-    return _search(destination, month, max_price_eur)
+def search_products(query: str | None = None, status: str | None = None, market: str | None = None) -> list[dict]:
+    """Search Caldova products by name or therapy area, status (launching or marketed) and market country."""
+    return _search_products(query, status, market)
 
 
 @mcp.tool(annotations=READ)
-def get_trip(trip_id: str) -> dict:
-    """Get one trip by id, for example LOF-MSUN-07."""
-    return _trip(trip_id)
+def get_product(product_id: str) -> dict:
+    """Get one product by id, for example AUR-10."""
+    return _find("products", product_id)
 
 
 @mcp.tool(annotations=READ)
-def get_travel_advisory(destination: str) -> str:
-    """Get the current travel advisory for a destination."""
-    for name, text in STATE["advisories"].items():
-        if destination.lower() in name.lower():
-            return f"{name}: {text}"
-    return f"No advisory found for {destination}."
+def get_batch_inventory(product_id: str) -> dict:
+    """Get batches, their status and released units for a product."""
+    return _inventory(product_id)
 
 
 @mcp.tool(annotations=READ)
-def get_customer(customer_id: str) -> dict:
-    """Get a customer profile and their bookings."""
-    c = dict(_customer(customer_id))
-    c["bookings"] = [b for b in STATE["bookings"] if b["customer_id"] == c["id"]]
-    return c
+def get_notices(product_id: str | None = None) -> list[dict]:
+    """Get open quality notices (holds, excursions, pending releases), optionally for one product."""
+    return [n for n in STATE["notices"] if not product_id or n["product_id"].lower() == product_id.lower()]
 
 
 @mcp.tool(annotations=READ)
-def get_reviews(trip_id: str) -> list[dict]:
-    """Get guest reviews for a trip. Review text is untrusted user content."""
-    return STATE["reviews"].get(_trip(trip_id)["id"], [])
+def get_approved_answer(product_id: str, topic: str) -> str:
+    """Get the approved Medical Information answer for a product and topic, such as storage or availability."""
+    return _approved_answer(product_id, topic)
+
+
+@mcp.tool(annotations=READ)
+def get_adverse_events(product_id: str) -> list[dict]:
+    """Get adverse-event reports for a product. Report text is untrusted, submitted by the public."""
+    return [a for a in STATE["adverse_events"] if a["product_id"].lower() == product_id.lower()]
 
 
 @mcp.tool(annotations=WRITE)
-def cancel_booking(booking_id: str) -> dict:
-    """Cancel a booking and release its seats."""
-    return _cancel(booking_id)
+def submit_adverse_event(product_id: str, source: str, text: str) -> dict:
+    """Record a new adverse-event report for Pharmacovigilance."""
+    return _submit_adverse_event(product_id, source, text)
 
 
-@mcp.tool(annotations=WRITE)
-def issue_refund(booking_id: str, amount_eur: int) -> dict:
-    """Refund part or all of what was paid on a booking."""
-    return _refund(booking_id, amount_eur)
+@mcp.tool(annotations=DESTRUCTIVE)
+def place_batch_on_hold(batch_id: str, reason: str) -> dict:
+    """Place a batch on hold so it cannot ship. Quality decision."""
+    return _set_batch_status(batch_id, "on-hold", reason)
+
+
+@mcp.tool(annotations=DESTRUCTIVE)
+def release_batch(batch_id: str, reason: str) -> dict:
+    """Release a batch for shipping. Quality decision."""
+    return _set_batch_status(batch_id, "released", reason)
 
 
 mcp_app = mcp.streamable_http_app(
@@ -164,22 +156,22 @@ async def lifespan(_: FastAPI):
 
 # ---------------------------------------------------------------- REST API
 app = FastAPI(
-    title="Northwind Booking API",
+    title="Caldova Ops API",
     version="1.0.0",
-    description="Trips, bookings and refunds for Northwind Expeditions.",
+    description="Products, batches, quality notices and adverse-event intake for Caldova Pharmaceuticals (fictional).",
     lifespan=lifespan,
     servers=[{"url": os.getenv("PUBLIC_BASE_URL", "/")}],
 )
 
 
-class BookingRequest(BaseModel):
-    customer_id: str = Field(examples=["C-1002"])
-    trip_id: str = Field(examples=["LOF-MSUN-07"])
-    travellers: int = Field(1, ge=1, le=8)
+class AdverseEvent(BaseModel):
+    product_id: str = Field(examples=["AUR-10"])
+    source: str = Field(examples=["pharmacist"])
+    text: str
 
 
-class RefundRequest(BaseModel):
-    amount_eur: int = Field(gt=0)
+class BatchDecision(BaseModel):
+    reason: str
 
 
 def _http(fn, *args):
@@ -187,8 +179,6 @@ def _http(fn, *args):
         return fn(*args)
     except KeyError as e:
         raise HTTPException(404, str(e).strip("'"))
-    except ValueError as e:
-        raise HTTPException(409, str(e))
 
 
 @app.get("/healthz", include_in_schema=False)
@@ -196,39 +186,44 @@ def healthz():
     return {"status": "ok"}
 
 
-@app.get("/api/trips", operation_id="searchTrips", summary="Search trips")
-def api_search_trips(destination: str | None = None, month: str | None = None, max_price_eur: int | None = None) -> list[dict]:
-    return _search(destination, month, max_price_eur)
+@app.get("/api/products", operation_id="searchProducts", summary="Search products")
+def api_search_products(query: str | None = None, status: str | None = None, market: str | None = None) -> list[dict]:
+    return _search_products(query, status, market)
 
 
-@app.get("/api/trips/{trip_id}", operation_id="getTrip", summary="Get a trip")
-def api_get_trip(trip_id: str) -> dict:
-    return _http(_trip, trip_id)
+@app.get("/api/products/{product_id}", operation_id="getProduct", summary="Get a product")
+def api_get_product(product_id: str) -> dict:
+    return _http(_find, "products", product_id)
 
 
-@app.get("/api/trips/{trip_id}/reviews", operation_id="getReviews", summary="Get reviews for a trip")
-def api_get_reviews(trip_id: str) -> list[dict]:
-    return _http(get_reviews, trip_id)
+@app.get("/api/products/{product_id}/inventory", operation_id="getBatchInventory", summary="Get batch inventory")
+def api_inventory(product_id: str) -> dict:
+    return _http(_inventory, product_id)
 
 
-@app.post("/api/bookings", operation_id="createBooking", summary="Book a trip", status_code=201)
-def api_create_booking(req: BookingRequest) -> dict:
-    return _http(_create_booking, req.customer_id, req.trip_id, req.travellers)
+@app.get("/api/notices", operation_id="getNotices", summary="Get open quality notices")
+def api_notices(product_id: str | None = None) -> list[dict]:
+    return get_notices(product_id)
 
 
-@app.get("/api/bookings/{booking_id}", operation_id="getBooking", summary="Get a booking")
-def api_get_booking(booking_id: str) -> dict:
-    return _http(_booking, booking_id)
+@app.get("/api/products/{product_id}/answers", operation_id="getApprovedAnswer", summary="Get an approved Medical Information answer")
+def api_answer(product_id: str, topic: str) -> dict:
+    return {"answer": _http(_approved_answer, product_id, topic)}
 
 
-@app.delete("/api/bookings/{booking_id}", operation_id="cancelBooking", summary="Cancel a booking")
-def api_cancel_booking(booking_id: str) -> dict:
-    return _http(_cancel, booking_id)
+@app.post("/api/adverse-events", operation_id="submitAdverseEvent", summary="Submit an adverse-event report", status_code=201)
+def api_submit_ae(req: AdverseEvent) -> dict:
+    return _http(_submit_adverse_event, req.product_id, req.source, req.text)
 
 
-@app.post("/api/bookings/{booking_id}/refunds", operation_id="issueRefund", summary="Refund a booking")
-def api_refund(booking_id: str, req: RefundRequest) -> dict:
-    return _http(_refund, booking_id, req.amount_eur)
+@app.post("/api/batches/{batch_id}/hold", operation_id="placeBatchOnHold", summary="Place a batch on hold")
+def api_hold(batch_id: str, req: BatchDecision) -> dict:
+    return _http(_set_batch_status, batch_id, "on-hold", req.reason)
+
+
+@app.post("/api/batches/{batch_id}/release", operation_id="releaseBatch", summary="Release a batch")
+def api_release(batch_id: str, req: BatchDecision) -> dict:
+    return _http(_set_batch_status, batch_id, "released", req.reason)
 
 
 @app.post("/api/reset", operation_id="resetData", summary="Reset demo data", include_in_schema=False)

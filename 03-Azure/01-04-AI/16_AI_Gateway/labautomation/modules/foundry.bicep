@@ -1,4 +1,4 @@
-// Microsoft Foundry account and project with the OpenAI models the hack routes through AI Gateway.
+// Microsoft Foundry account and project with the models the hack routes through AI Gateway.
 // Entra ID only: participants and the gateway's managed identity call it with Foundry User.
 // Deployments in one account are created one at a time (batchSize 1), which Foundry requires.
 
@@ -8,14 +8,16 @@ param location string = resourceGroup().location
 param userObjectId string
 param tags object = {}
 
-@description('OpenAI deployments. Capacity is thousands of tokens per minute per lab.')
+@description('Model deployments. Capacity is thousands of tokens per minute per lab. All are sold directly by Azure, so no Marketplace purchase is needed.')
 param deployments array = [
-  { name: 'gpt-5-mini', model: 'gpt-5-mini', version: '2025-08-07', capacity: 100 }
-  { name: 'gpt-5.4-mini', model: 'gpt-5.4-mini', version: '2026-03-17', capacity: 50 }
-  { name: 'gpt-6.1-sol', model: 'gpt-6.1-sol', version: '2026-09-29', capacity: 50 }
+  { name: 'gpt-5-mini', format: 'OpenAI', model: 'gpt-5-mini', version: '2025-08-07', capacity: 100 }
+  { name: 'gpt-5.4-mini', format: 'OpenAI', model: 'gpt-5.4-mini', version: '2026-03-17', capacity: 50 }
+  { name: 'gpt-6.1-sol', format: 'OpenAI', model: 'gpt-6.1-sol', version: '2026-09-29', capacity: 50 }
   // Deliberately tiny, so Day 3 can watch it throttle and fail over.
-  { name: 'gpt-5-mini-tiny', model: 'gpt-5-mini', version: '2025-08-07', capacity: 1 }
-  { name: 'text-embedding-3-small', model: 'text-embedding-3-small', version: '1', capacity: 50 }
+  { name: 'gpt-5-mini-tiny', format: 'OpenAI', model: 'gpt-5-mini', version: '2025-08-07', capacity: 1 }
+  { name: 'text-embedding-3-small', format: 'OpenAI', model: 'text-embedding-3-small', version: '1', capacity: 50 }
+  // A second model provider for Day 2, from Mistral AI.
+  { name: 'mistral-medium-3-5', format: 'Mistral AI', model: 'mistral-medium-3-5', version: '1', capacity: 50 }
 ]
 
 resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
@@ -49,7 +51,7 @@ resource modelDeployments 'Microsoft.CognitiveServices/accounts/deployments@2025
   name: d.name
   sku: { name: 'GlobalStandard', capacity: d.capacity }
   properties: {
-    model: { format: 'OpenAI', name: d.model, version: d.version }
+    model: { format: d.format, name: d.model, version: d.version }
     versionUpgradeOption: 'NoAutoUpgrade'
   }
   dependsOn: [ project ]

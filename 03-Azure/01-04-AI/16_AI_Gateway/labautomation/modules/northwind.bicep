@@ -35,8 +35,10 @@ resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
 
 var bootstrap = 'python3 -c "import os,ssl,urllib.request as u; from pip._vendor import certifi; open(\'/tmp/start.sh\',\'wb\').write(u.urlopen(os.environ[\'SOURCE_BASE_URL\'].rstrip(\'/\')+\'/start.sh\', context=ssl.create_default_context(cafile=certifi.where())).read())" && sh /tmp/start.sh'
 
+var appName = 'northwind-${take(suffix, 8)}'
+
 resource app 'Microsoft.App/containerApps@2024-03-01' = {
-  name: 'northwind-${take(suffix, 8)}'
+  name: appName
   location: location
   tags: tags
   properties: {
@@ -56,6 +58,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
           command: [ 'sh', '-c', bootstrap ]
           env: [
             { name: 'SOURCE_BASE_URL', value: sourceBaseUrl }
+            // Absolute server URL in the OpenAPI document, which the gateway's OpenAPI import needs.
+            { name: 'PUBLIC_BASE_URL', value: 'https://${appName}.${env.properties.defaultDomain}' }
           ]
           resources: { cpu: json('0.5'), memory: '1Gi' }
           probes: [

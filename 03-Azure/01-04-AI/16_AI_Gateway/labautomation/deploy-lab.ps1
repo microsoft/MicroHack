@@ -73,7 +73,7 @@ $deployment = Invoke-MhhDeploymentWithRegionFallback `
 $outputs = $deployment.Outputs
 
 # Claude needs Azure Marketplace terms that some subscriptions block. The hack works without it, so do not fail.
-$claude = 'Not available in this subscription: use the GPT models'
+$claude = 'Not available in this subscription: use the GPT and Mistral models'
 try {
     New-AzResourceGroupDeployment -Name 'claude' -ResourceGroupName $ResourceGroupName `
         -TemplateFile (Join-Path $PSScriptRoot 'modules' 'claude.bicep') `

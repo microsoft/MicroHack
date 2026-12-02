@@ -1,0 +1,98 @@
+<#
+.SYNOPSIS
+Deploys the per-participant resources for the AI Gateway MicroHack ("Northwind Expeditions").
+.DESCRIPTION
+Each participant gets a Microsoft Foundry account with the models they route through AI Gateway (GPT, embeddings,
+a deliberately tiny deployment for the failover challenge and, where the subscription allows it, Claude), plus a
+Container App running the Northwind booking REST API and the northwind-ops MCP server. Participants create the
+AI Gateway themselves in challenge 1, so it is not deployed here.
+The platform runs this script once per participant, in its own process, with the Az context already set to
+$SubscriptionId.
+.PARAMETER DeploymentType
+Deployment scope, passed by the platform: subscription, resourcegroup or resourcegroup-with-subscriptionowner.
+.PARAMETER SubscriptionId
+Azure subscription, passed by the platform.
+.PARAMETER ResourceGroupName
+The pre-created resource group (empty in subscription mode), passed by the platform.
+.PARAMETER PreferredLocation
+Regions in priority order, from lab-defaults.json, passed by the platform.
+.PARAMETER AllowedEntraUserIds
+Entra object ID(s) of the participant who owns this lab, passed by the platform.
+#>
+param(
+    [Parameter(Mandatory=$true)]
+    [ValidateSet('subscription','resourcegroup','resourcegroup-with-subscriptionowner')]
+    [string]$DeploymentType,
+
+    [Parameter(Mandatory=$true)]
+    [string]$SubscriptionId,
+
+    [string]$ResourceGroupName = "",
+
+    [string[]]$PreferredLocation = @(),
+
+    [string[]]$AllowedEntraUserIds = @()
+)
+
+$ErrorActionPreference = 'Stop'
+
+if ($AllowedEntraUserIds.Count -eq 0) {
+    throw "AllowedEntraUserIds is empty; the platform passes the participant's object ID."
+}
+if ($PreferredLocation.Count -eq 0) {
+    throw "PreferredLocation is empty; set preferredLocation in lab-defaults.json."
+}
+
+if ($DeploymentType -eq 'subscription') {
+    $ResourceGroupName = "rg-aigw-" + (Get-MhhStableHash $AllowedEntraUserIds -Length 12).ToLower()
+}
+elseif ([string]::IsNullOrWhiteSpace($ResourceGroupName)) {
+    throw "DeploymentType '$DeploymentType' needs the pre-created ResourceGroupName from the platform."
+}
+
+# The hash includes the subscription, so the same lab user in two subscriptions never collides on global names.
+$suffix = (Get-MhhStableHash (@($SubscriptionId) + $AllowedEntraUserIds) -Length 12).ToLower()
+
+# The Northwind container downloads its code from here at start. Builders can point it at a fork branch.
+$sourceBaseUrl = if ($env:MH_AIGW_SOURCE_BASE_URL) { $env:MH_AIGW_SOURCE_BASE_URL } else {
+    'https://raw.githubusercontent.com/microsoft/MicroHack/main/03-Azure/01-04-AI/16_AI_Gateway/src/services'
+}
+
+$deployment = Invoke-MhhDeploymentWithRegionFallback `
+    -PreferredLocations      $PreferredLocation `
+    -ResourceGroupName       $ResourceGroupName `
+    -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
+    -TemplateFile            (Join-Path $PSScriptRoot 'main.bicep') `
+    -TemplateParameterObject @{
+        suffix        = $suffix
+        userObjectId  = $AllowedEntraUserIds[0]
+        sourceBaseUrl = $sourceBaseUrl
+    } `
+    -DeploymentNamePrefix    'lab'
+
+$outputs = $deployment.Outputs
+
+# Claude needs Azure Marketplace terms that some subscriptions block. The hack works without it, so do not fail.
+$claude = 'Not available in this subscription: use the GPT models'
+try {
+    New-AzResourceGroupDeployment -Name 'claude' -ResourceGroupName $ResourceGroupName `
+        -TemplateFile (Join-Path $PSScriptRoot 'modules' 'claude.bicep') `
+        -TemplateParameterObject @{ accountName = $outputs['foundryAccountName'] } | Out-Null
+    $claude = 'claude-haiku-5-5, claude-sonnet-5-5'
+}
+catch {
+    Write-Warning "Claude deployments skipped: $($_.Exception.Message)"
+}
+
+$northwind = $outputs['northwindUrl']
+@{ HackboxCredential = @{ name = 'Region'; value = $deployment.LocationUsed; note = 'Create your AI Gateway in this region' } }
+if ($DeploymentType -eq 'subscription') {
+    @{ HackboxCredential = @{ name = 'Lab Resource Group'; value = $ResourceGroupName; note = 'Resource group with your lab resources' } }
+}
+@{ HackboxCredential = @{ name = 'AI Gateway name'; value = "aigw-$suffix"; note = 'Suggested unique name for the gateway you create in challenge 1' } }
+@{ HackboxCredential = @{ name = 'Foundry account'; value = $outputs['foundryAccountName']; note = 'Import its models into your gateway' } }
+@{ HackboxCredential = @{ name = 'Foundry endpoint'; value = $outputs['foundryEndpoint']; note = 'Entra ID only (Foundry User role); no keys' } }
+@{ HackboxCredential = @{ name = 'Foundry project endpoint'; value = $outputs['projectEndpoint']; note = 'Project for agents in challenge 5' } }
+@{ HackboxCredential = @{ name = 'Claude models'; value = $claude; note = 'Claude deployments on your Foundry account' } }
+@{ HackboxCredential = @{ name = 'Northwind API'; value = "$northwind/openapi.json"; note = 'OpenAPI document of the booking API' } }
+@{ HackboxCredential = @{ name = 'Northwind MCP server'; value = "$northwind/mcp"; note = 'northwind-ops MCP server (streamable HTTP)' } }

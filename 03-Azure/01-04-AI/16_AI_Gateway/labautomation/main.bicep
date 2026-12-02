@@ -1,0 +1,37 @@
+// Per-participant lab for the AI Gateway MicroHack: Foundry models plus the Northwind backend.
+// Participants create the AI Gateway themselves on Day 1, so it is not deployed here.
+
+@minLength(6)
+param suffix string
+param userObjectId string
+param location string = resourceGroup().location
+@description('Raw GitHub folder with the Northwind service code (src/services).')
+param sourceBaseUrl string
+
+var tags = { hack: 'ai-gateway', SecurityControl: 'Ignore' }
+
+module foundry 'modules/foundry.bicep' = {
+  name: 'foundry'
+  params: {
+    suffix: suffix
+    location: location
+    userObjectId: userObjectId
+    tags: tags
+  }
+}
+
+module northwind 'modules/northwind.bicep' = {
+  name: 'northwind'
+  params: {
+    suffix: suffix
+    location: location
+    sourceBaseUrl: sourceBaseUrl
+    tags: tags
+  }
+}
+
+output foundryAccountName string = foundry.outputs.accountName
+output foundryAccountId string = foundry.outputs.accountId
+output foundryEndpoint string = foundry.outputs.endpoint
+output projectEndpoint string = foundry.outputs.projectEndpoint
+output northwindUrl string = northwind.outputs.url

@@ -33,7 +33,7 @@ resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
   }
 }
 
-var bootstrap = 'python3 -c "import os,urllib.request as u; u.urlretrieve(os.environ[\'SOURCE_BASE_URL\'].rstrip(\'/\')+\'/start.sh\',\'/tmp/start.sh\')" && sh /tmp/start.sh'
+var bootstrap = 'python3 -c "import os,ssl,urllib.request as u; from pip._vendor import certifi; open(\'/tmp/start.sh\',\'wb\').write(u.urlopen(os.environ[\'SOURCE_BASE_URL\'].rstrip(\'/\')+\'/start.sh\', context=ssl.create_default_context(cafile=certifi.where())).read())" && sh /tmp/start.sh'
 
 resource app 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'northwind-${take(suffix, 8)}'

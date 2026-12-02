@@ -77,7 +77,13 @@ $claude = 'Not available in this subscription: use the GPT models'
 try {
     New-AzResourceGroupDeployment -Name 'claude' -ResourceGroupName $ResourceGroupName `
         -TemplateFile (Join-Path $PSScriptRoot 'modules' 'claude.bicep') `
-        -TemplateParameterObject @{ accountName = $outputs['foundryAccountName'] } | Out-Null
+        -TemplateParameterObject @{
+            accountName      = $outputs['foundryAccountName']
+            # Lab subscriptions belong to Microsoft's tenant. Events in another tenant set these to their own organization.
+            organizationName = if ($env:MH_CLAUDE_ORGANIZATION_NAME) { $env:MH_CLAUDE_ORGANIZATION_NAME } else { 'Microsoft Corporation' }
+            countryCode      = if ($env:MH_CLAUDE_COUNTRY_CODE) { $env:MH_CLAUDE_COUNTRY_CODE } else { 'US' }
+            industry         = if ($env:MH_CLAUDE_INDUSTRY) { $env:MH_CLAUDE_INDUSTRY } else { 'technology' }
+        } | Out-Null
     $claude = 'claude-haiku-5-5, claude-sonnet-5-5'
 }
 catch {

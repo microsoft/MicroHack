@@ -8,6 +8,13 @@ param deployments array = [
   { name: 'claude-sonnet-5-5', version: '2', capacity: 50 }
 ]
 
+@description('Attestation that accepts the Anthropic Azure Marketplace terms: legal name of the organization that owns the subscription.')
+param organizationName string
+@description('Two-letter country code of that organization.')
+param countryCode string
+@description('Industry, lowercase: technology, finance, healthcare, education, retail, manufacturing, government, media or other.')
+param industry string
+
 resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' existing = {
   name: accountName
 }
@@ -20,6 +27,12 @@ resource claude 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = 
   properties: {
     model: { format: 'Anthropic', name: d.name, version: d.version }
     versionUpgradeOption: 'NoAutoUpgrade'
+    #disable-next-line BCP037
+    modelProviderData: {
+      organizationName: organizationName
+      countryCode: countryCode
+      industry: industry
+    }
   }
 }]
 

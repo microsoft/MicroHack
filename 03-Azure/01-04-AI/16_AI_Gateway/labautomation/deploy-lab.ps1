@@ -87,10 +87,29 @@ try {
     $claude = 'claude-haiku-5-5, claude-sonnet-5-5'
 }
 catch {
-    Write-Warning "Claude deployments skipped: $($_.Exception.Message)"
+    Write-Warning "Claude deployments skipped: $(($_.Exception.Message -split "`n" | Where-Object { $_ -match 'Message|error' } | Select-Object -First 1))"
 }
 
 $caldovaOps = $outputs['caldovaOpsUrl']
+
+# OTLP ingestion puts the Data Collection Rule in a managed resource group the participant can't change. Give them
+# Owner on that one rule, so the gateway's telemetry wizard in challenge 7 can grant the gateway's identity a role on it.
+$appInsightsName = $outputs['appInsightsName']
+$dcrId = $null
+for ($attempt = 1; $attempt -le 30 -and -not $dcrId; $attempt++) {
+    $component = Get-AzResource -ResourceGroupName $ResourceGroupName -ResourceType 'Microsoft.Insights/components' `
+        -Name $appInsightsName -ExpandProperties -ApiVersion '2020-02-02'
+    $dcrId = $component.Properties.DataCollectionRuleResourceId
+    if (-not $dcrId) { Start-Sleep -Seconds 10 }
+}
+if (-not $dcrId) {
+    throw "Application Insights $appInsightsName has no Data Collection Rule after 5 minutes."
+}
+foreach ($userId in $AllowedEntraUserIds) {
+    if (-not (Get-AzRoleAssignment -ObjectId $userId -RoleDefinitionName 'Owner' -Scope $dcrId -ErrorAction SilentlyContinue)) {
+        New-AzRoleAssignment -ObjectId $userId -RoleDefinitionName 'Owner' -Scope $dcrId | Out-Null
+    }
+}
 @{ HackboxCredential = @{ name = 'Region'; value = $deployment.LocationUsed; note = 'Create your AI Gateway in this region' } }
 if ($DeploymentType -eq 'subscription') {
     @{ HackboxCredential = @{ name = 'Lab Resource Group'; value = $ResourceGroupName; note = 'Resource group with your lab resources' } }
@@ -101,4 +120,5 @@ if ($DeploymentType -eq 'subscription') {
 @{ HackboxCredential = @{ name = 'Foundry project endpoint'; value = $outputs['projectEndpoint']; note = 'Project for agents in challenge 5' } }
 @{ HackboxCredential = @{ name = 'Claude models'; value = $claude; note = 'Claude deployments on your Foundry account' } }
 @{ HackboxCredential = @{ name = 'Caldova Ops API'; value = "$caldovaOps/openapi.json"; note = 'OpenAPI document of the Caldova Ops REST API' } }
+@{ HackboxCredential = @{ name = 'Application Insights'; value = $appInsightsName; note = 'Choose it as an existing resource when you configure monitoring in challenge 7' } }
 @{ HackboxCredential = @{ name = 'Caldova Ops MCP server'; value = "$caldovaOps/mcp"; note = 'caldova-ops MCP server (streamable HTTP)' } }

@@ -9,6 +9,7 @@ Run from src/:
 """
 import argparse
 import asyncio
+import re
 import sys
 import time
 from collections import Counter
@@ -37,11 +38,19 @@ async def one(client: httpx.AsyncClient, url: str, headers: dict, alias: str, i:
     out = {"status": r.status_code, "ms": int((time.perf_counter() - started) * 1000),
            "served": r.headers.get("x-ms-served-model", "-"), "retry_after": r.headers.get("retry-after")}
     if r.is_success:
-        out["tokens"] = (r.json().get("usage") or {}).get("total_tokens", 0)
+        data = r.json()
+        out["tokens"] = (data.get("usage") or {}).get("total_tokens", 0)
+        # Some providers, such as Mistral, do not set x-ms-served-model: the body names the model.
+        if out["served"] == "-":
+            out["served"] = data.get("model", "-")
     else:
         try:
-            err = r.json().get("error", {})
-            out["error"] = err.get("code") or err.get("message", "")[:80]
+            body = r.json()
+            err = body.get("error", body) if isinstance(body, dict) else {}
+            if isinstance(err, str):
+                err = {"message": err}
+            # Group "Try again in 9 seconds" and "in 10 seconds" together.
+            out["error"] = re.sub(r"\d+", "N", err.get("code") or str(err.get("message", "")))[:70]
         except ValueError:
             out["error"] = r.text[:80]
     return out

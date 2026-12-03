@@ -20,12 +20,22 @@ module foundry 'modules/foundry.bicep' = {
   }
 }
 
+module monitoring 'modules/monitoring.bicep' = {
+  name: 'monitoring'
+  params: {
+    suffix: suffix
+    location: location
+    tags: tags
+  }
+}
+
 module caldova 'modules/caldova-ops.bicep' = {
   name: 'caldova'
   params: {
     suffix: suffix
     location: location
     sourceBaseUrl: sourceBaseUrl
+    workspaceName: monitoring.outputs.workspaceName
     tags: tags
   }
 }
@@ -35,3 +45,4 @@ output foundryAccountId string = foundry.outputs.accountId
 output foundryEndpoint string = foundry.outputs.endpoint
 output projectEndpoint string = foundry.outputs.projectEndpoint
 output caldovaOpsUrl string = caldova.outputs.url
+output appInsightsName string = monitoring.outputs.appInsightsName

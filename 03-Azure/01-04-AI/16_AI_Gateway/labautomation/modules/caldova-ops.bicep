@@ -6,16 +6,12 @@
 param suffix string
 param location string = resourceGroup().location
 param sourceBaseUrl string
+@description('Log Analytics workspace for the container logs, from the monitoring module.')
+param workspaceName string
 param tags object = {}
 
-resource law 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
-  name: 'log-${suffix}'
-  location: location
-  tags: tags
-  properties: {
-    sku: { name: 'PerGB2018' }
-    retentionInDays: 30
-  }
+resource law 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = {
+  name: workspaceName
 }
 
 resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
@@ -84,4 +80,3 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = {
 }
 
 output url string = 'https://${app.properties.configuration.ingress.fqdn}'
-output workspaceName string = law.name

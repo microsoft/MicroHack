@@ -27,11 +27,15 @@ def mcp_url(server: str | None = None) -> str:
     return f"{gateway_url()}/default/toolservers/{server or setting('CALDOVA_MCP_SERVER', 'caldova-ops')}/mcp"
 
 
-def auth_headers(key_env: str = "AI_GATEWAY_API_KEY") -> dict[str, str]:
-    """An API key, or a Microsoft Entra token when USE_ENTRA=true (challenge 6)."""
+def credential(key_env: str = "AI_GATEWAY_API_KEY") -> str:
+    """The secret to send as a Bearer token: an API key, or a Microsoft Entra token when USE_ENTRA=true (challenge 6)."""
     if os.getenv("USE_ENTRA", "").lower() == "true":
         from azure.identity import DefaultAzureCredential
 
-        token = DefaultAzureCredential().get_token(setting("AI_GATEWAY_SCOPE", "https://ai.gateway.azure.com/.default"))
-        return {"Authorization": f"Bearer {token.token}"}
-    return {"api-key": setting(key_env)}
+        return DefaultAzureCredential().get_token(setting("AI_GATEWAY_SCOPE", "https://ai.gateway.azure.com/.default")).token
+    return setting(key_env)
+
+
+def auth_headers(key_env: str = "AI_GATEWAY_API_KEY") -> dict[str, str]:
+    """The gateway takes API keys and Entra tokens the same way, in one Authorization header."""
+    return {"Authorization": f"Bearer {credential(key_env)}"}

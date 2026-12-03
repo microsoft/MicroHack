@@ -29,6 +29,10 @@ with **Models** > **Add** > **Alias for existing models**):
    `80`; `mistral-medium-3-5` priority `1`, weight `20`.
 4. Keep **Failure handling** at its defaults, then **Save**.
 
+<img src="../../images/portal/caldova-chat-routing.png" alt="The Backend models tab of the caldova-chat alias: gpt-6.1-sol with a condition at priority 0, gpt-5-mini weight 80 and mistral-medium-3-5 weight 20 at priority 1" width="820">
+
+*caldova-chat > Backend models: the condition, priorities, weights and the resulting share.*
+
 **CLI:** conditions go through the management API, in a JSON body:
 
 ```bash

@@ -43,6 +43,10 @@ backend answers, errors included.
 
 Select **Save**.
 
+<img src="../../images/portal/caldova-launch-failure-rule.png" alt="The Failure rule 1 dialog of the caldova-launch alias: the CEL condition response.status_code == 429, 0 same backend retries and a 30 second temporary exclusion" width="820">
+
+*caldova-launch > Overview > Failure handling > Show details.*
+
 **CLI:** failure rules go through the management API:
 
 ```bash

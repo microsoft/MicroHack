@@ -83,6 +83,10 @@ az aigateway model-alias create -g "$RG" --gateway-name "$GATEWAY" -n caldova-ag
 An **alias** is the callable name, the `model` that apps send. A **backend model** is the gateway's record of a
 deployment at a provider. One alias can point to up to 30 backend models, which challenge 2 uses.
 
+<img src="../../images/portal/models-aliases.png" alt="The Models page in the AI Gateway portal, Aliases tab, listing caldova-agent, caldova-chat, caldova-embed and caldova-launch with their backend models" width="820">
+
+*Models > Aliases at the end of the hack: apps call these names, never a deployment.*
+
 ## Task 4: Give MedInfo Desk its own key
 
 **Portal:** select **Access** > **API keys** > **Create API key**, set **Key name** to `medinfo-desk`, select

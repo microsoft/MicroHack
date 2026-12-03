@@ -19,7 +19,7 @@ import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
-from openai import BadRequestError, OpenAI
+from openai import APIStatusError, BadRequestError, OpenAI
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from caldova.config import auth_headers, credential, mcp_url, models_base_url, setting  # noqa: E402
@@ -60,6 +60,10 @@ async def run(question: str, system: str = SYSTEM) -> None:
                     except BadRequestError as e:
                         # A content filter (the gateway's or the model's) refused the conversation.
                         print(f"Blocked before the model answered: {e.message}")
+                        return
+                    except APIStatusError as e:
+                        # 401, 403 and 429 from the gateway: access, budgets and limits.
+                        print(f"The gateway answered {e.status_code}: {e.message}")
                         return
                     msg = reply.choices[0].message
                     if not msg.tool_calls:

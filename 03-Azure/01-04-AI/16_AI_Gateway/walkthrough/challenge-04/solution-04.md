@@ -40,6 +40,10 @@ rm alias.json alias-new.json
 
 Wait about a minute for the policies to apply.
 
+<img src="../../images/portal/policies.png" alt="The Policies page listing content safety on gpt-5-mini, and a cost limit of 5 dollars a day and a token rate limit of 2000 tokens a minute on the caldova-chat alias" width="820">
+
+*Policies: the two limits sit on the caldova-chat alias. The content safety policy comes in challenge 6.*
+
 ### Run the traffic
 
 ```bash

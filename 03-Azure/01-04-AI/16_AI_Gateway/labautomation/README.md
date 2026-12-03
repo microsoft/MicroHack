@@ -30,6 +30,12 @@ Microsoft 365 licence is needed, so `lab-defaults.json` sets `groups: []`.
 | Caldova Ops API, Caldova Ops MCP server | Challenges 5 and 6 |
 | Application Insights | Challenge 7 |
 
+## Regions
+
+`preferredLocation` is Sweden Central, then France Central, then West Europe: all three offer AI Gateway and every model
+the hack deploys as GlobalStandard (checked in December 2026; East US, East US 2 and UK South do too). The participant
+creates the gateway in the region the dashboard shows.
+
 ## Sizing, quota and cost
 
 Quota is per subscription and region. With the default GlobalStandard quotas in Sweden Central:

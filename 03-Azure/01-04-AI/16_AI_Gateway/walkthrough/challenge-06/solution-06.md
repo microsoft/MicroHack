@@ -66,6 +66,10 @@ uv run python tools/list_tools.py caldova-ops --call ops_release_batch '{"batch_
 The blocked tools still appear in the list: a **block list** rejects calls, an **allow list** decides what is
 published. For an agent that only reads, an allow list of `ops_get_*` and `ops_search_*` is even tighter.
 
+<img src="../../images/portal/mcp-caldova-ops.png" alt="The Caldova Ops MCP server in the portal: its endpoint URL, one MCP backend with the namespace ops, and two blocked tool patterns" width="820">
+
+*MCP servers > Caldova Ops: the gateway endpoint, the ops namespace and the blocked tools.*
+
 > [!TIP]
 > For decisions that depend on who is asking and what the arguments are, look at
 > [agent hooks](https://github.com/Azure/aigateway/tree/main/labs/30-agent-hooks) (your own function allows or
@@ -153,6 +157,10 @@ done
 
 Expected: `caldova-chat 200` and `caldova-launch 403` with *"Access denied. You do not have permission to
 access the requested resource."* The MedInfo Desk with `USE_ENTRA=true` behaves the same.
+
+<img src="../../images/portal/access-entra.png" alt="Access, Entra ID tab: AI Gateway Models User on the caldova-chat alias and AI Gateway Tools User on the caldova-ops MCP server" width="820">
+
+*Access > Entra ID: each runtime role is scoped to one alias or MCP server.*
 
 For the keyless agent, add the model alias and the tools it uses:
 

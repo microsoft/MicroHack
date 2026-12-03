@@ -50,6 +50,10 @@ Run the commands from the challenge. Logs and spans arrive within a few minutes.
 
 ## Task 3: The dashboard
 
+<img src="../../images/portal/monitoring-overview.png" alt="The Monitoring overview: estimated model cost, model calls, tool calls, trace failure rate and blocked traces, with calls over time" width="820">
+
+*Monitoring > Overview after the launch traffic.*
+
 | Tab | What to look for |
 |---|---|
 | **Overview** | Calls, success rate, tokens and **Estimated model cost** for the period. |

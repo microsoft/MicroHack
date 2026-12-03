@@ -15,6 +15,8 @@ the models behind it can change without anyone changing code.
 
 ## What you'll build and learn
 
+<img src="../images/challenge-01.png" alt="Day 1: the MedInfo Desk calls the caldova-chat alias with its own runtime API key, medinfo-desk. Both caldova-chat and caldova-agent point to the gpt-5-mini backend model, which the gateway imported from Microsoft Foundry and reaches with its managed identity. Numbers match the tasks, ending with key rotation." width="960">
+
 | | |
 |---|---|
 | You build | Your AI Gateway, Caldova's models imported from Microsoft Foundry, the `caldova-chat` alias, a runtime API key for the MedInfo Desk app, and the MedInfo Desk running against your gateway |

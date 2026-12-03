@@ -12,6 +12,8 @@ Everything already goes through one gateway. Now make it tell you what happened.
 
 ## What you'll build and learn
 
+<img src="../images/challenge-07.png" alt="Day 7: traffic from medinfo-desk, field-sales and the launch agent passes the gateway, which exports OpenTelemetry to Application Insights and Log Analytics. The Monitoring page and a KQL chargeback per API key and alias answer the CFO: what did AI cost this week, and who used it?" width="960">
+
 | | |
 |---|---|
 | You build | OpenTelemetry export from your gateway to Application Insights, the built-in **Monitoring** dashboard, and a **chargeback** report per caller and alias in Log Analytics |

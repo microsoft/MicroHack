@@ -13,6 +13,8 @@ name, `caldova-chat`, and the gateway decides which model answers.
 
 ## What you'll build and learn
 
+<img src="../images/challenge-02.png" alt="Day 2: caldova-chat becomes a routing pool. Pharmacovigilance requests match a condition and go to gpt-6.1-sol at priority 0; everyone else gets an 80/20 canary between gpt-5-mini and mistral-medium-3-5 at priority 1. The search team calls caldova-embed for text-embedding-3-small." width="960">
+
 | | |
 |---|---|
 | You build | `caldova-chat` as a routing pool: an 80/20 **canary** between `gpt-5-mini` and `mistral-medium-3-5`, plus a **condition** that sends Pharmacovigilance requests to `gpt-6.1-sol`; and a `caldova-embed` alias for embeddings |

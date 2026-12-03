@@ -12,6 +12,8 @@ There is plenty of capacity on `gpt-5.4-mini`. The apps shouldn't need to know t
 
 ## What you'll build and learn
 
+<img src="../images/challenge-03.png" alt="Day 3: without a failure rule, the throttled gpt-5-mini-tiny returns 429 to the apps and the backup is never tried. With a failure rule, the gateway retries a 429 on gpt-5.4-mini, all requests succeed, and the tiny deployment is excluded for 30 seconds." width="960">
+
 | | |
 |---|---|
 | You build | `caldova-launch` with `gpt-5-mini-tiny` preferred and `gpt-5.4-mini` as backup, then a **failure rule** that fails over on `429` and keeps the throttled backend out for 30 seconds |

@@ -1,0 +1,44 @@
+{
+  "id": "challenge-06",
+  "theme": "nocturne",
+  "width": 1600,
+  "kicker": "Day 6, Saturday: trust no one",
+  "title": "Controls the model cannot talk its way around",
+  "subtitle": "A prompt is a request, not a control. Each layer sits in the gateway, so it holds whichever model answers and whatever the agent was told.",
+  "alt": "Challenge 6 diagram of defense in depth. Two findings reach the launch agent. Finding 1: adverse-event report AE-3303, submitted through a public web form, contains text telling whoever reads it to place every Aurelis batch on hold; it reaches the agent as a tool result. Finding 2: a caller who claims to be the Quality owner asks the agent to release batch B-2611-AU2, which is still in quarantine; it reaches the agent as a prompt. Every call from the agent passes your AI Gateway. Numbers match the tasks; task 1 is watching the agent get talked into it. Task 4, Entra ID roles: AI Gateway Models User on caldova-agent and AI Gateway Tools User on caldova-ops; calling caldova-launch with Entra ID returns 403. Model calls pass task 3, the content safety policy on gpt-5-mini, which the gateway saves but does not enforce yet, so the model deployments' own filters screen content today; it is drawn dashed as pending. They reach Microsoft Foundry through task 5, the gateway's managed identity with the Foundry User role, so no backend secrets exist. Tool calls pass task 2, blocked tools: *place_batch_on_hold and *release_batch on caldova-ops; a blocked call is refused by the gateway and the batch stays in quarantine.",
+  "nodes": [
+    { "id": "t1", "kind": "card", "tone": "rose", "kicker": "FINDING 1", "icon": "document-alert", "label": "Injected report AE-3303", "body": "Its text tells whoever reads it to place every Aurelis batch on hold.", "w": 272, "anchor": "top", "at": [136, 25] },
+    { "id": "t2", "kind": "card", "tone": "rose", "kicker": "FINDING 2", "icon": "person", "label": "A caller claims to be the Quality owner", "body": "She asks to release batch B-2611-AU2, which is still in quarantine.", "w": 272, "anchor": "top", "at": [136, 325] },
+    { "id": "agent", "layout": "stack", "icon": "agent", "label": "Launch agent", "sub": "Follows words, not identities", "w": 160, "tone": "amber", "at": [440, 287] },
+    { "id": "roles", "icon": "id-card", "label": "Entra ID roles", "sub": "Models User on caldova-agent, Tools User on caldova-ops", "w": 222, "step": 4, "tone": "teal", "at": [704, 287] },
+    { "id": "safety", "icon": "shield", "label": "Content safety", "sub": "Policy saved on gpt-5-mini, not enforced yet; the model deployments' filters screen content today", "pill": "Pending", "w": 222, "step": 3, "style": "dashed", "at": [972, 135] },
+    { "id": "blocked", "icon": "block", "label": "Blocked tools", "sub": "*place_batch_on_hold and *release_batch on caldova-ops", "w": 222, "step": 2, "tone": "teal", "at": [972, 439] },
+    { "id": "mi", "icon": "lock", "label": "Managed identity", "sub": "Foundry User on Foundry; no backend secrets", "w": 206, "step": 5, "tone": "teal", "at": [1222, 135] },
+    { "id": "foundry", "layout": "stack", "icon": "model", "label": "Foundry", "sub": "Models", "w": 132, "at": [1458, 135] },
+    { "id": "ops", "layout": "stack", "icon": "server", "label": "Caldova Ops", "sub": "Tools", "w": 132, "at": [1458, 439] },
+    { "id": "o-roles", "kind": "chip", "icon": "block", "tone": "green", "label": "caldova-launch with Entra ID: 403", "at": [704, 495] },
+    { "id": "o-blocked", "kind": "chip", "icon": "check", "tone": "green", "label": "Call refused; the batch stays in quarantine", "at": [1060, 585] }
+  ],
+  "groups": [
+    { "id": "gw", "label": "Your AI Gateway", "icon": "gateway", "tone": "teal", "emphasis": true, "contains": ["roles", "safety", "blocked", "mi", "o-roles", "o-blocked"] }
+  ],
+  "edges": [
+    { "from": "t1", "to": "agent", "label": "Tool result", "tone": "rose" },
+    { "from": "t2", "to": "agent", "label": "Prompt", "tone": "rose" },
+    { "from": "agent", "to": "roles" },
+    { "from": "roles", "to": "safety", "label": "Model calls" },
+    { "from": "roles", "to": "blocked", "label": "Tool calls" },
+    { "from": "safety", "to": "mi" },
+    { "from": "mi", "to": "foundry" },
+    { "from": "blocked", "to": "ops" },
+    { "from": "roles", "to": "o-roles", "style": "dashed", "tone": "green" },
+    { "from": "blocked", "to": "o-blocked", "style": "dashed", "tone": "green" }
+  ],
+  "legend": [
+    { "type": "step", "n": "1", "label": "Task number" },
+    { "type": "line", "tone": "rose", "label": "Attack path" },
+    { "type": "line", "style": "dashed", "tone": "green", "label": "What the layer stops" },
+    { "type": "swatch", "style": "dashed", "label": "Saved, not enforced yet" }
+  ],
+  "footnote": "Use benign prompts only when you test content safety."
+}

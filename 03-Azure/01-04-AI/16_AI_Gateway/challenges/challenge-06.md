@@ -15,6 +15,8 @@ And the auditors want to know why apps still use shared keys, and how the gatewa
 
 ## What you'll build and learn
 
+<img src="../images/challenge-06.png" alt="Day 6: two findings, the injected report AE-3303 and a caller who claims to be the Quality owner, reach the launch agent. Every call then passes the gateway: blocked tools on tool calls (task 2), a content safety policy that is saved but not enforced yet (task 3, drawn as pending), Entra ID roles (task 4), and the gateway's managed identity to Foundry (task 5)." width="960">
+
 | | |
 |---|---|
 | You build | A **block list** for the destructive Caldova Ops tools, a **content safety** policy on the models, and **keyless** access with Microsoft Entra ID and a runtime role scoped to single aliases and MCP servers |

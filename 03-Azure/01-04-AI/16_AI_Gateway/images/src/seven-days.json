@@ -1,0 +1,33 @@
+{
+  "id": "seven-days",
+  "theme": "nocturne",
+  "width": 1400,
+  "kicker": "The story",
+  "title": "Seven days to launch Aurelis 10 mg",
+  "subtitle": "Each day brings a new problem from a different team, and each problem is solved by a gateway capability. Day 1 to 4 build on each other; day 5 to 7 need day 1 and the aliases from day 2.",
+  "alt": "Story map of the Caldova MicroHack in eight cards. Day 1, Monday, open the front door: every team asks for a model key; the gateway answers with Foundry import with managed identity, aliases, runtime API keys and rotation, and streaming. Day 2, Tuesday, every model, one name: try Mistral, give Pharmacovigilance the big model and add embeddings; answered with multi-provider aliases, a weighted canary, CEL conditions and embeddings. Day 3, Wednesday, nothing goes down: the launch deployment throttles; answered with failure rules, retries and temporary exclusion. Day 4, Thursday, who pays for this: one team starves the others and blows its budget; answered with token limits and cost budgets per caller, with overrides. Day 5, Friday, agents get tools: answered with MCP federation, OpenAPI to MCP and tool rate limits. Day 6, Saturday, trust no one: a prompt injection and a social-engineered agent; answered with blocked tools, content safety, Entra ID with scoped runtime roles and backend managed identity. Day 7, Sunday, show me the money: the CFO wants a cost slide; answered with OpenTelemetry monitoring, estimated cost and chargeback with KQL. Then launch day, Monday: Aurelis is live, nobody holds a model key and no app knows which model answers it.",
+  "equalHeight": [["d1", "d2", "d3", "d4", "d5", "d6", "d7", "launch"]],
+  "nodes": [
+    { "id": "d1", "kind": "card", "step": 1, "kicker": "MONDAY", "icon": "gateway", "label": "Open the front door", "body": "Every team asks for a model key.", "chipsLabel": "GATEWAY ANSWER", "chips": ["Foundry import, managed identity", "Aliases", "API keys and rotation", "Streaming"], "w": 296, "anchor": "top", "at": [148, 0] },
+    { "id": "d2", "kind": "card", "step": 2, "kicker": "TUESDAY", "icon": "route", "label": "Every model, one name", "body": "Try Mistral, give Pharmacovigilance the big model, add embeddings.", "chipsLabel": "GATEWAY ANSWER", "chips": ["Multi-provider aliases", "Weighted canary", "CEL conditions", "Embeddings"], "w": 296, "anchor": "top", "at": [492, 0] },
+    { "id": "d3", "kind": "card", "step": 3, "kicker": "WEDNESDAY", "icon": "retry", "label": "Nothing goes down", "body": "The launch deployment throttles.", "chipsLabel": "GATEWAY ANSWER", "chips": ["Failure rules", "Retries", "Temporary exclusion"], "w": 296, "anchor": "top", "at": [836, 0] },
+    { "id": "d4", "kind": "card", "step": 4, "kicker": "THURSDAY", "icon": "coin", "label": "Who pays for this?", "body": "One team starves the others and blows its budget.", "chipsLabel": "GATEWAY ANSWER", "chips": ["Token limits per caller", "Cost budgets per caller", "Overrides"], "w": 296, "anchor": "top", "at": [1180, 0] },
+    { "id": "d5", "kind": "card", "step": 5, "kicker": "FRIDAY", "icon": "plug", "label": "Agents get tools", "body": "Agents need tools, through the same front door.", "chipsLabel": "GATEWAY ANSWER", "chips": ["MCP federation", "OpenAPI to MCP", "Tool rate limits"], "w": 296, "anchor": "top", "at": [148, 340] },
+    { "id": "d6", "kind": "card", "step": 6, "kicker": "SATURDAY", "icon": "shield", "label": "Trust no one", "body": "A prompt injection and a social-engineered agent.", "chipsLabel": "GATEWAY ANSWER", "chips": ["Blocked tools", "Content safety", "Entra ID scoped roles", "Backend managed identity"], "w": 296, "anchor": "top", "at": [492, 340] },
+    { "id": "d7", "kind": "card", "step": 7, "kicker": "SUNDAY", "icon": "chart", "label": "Show me the money", "body": "The CFO wants a cost slide.", "chipsLabel": "GATEWAY ANSWER", "chips": ["OpenTelemetry monitoring", "Estimated cost", "Chargeback with KQL"], "w": 296, "anchor": "top", "at": [836, 340] },
+    { "id": "launch", "kind": "card", "kicker": "MONDAY, LAUNCH DAY", "icon": "rocket", "tone": "green", "fill": "tint", "label": "Aurelis is live", "body": "Nobody holds a model key, and no app knows which model answers it. The platform team watches one dashboard.", "w": 296, "anchor": "top", "at": [1180, 340] }
+  ],
+  "edges": [
+    { "from": "d1", "to": "d2" },
+    { "from": "d2", "to": "d3" },
+    { "from": "d3", "to": "d4" },
+    { "from": "d4", "to": "d5", "fromSide": "bottom", "toSide": "top" },
+    { "from": "d5", "to": "d6" },
+    { "from": "d6", "to": "d7" },
+    { "from": "d7", "to": "launch", "tone": "green" }
+  ],
+  "legend": [
+    { "type": "step", "n": "1", "label": "Challenge number" }
+  ],
+  "footnote": "Caldova and Aurelis are fictional. Nothing here is medical advice."
+}

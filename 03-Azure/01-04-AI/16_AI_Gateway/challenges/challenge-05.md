@@ -11,6 +11,8 @@ keys, limits and logs.
 
 ## What you'll build and learn
 
+<img src="../images/challenge-05.png" alt="Day 5: the launch agent asks the caldova-agent model, then calls ops_search_products, ops_get_batch_inventory, ops_get_notices and ops_get_adverse_events through the caldova-ops MCP server on the gateway, each labelled with its result, and answers the user. caldova-ops and caldova-api federate the Caldova Ops MCP endpoint and OpenAPI document." width="960">
+
 | | |
 |---|---|
 | You build | The `caldova-ops` MCP server on your gateway (federating Caldova's MCP backend), a `caldova-api` MCP server generated from the **OpenAPI** document of the REST API, the launch agent running entirely through the gateway, and a tool **rate limit** |

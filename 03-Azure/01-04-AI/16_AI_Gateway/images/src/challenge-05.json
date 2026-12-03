@@ -1,0 +1,46 @@
+{
+  "id": "challenge-05",
+  "theme": "nocturne",
+  "width": 1480,
+  "kicker": "Day 5, Friday: agents get tools",
+  "title": "The launch agent works only through the gateway",
+  "subtitle": "The agent knows one URL and one key. It offers the caldova-ops tools to the caldova-agent model, then runs each tool call the model asks for through the gateway's MCP endpoint.",
+  "alt": "Challenge 5 diagram. A Supply Chain user asks the launch agent: is Aurelis ready to launch? The launch agent run is a chain of six numbered steps. Step 1, ask the model through the caldova-agent alias, offering the 9 ops_ tools; the alias reaches gpt-5-mini in Microsoft Foundry with the gateway's managed identity. Steps 2 to 5 are tool calls through the caldova-ops MCP server on the gateway: ops_search_products finds AUR-10, ops_get_batch_inventory reports 48,000 units released, ops_get_notices returns the open notice N-121, and ops_get_adverse_events returns AE-3301 and AE-3303. Step 6, the agent answers the user. The caldova-ops MCP server uses the namespace ops, has a rate limit of 5 calls per 30 seconds per caller, and federates the MCP endpoint of the Caldova Ops Container App. A second MCP server, caldova-api, is generated from the Caldova Ops OpenAPI document under the namespace supply, with tools such as supply_getBatchInventory.",
+  "nodes": [
+    { "id": "user", "layout": "stack", "icon": "person", "label": "Supply Chain", "sub": "Is Aurelis ready to launch?", "w": 132, "at": [66, 440] },
+    { "id": "c1", "icon": "spark", "label": "Ask the model", "pill": "`caldova-agent`", "w": 292, "step": 1, "tone": "amber", "at": [352, 130] },
+    { "id": "c2", "icon": "search", "label": "Find the product", "pill": "`ops_search_products`", "w": 292, "step": 2, "tone": "amber", "at": [352, 248] },
+    { "id": "c3", "icon": "package", "label": "Check stock", "pill": "`ops_get_batch_inventory`", "w": 292, "step": 3, "tone": "amber", "at": [352, 366] },
+    { "id": "c4", "icon": "document", "label": "Read quality notices", "pill": "`ops_get_notices`", "w": 292, "step": 4, "tone": "amber", "at": [352, 484] },
+    { "id": "c5", "icon": "document-alert", "label": "Read adverse events", "pill": "`ops_get_adverse_events`", "w": 292, "step": 5, "tone": "amber", "at": [352, 602] },
+    { "id": "c6", "icon": "message", "label": "Answer the user", "sub": "48,000 units released; batch B-2611-AU2 is still in quarantine", "w": 292, "step": 6, "tone": "amber", "at": [352, 730] },
+    { "id": "alias", "icon": "layers", "label": "`caldova-agent`", "sub": "Model alias on gpt-5-mini", "w": 262, "tone": "teal", "at": [872, 130] },
+    { "id": "ops", "icon": "plug", "label": "`caldova-ops`", "sub": "MCP server, namespace ops. The agent lists its 9 tools when it starts; every tool name gets the ops_ prefix.", "pill": "Rate limit: 5 calls per 30 s", "w": 262, "h": 444, "tone": "teal", "at": [872, 425] },
+    { "id": "api", "icon": "code", "label": "`caldova-api`", "sub": "MCP server from OpenAPI, namespace supply: supply_getBatchInventory and more", "w": 262, "tone": "teal", "at": [872, 730] },
+    { "id": "foundry", "icon": "model", "label": "gpt-5-mini", "sub": "Microsoft Foundry deployment", "w": 236, "at": [1290, 130] },
+    { "id": "backend", "icon": "server", "label": "Caldova Ops", "sub": "Container App: /mcp and /openapi.json", "w": 236, "at": [1290, 560] }
+  ],
+  "groups": [
+    { "id": "run", "label": "Launch agent run", "icon": "agent", "tone": "amber", "contains": ["c1", "c2", "c3", "c4", "c5", "c6"], "tag": "src/agent" },
+    { "id": "gw", "label": "Your AI Gateway", "icon": "gateway", "tone": "teal", "emphasis": true, "contains": ["alias", "ops", "api"] }
+  ],
+  "edges": [
+    { "from": "user", "to": "c1", "fromSide": "right", "toSide": "left" },
+    { "from": "c1", "to": "alias", "label": "9 ops_ tools offered" },
+    { "from": "c2", "to": "ops", "label": "AUR-10" },
+    { "from": "c3", "to": "ops", "label": "48,000 units released" },
+    { "from": "c4", "to": "ops", "label": "N-121 open" },
+    { "from": "c5", "to": "ops", "label": "AE-3301 and AE-3303" },
+    { "from": "c6", "to": "user", "fromSide": "left", "toSide": "right" },
+    { "from": "alias", "to": "foundry", "label": "Managed identity" },
+    { "from": "ops", "to": "backend", "label": "MCP" },
+    { "from": "api", "to": "backend", "fromSide": "right", "toSide": "bottom", "label": "OpenAPI" }
+  ],
+  "legend": [
+    { "type": "step", "n": "1", "label": "Order in one agent run" },
+    { "type": "swatch", "tone": "amber", "label": "Launch agent" },
+    { "type": "swatch", "tone": "teal", "emphasis": true, "label": "Your AI Gateway" },
+    { "type": "line", "label": "Call, labelled with what came back" }
+  ],
+  "footnote": "Results from the walkthrough's test run. All data is fictional."
+}

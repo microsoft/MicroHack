@@ -10,6 +10,8 @@ team from starving the others, and how do you keep a team inside its budget?
 
 ## What you'll build and learn
 
+<img src="../images/challenge-04.png" alt="Day 4: limits on caldova-chat count per caller. The medinfo-desk key gets 429 with Retry-After above 2,000 tokens a minute, the field-sales key gets 403 once its $0.002 budget is spent, and caldova-agent, which has no limits, keeps answering." width="960">
+
 | | |
 |---|---|
 | You build | A `field-sales` API key; a **token limit** on `caldova-chat` per caller; a **cost limit** of $5 a day per caller, with a much smaller budget for `field-sales` |

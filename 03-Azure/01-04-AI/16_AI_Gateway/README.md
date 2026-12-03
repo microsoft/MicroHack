@@ -45,6 +45,8 @@ You run the AI platform. Instead of handing out model keys, you put **one gatewa
 
 ## What you'll build
 
+<img src="images/seven-days.png" alt="Story map of the seven days: each day's problem and the AI Gateway capabilities that solve it, from opening the front door on Monday to the CFO's cost slide on Sunday, then launch day." width="960">
+
 | Day | Challenge | The problem | AI Gateway capabilities |
 |---|---|---|---|
 | 1 | [Open the front door](challenges/challenge-01.md) | Every team asks for a model key | Gateway, Foundry import with managed identity, aliases, runtime API keys and rotation, playground, streaming |
@@ -89,7 +91,7 @@ About six hours, for example:
 
 | Time | Session |
 |---|---|
-| 0:00 | Welcome and the [tech talk](techtalk/README.md): Caldova's week in 20 minutes |
+| 0:00 | Welcome and the [tech talk](techtalk/README.md): Caldova's week in 15 minutes |
 | 0:30 | Challenge 1 |
 | 1:15 | Challenge 2 |
 | 2:00 | Challenge 3 |
@@ -104,35 +106,7 @@ Challenges 1 to 4 build on each other. Challenges 5 to 7 need challenge 1 and th
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  subgraph Callers
-    A[MedInfo Desk<br/>web app]
-    B[Launch traffic<br/>tool]
-    C[Launch agent]
-  end
-  subgraph GW[Azure AI Gateway]
-    K[Keys and Entra ID roles]
-    P[Policies<br/>limits, budgets, content safety]
-    R[Aliases<br/>routing, conditions, failover]
-    M[MCP servers<br/>caldova-ops, caldova-api]
-  end
-  subgraph Foundry[Microsoft Foundry]
-    G1[gpt-5-mini]
-    G2[gpt-5.4-mini]
-    G3[gpt-6.1-sol]
-    G4[mistral-medium-3-5]
-    G5[text-embedding-3-small]
-    G6[gpt-5-mini-tiny]
-  end
-  O[Caldova Ops<br/>MCP server and REST API]
-  T[Application Insights<br/>and Log Analytics]
-  A & B & C --> K --> P --> R
-  C --> M
-  R -- managed identity --> G1 & G2 & G3 & G4 & G5 & G6
-  M --> O
-  GW -. OpenTelemetry .-> T
-```
+<img src="images/architecture.png" alt="Architecture: the MedInfo Desk, the launch traffic tool and the launch agent call the Azure AI Gateway that you create. The gateway applies keys and Entra ID roles, policies and aliases, reaches the Microsoft Foundry models with its managed identity, federates the Caldova Ops MCP server and REST API as MCP servers, and exports OpenTelemetry to Application Insights. The lab automation deploys Foundry, Caldova Ops and Application Insights." width="960">
 
 | Component | Provided by | Used in |
 |---|---|---|
@@ -141,6 +115,13 @@ flowchart LR
 | Application Insights and Log Analytics, prepared for OpenTelemetry | Lab automation | Challenge 7 |
 | **Azure AI Gateway** | **You**, in challenge 1 | All challenges |
 | MedInfo Desk, launch traffic tool, launch agent | This repository, [`src/`](src/) | All challenges |
+
+Every model call takes the same path through the gateway. Each check either stops the request with a clear status
+code or hands it on:
+
+<img src="images/request-pipeline.png" alt="One request through the gateway: authenticate (401 for a bad key, 403 without a runtime role), policies (429 token limit, 403 cost limit, 400 content safety once enforced), alias routing by priority, weight and condition, failover on 429, then the backend model; the response carries the served model and usage, and telemetry goes to Application Insights." width="960">
+
+The diagrams are rendered from the specs in [`images/src/`](images/src/).
 
 ## Requirements
 

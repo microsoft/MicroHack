@@ -1,0 +1,35 @@
+{
+  "id": "challenge-01",
+  "theme": "nocturne",
+  "width": 1440,
+  "kicker": "Day 1, Monday: open the front door",
+  "title": "One gateway, one name, one key per app",
+  "subtitle": "The MedInfo Desk calls a name you publish with a key you can rotate. The gateway reaches Foundry with its own managed identity, so no Foundry key exists.",
+  "alt": "Challenge 1 diagram with six numbered tasks. Task 1, you create your AI Gateway. Task 2, you import Caldova's model deployments from Microsoft Foundry as backend models, including gpt-5-mini; the gateway authenticates to Foundry with its managed identity, which holds the Foundry User role. Task 3, you publish the aliases caldova-chat and caldova-agent, both pointing to gpt-5-mini. Task 4, you create the runtime API key medinfo-desk, with a primary and a secondary value. Task 5, the MedInfo Desk calls caldova-chat with that key, and its Gateway inspector shows the served model, token usage and rate limit headers. Task 6, you rotate the key without downtime: move the app to the other value, regenerate the leaked one and check that the app still works.",
+  "nodes": [
+    { "id": "app", "icon": "app", "label": "MedInfo Desk", "sub": "Gateway inspector: served model, tokens, x-ratelimit-* headers", "w": 232, "step": 5, "at": [116, 170] },
+    { "id": "key", "icon": "key", "label": "`medinfo-desk`", "sub": "Runtime API key with a primary and a secondary value", "w": 236, "step": 4, "tone": "teal", "at": [424, 170] },
+    { "id": "chat", "icon": "layers", "label": "`caldova-chat`", "sub": "The name every Caldova app calls", "w": 226, "step": 3, "tone": "teal", "at": [704, 104] },
+    { "id": "agent", "icon": "layers", "label": "`caldova-agent`", "sub": "Same model; the launch agent uses it from day 5", "w": 226, "tone": "teal", "at": [704, 246] },
+    { "id": "backend", "icon": "model", "label": "gpt-5-mini", "sub": "Backend model, imported with five more deployments", "w": 218, "step": 2, "tone": "teal", "at": [982, 175] },
+    { "id": "rotate", "kind": "card", "tone": "amber", "step": 6, "kicker": "A KEY LEAKED", "label": "Rotate without downtime", "body": "Move the app to the other value, regenerate the leaked one, and check that the app still works.", "w": 236, "anchor": "top", "at": [424, 316] },
+    { "id": "foundry", "icon": "model", "label": "Microsoft Foundry", "sub": "Six deployments, key authentication off. The gateway's identity holds Foundry User.", "w": 212, "at": [1262, 175] }
+  ],
+  "groups": [
+    { "id": "gw", "label": "Your AI Gateway", "icon": "gateway", "tone": "teal", "emphasis": true, "step": 1, "tag": "Created in task 1", "contains": ["key", "chat", "agent", "backend", "rotate"] }
+  ],
+  "edges": [
+    { "from": "app", "to": "key" },
+    { "from": "key", "to": "chat" },
+    { "from": "chat", "to": "backend" },
+    { "from": "agent", "to": "backend" },
+    { "from": "backend", "to": "foundry" },
+    { "from": "key", "to": "rotate", "style": "dashed", "tone": "amber" }
+  ],
+  "legend": [
+    { "type": "step", "n": "1", "label": "Task number" },
+    { "type": "swatch", "tone": "teal", "emphasis": true, "label": "You build it today" },
+    { "type": "line", "label": "Request path" }
+  ],
+  "footnote": "Fictional company and data."
+}

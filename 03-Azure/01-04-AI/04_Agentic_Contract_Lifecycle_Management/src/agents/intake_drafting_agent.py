@@ -114,8 +114,11 @@ async def main() -> None:
     agent = create_agent()
     print(f"✓ Built {AGENT_NAME} on model '{settings.model_drafting}'\n")
 
-    session = agent.create_session()  # one session → the demo prompts share context
     for prompt in DEMO_PROMPTS:
+        # The prompts are independent, so each gets a fresh session. Sharing one session
+        # piles every large Foundry IQ result into the context, and later knowledge-base
+        # calls then fail intermittently with "tool_user_error".
+        session = agent.create_session()
         print("―" * 80)
         print("USER:", prompt)
         # Retry rate-limit (429) throttling with backoff, and isolate each prompt so

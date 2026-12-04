@@ -24,11 +24,9 @@ same resources from `infra/`.
 - **Multi-user RBAC** — grants the data-plane roles (Azure AI Developer, Cognitive
   Services User, Search Index Data Contributor, Search Service Contributor) to **every**
   id in `AllowedEntraUserIds`, so team labs work for all members (idempotent).
-- **Bicep or ARM** — deploys `infra/resources.bicep` by default; pass **`-UseArm`** to
-  deploy the equivalent `infra/azuredeploy.json` instead. That template is
-  subscription-scoped (creates its own resource group), so `-UseArm` applies to
-  `subscription` mode / manual runs; in `resourcegroup` modes it falls back to Bicep to
-  respect the pre-created RG.
+- **Bicep** — deploys `infra/resources.bicep` into the platform-provided resource group.
+  (`infra/azuredeploy.json` is the equivalent subscription-scoped ARM template behind the
+  one-click **Deploy to Azure** button; `deploy-lab.ps1` does not use it.)
 - **Console output** — emits `[INFO]/[OK]/[WARN]` progress and a summary block, plus a
   `HackboxCredential` record per endpoint / model name for the attendee dashboard.
 
@@ -36,7 +34,9 @@ same resources from `infra/`.
 
 [`infra/`](infra/) holds the Bicep templates (plus `azuredeploy.json` for the
 one-click **Deploy to Azure** button) that create the Microsoft Foundry project, the
-three GPT model deployments (`gpt-5.4`, `gpt-5.6-sol`, `gpt-5.4-nano`), Azure AI Search, Azure SQL, and Application Insights.
+three GPT model deployments (`gpt-5.4`, `gpt-5.6-sol`, `gpt-5.4-nano`), Azure AI Search, and Application Insights.
+Azure SQL is optional: the platform path (`deploy-lab.ps1`) never deploys it, and the local path adds it only with
+`--with-sql` / `DEPLOY_SQL=true`. Without it, the contract-status tools read `src/data/contracts_seed.json`.
 `src/azure.yaml` points `azd` at this folder (`../labautomation/infra`); run `azd up` from `src/`.
 
 ## Scripts

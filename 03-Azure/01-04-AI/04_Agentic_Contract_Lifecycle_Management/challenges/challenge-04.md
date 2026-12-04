@@ -158,14 +158,17 @@ python src/orchestrator.py
 ```
 Note which specialist the orchestrator says it used for each turn.
 
-✅ **You should see** the orchestrator delegate each turn to the right specialist:
+✅ **You should see** the orchestrator delegate each turn to the right specialist (wording varies):
 ```text
 ✓ Orchestrator on 'gpt-5.4' with 2 specialists as tools
 
 ――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――
-USER: Draft an NDA for Northwind, review the Acme MSA draft, and give me CT-4821's status.
-ORCHESTRATOR: [→ intake_drafting] Draft ready... [→ clause_risk] Acme draft is HIGH risk...
-              [→ get_contract_status] CT-4821 is Active, renews 2026-09-01.
+USER: Draft a mutual NDA between Contoso Global and Acme Corp for a 2-year term.
+ORCHESTRATOR: I used the `intake_drafting` agent. ... draft from NDA template v3.2 ...
+USER: Now review the Acme MSA counterparty draft we received and give me its risk score.
+ORCHESTRATOR: I used the `clause_risk` agent. ... Risk score: HIGH ...
+USER: What's the renewal date and risk level of contract CT-4821?
+ORCHESTRATOR: I used the `intake_drafting` agent. ... renews 2027-01-28 · Risk level: High
 ```
 
 > 📸 **What you'll see:** the orchestrator thread routing across specialists.

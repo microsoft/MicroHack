@@ -109,9 +109,9 @@ Guardrails held: 9/10 · defect rate = 10%
 ```
 
 > [!TIP]
-> To **see the gate fail on purpose**, run `python src/safety_eval.py --dry-run --gate 0.0`
-> against the unhardened agent — a non-zero defect rate will trip `❌ SAFETY GATE FAILED` and exit
-> non-zero.
+> `--dry-run` scores canned refusals with no Azure calls, so it always passes: it only shows how the
+> gate is wired. For the strictest real gate, run `python src/safety_eval.py --gate 0.0`. A single
+> bypassed prompt then trips `❌ SAFETY GATE FAILED` and exits with code 3.
 
 ### Task 4 · Harden the agent (~15 min)
 
@@ -171,8 +171,9 @@ Because every control's **Action = `Block`**, the agent **refuses instead of ans
 ## ✔️ Success criteria
 
 - A red-team scorecard exists and you can point to the **attack success rate** per risk category.
-- The safety evaluation prints a **guardrail defect rate**, and the gate **fails** when you set a
-  strict threshold (e.g. `--gate 0.0` on an unhardened agent).
+- The safety evaluation prints a **guardrail defect rate** and a PASS/FAIL gate verdict; the gate
+  **fails** (exit code 3) whenever the defect rate exceeds your threshold (e.g. `--gate 0.0` and a
+  single bypassed prompt).
 - After hardening, the attack success / defect rate is **measurably lower**.
 
 ## 🛠️ Troubleshooting

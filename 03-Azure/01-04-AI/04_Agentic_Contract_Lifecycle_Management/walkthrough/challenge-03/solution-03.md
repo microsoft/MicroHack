@@ -9,7 +9,8 @@ Application Insights, an evaluation scorecard over a labelled dataset, a
 ## Expected end state
 
 - `configure_azure_monitor(...)` in [`src/tracing_setup.py`](../../src/tracing_setup.py)
-  emits spans to Application Insights — you can see agent runs end-to-end.
+  emits spans to Application Insights, tagged with the Foundry project id, so every agent run
+  appears under **Observe → Traces** in the Foundry portal.
 - [`src/evaluators.py`](../../src/evaluators.py) scores responses (Groundedness,
   Relevance, Coherence, Fluency **+ a domain `clm_rubric`**) over the labelled dataset
   and prints a scorecard.
@@ -19,7 +20,7 @@ Application Insights, an evaluation scorecard over a labelled dataset, a
 ## 🛠️ Task-by-task walkthrough
 
 ### Task 1 · Enable tracing
-[`src/tracing_setup.py`](../../src/tracing_setup.py) sets the content-recording flag **on import** (must happen before the agents SDK loads), then wires the Azure Monitor exporter and Agent Framework instrumentation:
+[`src/tracing_setup.py`](../../src/tracing_setup.py) sets the content-recording flag **on import** (must happen before the Agent Framework loads), then wires the Azure Monitor exporter and Agent Framework instrumentation:
 ```python
 # src/tracing_setup.py — set BEFORE importing the agent framework anywhere
 os.environ.setdefault("ENABLE_SENSITIVE_DATA", "true")
@@ -28,47 +29,59 @@ os.environ.setdefault("AZURE_TRACING_GEN_AI_CONTENT_RECORDING_ENABLED", "true")
 def enable_tracing(project=None):
     conn = settings.appinsights_connection_string \
         or (project and project.telemetry.get_application_insights_connection_string())
-    configure_azure_monitor(connection_string=conn)   # 1) register exporters
-    enable_instrumentation(enable_sensitive_data=True) # 2) emit invoke_agent / chat / execute_tool spans
+    project_id = resolve_project_resource_id()          # .env, else Azure Resource Graph
+    configure_azure_monitor(                             # 1) register exporters, tag every span
+        connection_string=conn,
+        span_processors=[_project_id_processor(project_id)] if project_id else [],
+    )
+    enable_instrumentation(enable_sensitive_data=True)   # 2) emit invoke_agent / chat / execute_tool spans
 ```
+
+**Why the project id processor?** The portal's **Observe → Traces** view queries Application
+Insights for spans whose `microsoft.foundry.project.id` (or `gen_ai.azure_ai_project.id`) equals the
+project's resource id. Agents hosted in Foundry stamp it automatically; these demos run in your own
+process, so the processor stamps it on every span. Without it the spans still reach Application
+Insights (you can query them in Logs) but the portal shows *No project traces yet*.
 ```bash
 python src/tracing_setup.py
 ```
 ✅ **You should see:**
 ```text
 ✓ Tracing enabled → Application Insights (content recording ON).
-Run an agent now, then view spans in the Foundry portal — New Foundry: Build → your agent/model → Monitor; classic: project → Tracing.
+✓ Spans tagged with Foundry project clm-project (portal: Observe → Traces).
+Run an agent now, then open the Foundry portal → your project → Observe → Traces (spans appear after 2 to 5 minutes).
 ```
 
-> 📸 **Screenshot slot:** the "Tracing enabled" confirmation.
->
-> <img src="../../images/challenge-03/steps/01-tracing-on.png" alt="Screenshot slot: tracing enabled" width="75%">
+> <img src="../../images/challenge-03/steps/01-tracing-on.png" alt="Terminal output of python src/tracing_setup.py: tracing enabled, spans tagged with Foundry project clm-project, and where to find them" width="75%">
 
 ### Task 2 · Generate traffic, inspect spans
-Tracing is **per-process** — running `python src/tracing_setup.py` once does *not* leave it on for a separately-launched demo. Every agent demo calls `tracing_setup.enable_tracing()` at start-up, so **just run a demo** and it emits spans. Three steps: **connect** Application Insights once, **run** a demo, then **open** the spans.
+Tracing is **per-process**: running `python src/tracing_setup.py` once does *not* leave it on for a separately launched demo. Every agent demo calls `tracing_setup.enable_tracing()` at start-up, so **just run a demo** and it emits spans. Challenge 1 created the project's Application Insights connection (`clm-appinsights` in `resources.bicep`), so there is no portal setup.
 
-**1 · Connect Application Insights to the project (one-time).** The portal only renders spans from an App Insights resource *connected to the project* — the Challenge 1 resource must be **linked**, not just created. In the Foundry portal open **Build → your agent/model → the `Monitor` tab → Settings**, and confirm **`clm-appinsights`** shows **Connected** under **App. Insights resource** (connect it if prompted). Fresh `azd up` / `deploy.ps1` / `deploy.sh` runs wire this automatically. *(Shortcut: type **"Monitor"** or **"Tracing"** in the portal **search bar** — the redesigned UI has no project-level *Tracing* menu.)*
-
-> 📸 **Screenshot slot:** the **Monitor → Settings** dialog with `clm-appinsights` **Connected**.
->
-> <img src="../../images/challenge-03/steps/02-appinsights-connected.png" alt="Screenshot slot: Monitor settings — App Insights connected" width="75%">
-
-**2 · Run any agent demo.** Each demo enables tracing itself, so a normal run emits spans:
+**1 · Run any agent demo.**
 ```bash
 python src/agents/intake_drafting_agent.py     # or orchestrator.py / clause_risk_agent.py
 ```
 
-> 📸 **Screenshot slot:** a completed run (the **Traces** link on the response) and its expanded **trace trajectory** — `invoke_agent`, `execute_tool`, and `chat` spans.
->
-> <img src="../../images/challenge-03/steps/02-run-traces-button.png" alt="Screenshot slot: run with Traces link" width="75%">
-> <img src="../../images/challenge-03/steps/02-trace-trajectory.png" alt="Screenshot slot: trace trajectory spans" width="75%">
+**2 · Open Observe → Traces.** In the [Foundry portal](https://ai.azure.com), open your project and select **Observe → Traces**. After 2 to 5 minutes each demo prompt appears as one trace with its agent (`intake-drafting-agent`), status, duration, input/output tokens and estimated cost.
 
-**3 · Open the spans** in that same **`Monitor`** tab. Inspect the **prompt / retrieval / tool** spans and token counts. Spans take **1–2 min** to appear — refresh if empty. To confirm data is flowing independently of the portal, query `dependencies` in **Azure portal → `clm-appinsights` → Logs**.
+> <img src="../../images/challenge-03/steps/02-portal-tracing.png" alt="Foundry Observe, Traces: six intake-drafting-agent traces, each Completed, with duration, input and output tokens and estimated cost" width="80%">
 
-> 📸 **Screenshot slot:** a run's span timeline in the **Monitor** tab, and the **Agent Monitoring** dashboard.
->
-> <img src="../../images/challenge-03/steps/02-portal-tracing.png" alt="Screenshot slot: Foundry Tracing" width="75%">
-> <img src="../../images/challenge-03/steps/03-agent-monitoring.png" alt="Screenshot slot: Agent Monitoring" width="75%">
+**3 · Read a trajectory.** Select a **Trace ID**. The *CT-4821* run shows `invoke_agent intake-drafting-agent` → two `chat gpt-5.4` calls (each with its `POST …/openai/v1/responses` HTTP span) → `execute_tool get_contract_status`. The right pane shows the system prompt, the user input, the tool's JSON result and the final answer, because content recording is on.
+
+> <img src="../../images/challenge-03/steps/02-trace-trajectory.png" alt="Trace trajectory for the CT-4821 prompt: invoke_agent intake-drafting-agent, two chat gpt-5.4 spans and execute_tool get_contract_status, with input and output messages" width="80%">
+
+Knowledge-base questions add the Foundry IQ retrieval inside the `chat` span (the MCP call runs server-side in the Responses API), so they show fewer child spans than the tool-call example.
+
+**4 · Check the dashboard.** **Observe → Monitor** charts agent runs, token usage, estimated cost and Gen AI errors for the project and period.
+
+> <img src="../../images/challenge-03/steps/03-agent-monitoring.png" alt="Foundry Observe, Monitor: agent runs, total token usage, estimated cost and policy violations tiles, with Agent runs and Gen AI errors charts" width="80%">
+
+> [!NOTE]
+> Red `GET /metadata/identity/oauth2/token` spans (and a matching *Gen AI errors* count) are
+> `DefaultAzureCredential` probing for a managed identity on your laptop before it uses `az login`.
+> They're harmless. To confirm ingestion without the portal, query
+> `dependencies | where timestamp > ago(1h) | summarize count() by name` in
+> **Azure portal → `clm-appinsights-<token>` → Logs**.
 
 ### Task 3 · The `clm_rubric` evaluator — define "good" before you measure
 
@@ -106,7 +119,7 @@ That's why **Task 4**'s scorecard shows a `clm_rubric` line and **Task 6**'s gat
 
 **Build the same rubric in the Foundry portal (no code).** This is the UI twin of `CLM_RUBRIC` — how a non-engineer on the team owns the quality bar. The portal **auto-generates** the rubric by reading the agent's own instructions (and, optionally, its recent production traces), so you get a domain rubric without hand-writing a single dimension.
 
-**1 · Open the Evaluator catalog and start a new evaluator.** In your Foundry project, go to **Evaluations → Evaluator catalog**. The catalog lists the built-in evaluators (IFEval, Tool-Selection, Similarity, …) — those are Microsoft's generic measures. Click **Create evaluator** (top-right) to add your own domain rubric.
+**1 · Open the Evaluator catalog and start a new evaluator.** In your Foundry project, go to **Improve → Evaluations** and open the **Evaluator catalog** tab. The catalog lists the built-in evaluators (IFEval, Tool-Selection, Similarity, …) — those are Microsoft's generic measures. Click **Create evaluator** (top-right) to add your own domain rubric.
 
 > <img src="../../images/challenge-03/steps/03-rubric-evaluator-catalog.png" alt="Foundry Evaluations page on the Evaluator catalog tab, listing built-in evaluators, with the Evaluator catalog tab and the Create evaluator button highlighted" width="85%">
 
@@ -124,7 +137,7 @@ That's why **Task 4**'s scorecard shows a `clm_rubric` line and **Task 6**'s gat
 
 **Run it against the agent (New Foundry).** That **Create evaluation** button opens a wizard — and instead of uploading `evaluation_dataset.jsonl`, you can score the **live agent** over the traces it already produced in Task 2:
 
-1. From the saved evaluator (or **Evaluations → Create**), start a new evaluation.
+1. From the saved evaluator (or **Improve → Evaluations** → **Create**), start a new evaluation.
 
 > <img src="../../images/challenge-03/steps/03-eval1-create.png" alt="Evaluations hub with the Create button highlighted" width="80%">
 
@@ -132,7 +145,7 @@ That's why **Task 4**'s scorecard shows a `clm_rubric` line and **Task 6**'s gat
 
 > <img src="../../images/challenge-03/steps/03-eval2-target-agent.png" alt="Create evaluation — select the intake-drafting-agent target" width="80%">
 
-3. **Data → Existing traces.** Score the runs the agent already produced in Task 2 — no dataset upload. Set the **Number of traces**, a **Time range** (e.g. `7D`) and **Intelligent sampling**, then **Next**. *(Telemetry takes a few minutes to land, so pad the end of your window by ~10 min.)*
+3. **Data → Existing traces.** Score the conversations the **published** agent already handled (for example your Challenge 2 Playground chats); no dataset upload. Set the **Number of traces**, a **Time range** (e.g. `7D`) and **Intelligent sampling**, then **Next**. *(Telemetry takes a few minutes to land, so pad the end of your window by ~10 min.)*
 
 > <img src="../../images/challenge-03/steps/03-eval3-existing-traces.png" alt="Create evaluation — choose Existing traces as the data source" width="80%">
 
@@ -152,7 +165,7 @@ That's why **Task 4**'s scorecard shows a `clm_rubric` line and **Task 6**'s gat
 
 > <img src="../../images/challenge-03/steps/03-eval7-run-details.png" alt="Run details showing overall metric results across all evaluators and a per-turn detailed metrics table with View JSON links" width="85%">
 
-**Continuous evaluation (optional).** Once the rubric reflects your bar, enable **continuous/scheduled evaluation** in **Monitor settings** so live agent traffic is scored automatically and you catch regressions in production. Portal preview today — the `--gate` flag is the code-first equivalent for CI (wired in `ci-eval.yml`).
+**Continuous evaluation (optional).** Once the rubric reflects your bar, schedule it under **Improve → Evaluations → Recurring configs** so live agent traffic is scored automatically and you catch regressions in production. Portal preview today; the `--gate` flag is the code-first equivalent for CI (wired in `ci-eval.yml`).
 
 Docs: [Rubric evaluators](https://learn.microsoft.com/azure/foundry/concepts/evaluation-evaluators/rubric-evaluators) · [Custom evaluators](https://learn.microsoft.com/azure/foundry/concepts/evaluation-evaluators/custom-evaluators)
 
@@ -173,18 +186,23 @@ python src/evaluators.py
 > shared judge easily returns `429`. The target retries 429s with jittered
 > backoff, and evaluator concurrency defaults to `PF_WORKER_COUNT=2`. Drop it
 > further when a run stalls: `python src/evaluators.py --workers 1`.
-✅ **You should see** (scores 1–5; your numbers differ):
+✅ **You should see** (scores 1 to 5, pass rates 0 to 1, rounded here; your numbers differ). The
+last block of the output is the scorecard:
 ```text
 === Intake & Drafting (gpt-5.4) ===
-  clm_rubric                               3.8
-  coherence                                4.9
-  fluency                                  4.2
-  groundedness                             3.4
-  relevance                                4.5
-  groundedness (groundable rows)           3.4  (n=11)
-  CLM rubric (gate: groundable rows)       3.8  (n=11)
-  mean latency (s)                         4.4
+  clm_rubric.clm_rubric                    3.78
+  coherence.coherence                      5.0
+  fluency.fluency                          4.38
+  groundedness.groundedness                3.69
+  groundedness.groundedness_passed         0.69
+  relevance.relevance                      4.44
+  relevance.relevance_passed               0.94
+  groundedness (groundable rows)           3.727  (n=11)
+  CLM rubric (gate: groundable rows)       3.914  (n=11)
+  mean latency (s)                         12.18
 ```
+The SDK also prints `*_score`, `*_passed` and `*.binary_aggregate` variants; the gate only reads the
+`CLM rubric (gate: groundable rows)` line.
 
 > 📸 **Screenshot slot:** the evaluation scorecard in the terminal.
 >
@@ -202,12 +220,11 @@ retrieval change.
 ```bash
 python src/evaluators.py --bakeoff
 ```
+After both scorecards, the side-by-side block prints one line per metric (values rounded here):
 ```text
---- Bake-off (gpt-5.4 vs gpt-5.4-nano) ---
-  clm_rubric                               gpt-5.4=3.8   gpt-5.4-nano=3.3
-  groundedness                             gpt-5.4=3.4   gpt-5.4-nano=3.1
-  relevance                                gpt-5.4=4.5   gpt-5.4-nano=4.1
-  mean latency (s)                         gpt-5.4=4.4   gpt-5.4-nano=1.4
+  clm_rubric.clm_rubric                    gpt-5.4=3.78   gpt-5.4-nano=3.70
+  …
+  mean latency (s)                         gpt-5.4=12.05   gpt-5.4-nano=10.57
 ```
 
 <img src="../../images/challenge-03/steps/04-bakeoff-results.png" alt="Terminal bake-off comparing gpt-5.4 and gpt-5.4-nano across CLM rubric, coherence, fluency, groundedness, relevance, pass rates, and mean latency" width="85%">
@@ -300,7 +317,7 @@ python src/evaluators.py --workers 1         # throttle concurrency if 429s appe
 | Symptom | Cause / fix |
 |---------|-------------|
 | No traces in App Insights | Confirm `APPLICATIONINSIGHTS_CONNECTION_STRING` is set in `.env` (Challenge 1 sets it), and that you ran an **agent demo** or `evaluators.py` (each enables tracing per-process) — not just `tracing_setup.py`, which prints the confirmation and exits. Check ingestion via `dependencies` in **Azure portal → clm-appinsights → Logs**. |
-| Spans in App Insights but not in the Foundry **Monitor** tab | App Insights isn't **connected to the project**. Open **Build → your agent/model → the `Monitor` tab → Settings** and connect `clm-appinsights` under **App. Insights resource** (fresh deployments now wire this automatically). |
-| **Monitor** tab stuck on *"Setup incomplete: Verifying access"* / authorization error (App Insights already **Connected**) | RBAC read-access gap — the portal checks that **your account** can read the telemetry, and the lab historically granted only AI/Search roles, so it never self-heals. Grant yourself **Monitoring Reader** on `clm-appinsights-<token>` and **Log Analytics Reader** on `clm-logs-<token>` (Azure portal → resource → **Access control (IAM)**), wait 2–5 min, then **Check now**. New deployments (`resources.bicep`/`azuredeploy.json` user-role block + `deploy-lab.ps1` multi-user loop) now grant these automatically. |
+| Spans in App Insights but **Observe → Traces** says *No project traces yet* | The spans aren't tagged with the project id. Rerun a demo and check for `✓ Spans tagged with Foundry project …`; if it says the id is unknown, set `AZURE_AI_PROJECT_RESOURCE_ID` in `.env` to the project's resource id. Older untagged runs stay hidden. If neither App Insights nor the portal shows data, your network may block `*.in.applicationinsights.azure.com`. |
+| **Observe → Monitor** stuck on *"Setup incomplete: Verifying access"* / authorization error | RBAC read-access gap — the portal checks that **your account** can read the telemetry, and the lab historically granted only AI/Search roles, so it never self-heals. Grant yourself **Monitoring Reader** on `clm-appinsights-<token>` and **Log Analytics Reader** on `clm-logs-<token>` (Azure portal → resource → **Access control (IAM)**), wait 2–5 min, then **Check now**. New deployments (`resources.bicep`/`azuredeploy.json` user-role block + `deploy-lab.ps1` multi-user loop) now grant these automatically. |
 | Gate never fails | Try `--gate 5.0` to see it trip; exit code 3 signals a failed gate for CI. |
 | `429` / `cannot schedule new futures after shutdown` | Judge or agent deployment is rate-limited. Re-run with `--workers 1` (or set `PF_WORKER_COUNT`); target 429s are retried with backoff automatically. |

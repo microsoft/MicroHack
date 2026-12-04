@@ -105,7 +105,7 @@ DEMO_PROMPTS = [
 
 async def main() -> None:
     # Challenge 3 — export this run's OpenTelemetry spans to Application Insights
-    # (and the Foundry portal Tracing tab). Tracing is per-process, so every demo
+    # (and the Foundry portal Observe → Traces view). Tracing is per-process, so every demo
     # entry point must enable it; without this the run emits no spans.
     from clm_common.foundry import get_project_client
     with get_project_client() as project:

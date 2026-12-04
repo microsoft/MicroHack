@@ -810,6 +810,14 @@ Describe 'Optional LocalBox reference VM' {
         $readiness.MdeProvisioningState | Should -Be $State
         $readiness.DefenderAssessments | Should -Be 'NotVerified'
     }
+    It 'returns the MDE extension ID and its detailed status message' {
+        Mock Get-LocalBoxArmCollection { @(@{ id = "$machineId/extensions/MDE.Windows"; properties = @{
+            publisher = 'Microsoft.Azure.AzureDefenderForServers'; type = 'MDE.Windows'; provisioningState = 'Failed'
+            instanceView = @{ status = @{ message = "Onboarding failed:`n cannot reach   endpoint" } } } }) }
+        $readiness = Get-LocalBoxReferenceVmReadiness $machineId
+        $readiness.MdeExtensionId | Should -Be "$machineId/extensions/MDE.Windows"
+        $readiness.MdeStatusMessage | Should -Be 'Onboarding failed: cannot reach endpoint'
+    }
     It 'reports an unreported guest status explicitly while initial onboarding is pending' {
         $machine.properties.Remove('status')
         (Get-LocalBoxReferenceVmReadiness $machineId).ArcStatus | Should -Be 'NotReported'

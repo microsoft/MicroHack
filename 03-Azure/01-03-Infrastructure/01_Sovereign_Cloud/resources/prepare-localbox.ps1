@@ -420,6 +420,12 @@ function Get-LocalBoxReferenceVmReadiness {
         PowerState = $instance.properties.status.powerState
         ArcStatus = if ($machine.properties.status) { $machine.properties.status } else { 'NotReported' }
         MdeProvisioningState = if ($mde.Count) { $mde[0].properties.provisioningState } else { 'Pending' }
+        MdeExtensionId = if ($mde.Count) { $mde[0].id } else { $null }
+        # The extension's detailed status explains a failure (connectivity, package, onboarding).
+        MdeStatusMessage = if ($mde.Count -and $mde[0].properties.instanceView.status.message) {
+            $message = ($mde[0].properties.instanceView.status.message -replace '\s+', ' ').Trim()
+            if ($message.Length -gt 500) { $message.Substring(0, 500) + '...' } else { $message }
+        } else { $null }
         PeriodicAssessmentMode = $machine.properties.osProfile.windowsConfiguration.patchSettings.assessmentMode
         DefenderAssessments = 'NotVerified'
         UpdateAssessmentResults = 'NotVerified'

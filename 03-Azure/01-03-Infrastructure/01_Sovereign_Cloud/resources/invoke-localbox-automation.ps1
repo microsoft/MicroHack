@@ -349,9 +349,32 @@ function Invoke-LocalBoxGuestAutomation {
         }
         $status.Phase = 'ReferenceVmOnboarding'
         Write-LocalBoxAutomationStatus $Configuration $Directory $status
+        # A failed MDE.Windows is often transient (for example on a reused LocalBox). Defender for Cloud redeploys the
+        # extension after it is deleted, so remove a failed one once per run; a second failure stops the run.
+        $mdeRecovery = @{ Attempted = $false }
         Wait-SovereignCheck -TimeoutSeconds 7200 -Check {
             $readiness = Get-LocalBoxReferenceVmReadiness $manifest.ReferenceVm.MachineId
-            if ($readiness.MdeProvisioningState -eq 'Failed') { throw 'MDE provisioning failed.' }
+            if ($readiness.MdeProvisioningState -eq 'Failed') {
+                $detail = if ($readiness.MdeStatusMessage) { " Detailed status: $($readiness.MdeStatusMessage)" } else { '' }
+                if ($mdeRecovery.Attempted -or -not $readiness.MdeExtensionId) {
+                    $attempt = if ($mdeRecovery.Attempted) { ' again after one reinstallation attempt' } else { '' }
+                    throw "MDE provisioning failed$attempt.$detail"
+                }
+                $mdeRecovery.Attempted = $true
+                $status.MdeRecovery = @{
+                    RemovedAt = [datetime]::UtcNow.ToString('o'); ExtensionId = $readiness.MdeExtensionId
+                    FailureMessage = $readiness.MdeStatusMessage
+                }
+                Write-Host "Removing the failed MDE.Windows extension so Defender for Cloud redeploys it.$detail"
+                try {
+                    Invoke-LocalBoxAz @('resource', 'delete', '--ids', $readiness.MdeExtensionId, '--api-version', '2024-07-10') `
+                        -TimeoutSeconds 1800 -NoOutput | Out-Null
+                }
+                catch { throw "MDE provisioning failed and the failed extension could not be removed: $($_.Exception.Message)$detail" }
+                Write-LocalBoxAutomationStatus $Configuration $Directory $status
+                # Not terminal: Wait-SovereignCheck retries until Defender reports the new extension.
+                throw 'Reference VM not ready: waiting for Defender for Cloud to redeploy MDE.Windows.'
+            }
             if ($readiness.PowerState -ne 'Running' -or $readiness.ArcStatus -ne 'Connected' -or $readiness.MdeProvisioningState -ne 'Succeeded') {
                 throw "Reference VM not ready: power=$($readiness.PowerState), Arc=$($readiness.ArcStatus), MDE=$($readiness.MdeProvisioningState)."
             }

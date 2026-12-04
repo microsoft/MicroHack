@@ -1099,6 +1099,44 @@ clear a K3s extension failure.
 References: [Custom Script Extension for Linux](https://learn.microsoft.com/azure/virtual-machines/extensions/custom-script-linux)
 and [VM extension update / forceUpdateTag](https://learn.microsoft.com/rest/api/compute/virtual-machine-extensions/update).
 
+### Retry a failed MDE.Windows extension
+
+The guest run waits in phase `ReferenceVmOnboarding` until `sov-ref-vm` is
+Running, Arc Connected and its `MDE.Windows` extension is **Succeeded**. Defender
+for Cloud deploys that extension automatically, and installation can fail, for
+example when the VM can't reach the Defender for Endpoint service or the
+onboarding package. A failure stays on the reused LocalBox, so later Console
+retries see it at once.
+
+The guest handles one failure per run: it records the extension's detailed
+status in `status.json` (`MdeRecovery`), deletes the failed extension and keeps
+waiting, within the phase's two-hour limit, for Defender for Cloud to
+[redeploy it](https://learn.microsoft.com/azure/defender-for-cloud/integration-defender-for-endpoint#move-between-subscriptions).
+If the redeployed extension fails again, or the failed extension can't be
+deleted, the run stops with `MDE provisioning failed ...` and the detailed
+status, and downstream stages stay blocked.
+
+When that happens:
+
+1. Read the detailed status with an organizer account:
+
+   ```bash
+   az connectedmachine extension show -g rg-localbox-shared --machine-name sov-ref-vm \
+     -n MDE.Windows --query "{state:provisioningState, status:instanceView.status}" -o json
+   ```
+
+   In the portal: **sov-ref-vm** > **Extensions** > **MDE.Windows** > **View
+   detailed status**.
+2. Fix the cause before retrying, following
+   [Troubleshoot extension deployment](https://learn.microsoft.com/azure/defender-for-cloud/enable-defender-for-endpoint#troubleshoot-extension-deployment):
+   outbound access to the Defender for Endpoint URLs, the
+   [Defender settings](#defender-for-servers-configuration-and-costs), or the
+   logs under `C:\WindowsAzure\Logs\Plugins\Microsoft.Azure.AzureDefenderForServers.MDE.Windows`
+   on the reference VM.
+3. Retry the Console deployment. The next guest run deletes the failed
+   extension once more and waits for the redeployment. Don't delete the
+   reference VM or the LocalBox to clear an MDE failure.
+
 ## Run and close the event
 
 - Export Console user credentials and distribute them securely to the correct attendees/coaches. Console login credentials and Azure Temporary Access Passes (TAPs) are distinct.

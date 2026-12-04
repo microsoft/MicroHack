@@ -845,6 +845,53 @@ Invoke-TestPreparation -SubscriptionId $SubscriptionId -ResourceGroupName $Resou
             Should -Invoke Invoke-TestPreparation -Times 0
         }
     }
+    Context 'Reference VM MDE recovery' {
+        BeforeEach {
+            Mock Start-Sleep {}
+            Mock Wait-SovereignCheck { & $realWaitSovereignCheck -TimeoutSeconds 600 -Check $Check }
+            $script:mdeStates = [Collections.Generic.Queue[string]]::new()
+            Mock Get-LocalBoxReferenceVmReadiness {
+                $state = if ($script:mdeStates.Count) { $script:mdeStates.Dequeue() } else { 'Succeeded' }
+                @{ PowerState = 'Running'; ArcStatus = 'Connected'; MdeProvisioningState = $state
+                   MdeExtensionId = if ($state -eq 'Pending') { $null } else { 'reference/extensions/MDE.Windows' }
+                   MdeStatusMessage = if ($state -eq 'Failed') { 'Onboarding blob unreachable' } else { $null } }
+            }
+        }
+        It 'removes a failed MDE.Windows once and continues when Defender redeploys it' {
+            'Failed', 'Pending', 'Creating', 'Succeeded' | ForEach-Object { $script:mdeStates.Enqueue($_) }
+
+            Invoke-LocalBoxGuestAutomation $guestConfig $guestDirectory $guestFixture 'input.json' -ManifestPath $manifestFile
+
+            Should -Invoke Invoke-LocalBoxAz -Times 1 -Exactly -ParameterFilter {
+                $Arguments[0..1] -join ' ' -eq 'resource delete' -and $Arguments -contains 'reference/extensions/MDE.Windows'
+            }
+            $status = Get-Content "$guestDirectory/status.json" -Raw | ConvertFrom-Json
+            $status.State | Should -Be 'Succeeded'
+            $status.MdeRecovery.FailureMessage | Should -Be 'Onboarding blob unreachable'
+        }
+        It 'stops with the detailed status when MDE fails again after the reinstallation' {
+            'Failed', 'Pending', 'Failed' | ForEach-Object { $script:mdeStates.Enqueue($_) }
+
+            { Invoke-LocalBoxGuestAutomation $guestConfig $guestDirectory $guestFixture 'input.json' -ManifestPath $manifestFile } |
+                Should -Throw '*MDE provisioning failed again after one reinstallation attempt. Detailed status: Onboarding blob unreachable*'
+
+            Should -Invoke Invoke-LocalBoxAz -Times 1 -Exactly -ParameterFilter { $Arguments[0..1] -join ' ' -eq 'resource delete' }
+            Should -Invoke Invoke-LocalBoxAutomationHealthProcess -Times 0
+            (Get-Content "$guestDirectory/status.json" -Raw | ConvertFrom-Json).Phase | Should -Be 'ReferenceVmOnboarding'
+        }
+        It 'stops immediately when the failed extension cannot be removed' {
+            $script:mdeStates.Enqueue('Failed')
+            Mock Invoke-LocalBoxAz { throw 'Azure CLI resource delete failed: Conflict' } -ParameterFilter {
+                $Arguments[0..1] -join ' ' -eq 'resource delete'
+            }
+
+            { Invoke-LocalBoxGuestAutomation $guestConfig $guestDirectory $guestFixture 'input.json' -ManifestPath $manifestFile } |
+                Should -Throw '*MDE provisioning failed and the failed extension could not be removed*Conflict*'
+
+            Should -Invoke Get-LocalBoxReferenceVmReadiness -Times 1 -Exactly
+            Should -Invoke Invoke-LocalBoxAutomationHealthProcess -Times 0
+        }
+    }
     It 'captures prerequisite failures locally even before Azure authentication' {
         Mock Initialize-LocalBoxAutomationEnvironment { throw 'Get-VM unavailable' }
         { Invoke-LocalBoxGuestAutomation $guestConfig $guestDirectory $guestFixture 'input.json' -ManifestPath $manifestFile } | Should -Throw '*Get-VM unavailable*'

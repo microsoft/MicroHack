@@ -51,9 +51,9 @@ Risk: HIGH · Top issues: uncapped liability, long auto-renew, one-sided indemni
 Required approver: VP Legal (delegation-of-authority matrix)
 ```
 
-> 📸 **What you'll see:** the clause table + High-risk verdict with citations.
+> 📸 **What you'll see:** the overall risk verdict, then a clause table with deviations, fallbacks, approvers and citations. This capture analyzes one draft with `--draft src/data/counterparty_drafts/globex_nda_redline.pdf`; without `--draft` it runs both samples.
 >
-> <img src="../../images/challenge-04/steps/01-clause-risk.png" alt="Clause & Risk agent (gpt-5.6-sol): clause table with citations and High-risk verdict" width="80%">
+> <img src="../../images/challenge-04/steps/01-clause-risk.png" alt="Clause and Risk agent (gpt-5.6-sol) on globex_nda_redline.pdf: Overall risk High, then a clause table where governing law is flagged Unacceptable with counter-position order, approver and citations" width="80%">
 
 ### Task 2 · Build the Orchestrator
 [`src/orchestrator.py`](../../src/orchestrator.py) builds both specialists once and exposes each as a tool via `agent.as_tool(...)` — the GPT-5.4 front door then routes:
@@ -79,15 +79,15 @@ ORCHESTRATOR: [→ intake_drafting] Draft ready... [→ clause_risk] Acme draft 
               [→ get_contract_status] CT-4821 is Active, renews 2026-09-01.
 ```
 
-> 📸 **What you'll see:** the orchestrator thread routing across specialists.
+> 📸 **What you'll see:** the orchestrator thread routing each turn to a specialist (draft → Intake & Drafting, risk score → Clause & Risk, contract status → Intake & Drafting).
 >
-> <img src="../../images/challenge-04/steps/02-orchestrator.png" alt="Orchestrator (gpt-5.4) thread delegating each turn to the Intake & Drafting and Clause & Risk specialists" width="80%">
+> <img src="../../images/challenge-04/steps/02-orchestrator.png" alt="Orchestrator (gpt-5.4) thread: the NDA request routed to intake_drafting, the Acme MSA risk request routed to clause_risk with a HIGH score, and the CT-4821 status answered via intake_drafting" width="80%">
 
 ### Task 3 · Run the MCP server (local)
 
 **Why build this.** Tasks 1–2 gave you specialists and an orchestrator that only *your* Python can call. Wrapping the same capabilities as an **MCP server** turns them into an open standard any client — VS Code, the Foundry Playground, another team's agent — can discover and call **without your code**. Same brain as the orchestrator; only *where the tools live* changes (in-process → behind MCP).
 
-[`src/mcp_server/server.py`](../../src/mcp_server/server.py) wraps the workflow as three MCP tools over stdio using FastMCP — each tool is a thin wrapper over a specialist you already built (`draft_contract` → **Intake & Drafting** · `analyze_contract` → **Clause & Risk** · `get_contract_status` → status lookup):
+[`src/mcp_server/server.py`](../../src/mcp_server/server.py) wraps the workflow as three MCP tools over stdio using FastMCP. Each agent tool builds its own instance of a specialist you already built, from the same code, inside the server process (`draft_contract` → **Intake & Drafting** · `analyze_contract` → **Clause & Risk**), while `get_contract_status` reads the contract data directly (`contracts_seed.json`, or Azure SQL if configured):
 ```python
 # src/mcp_server/server.py
 mcp = FastMCP("clm-mcp")
@@ -129,41 +129,49 @@ The script reads the repo-root `.env` and auto-discovers the resource group, Fou
 managed identity** and grants it a data-plane role on the Foundry account so the server's own tools can
 call your models.
 
-Watch the tail of the output — it prints the exact endpoint to paste into **Part B**:
+Watch the tail of the output; it prints the exact endpoint to paste into **Part B**:
 
-<img src="../../images/challenge-04/steps/parta-01-deploy.png" alt="deploy.sh output: image built and pushed to ACR, Container App clm-mcp created, system-assigned managed identity enabled, ending with the live MCP endpoint URL" width="90%">
+<img src="../../images/challenge-04/steps/parta-01-deploy.png" alt="deploy.sh output: discovery of the Foundry account, cloud build, Container App clm-mcp created, system-assigned managed identity enabled and role assigned, ending with the live MCP endpoint URL" width="90%">
 
-The run builds and pushes the image (`…azurecr.io/clm-mcp`), creates the **`clm-mcp`** Container App, and
-turns on its **system-assigned managed identity** — finishing with the banner
+The run builds and pushes the image to an Azure Container Registry, creates the **`clm-mcp`** Container App, and
+turns on its **system-assigned managed identity**, finishing with the banner
 `clm-mcp is live. Use this MCP endpoint in Foundry / CLM_MCP_URL: https://clm-mcp.<random>.<region>.azurecontainerapps.io/mcp`.
-**Copy that `…/mcp` URL** — it's what Part B step 4 consumes. *(The `Azure AI User` role grant near
-the end can print a transient `ERROR: Role … doesn't exist` / propagation notice; it's non-fatal — identity
-propagation takes ~1 min, so just re-run the script or wait if a later model call returns 401.)*
+**Copy that `…/mcp` URL**; Part B step 5 consumes it. *(Role propagation takes ~1 minute, so if a
+later model call returns 401, wait a moment and retry.)*
 
-**Part B — Foundry Playground.** In [ai.azure.com](https://ai.azure.com):
+**Part B · Foundry Playground.** In [ai.azure.com](https://ai.azure.com):
 
-1. **Agents → + New agent → Build an agent.**
+1. **Agents → New agent → Build an agent.**
 
-   <img src="../../images/challenge-04/steps/partb-01-new-agent.png" alt="Agents: New agent → Build an agent" width="70%">
+   <img src="../../images/challenge-04/steps/partb-01-new-agent.png" alt="Agents page with the New agent menu open and Build an agent highlighted" width="70%">
 
-2. In the **Create an agent** dialog, set **Agent name** = `clm-contract-agent` → **Create**.
+2. In the **Create an agent** dialog, set **Agent name** = `clm-contract-agent`, keep **Interaction mode = Text**, and click **Create agent and open playground**.
 
-   <img src="../../images/challenge-04/steps/partb-02-create-agent.png" alt="Create an agent dialog with name clm-contract-agent" width="70%">
+   <img src="../../images/challenge-04/steps/partb-02-create-agent.png" alt="Create an agent dialog with name clm-contract-agent, Text interaction mode and the Create agent and open playground button" width="70%">
 
-3. On the agent, go to **Tools → Connect a tool → Custom** tab → **Model Context Protocol (MCP) → Create**.
+3. In the Playground, set **Model** to **`gpt-5.4`** (new agents default to `model-router`). If a default **Web search** tool is listed under **Tools**, remove it (**⋯ → Remove**) so the MCP server is the agent's only tool.
 
-   <img src="../../images/challenge-04/steps/partb-03-select-tool-mcp.png" alt="Select a tool: Custom tab → Model Context Protocol (MCP)" width="90%">
+   <img src="../../images/challenge-04/steps/partb-02b-select-model.png" alt="Playground model dropdown open with gpt-5.4 highlighted" width="70%">
 
-4. In **Add Model Context Protocol tool**, set **Name** = `clm-mcp`, **Remote MCP Server endpoint** =
+4. Under **Tools**, click **Add → Add tools**, then open the **Custom** tab, select **Model Context Protocol (MCP)** and click **Create**.
+
+   <img src="../../images/challenge-04/steps/partb-03a-add-tools.png" alt="Playground with model gpt-5.4 and the Tools Add menu open with Add tools highlighted" width="70%">
+
+   <img src="../../images/challenge-04/steps/partb-03-select-tool-mcp.png" alt="Select a tool dialog on the Custom tab with Model Context Protocol (MCP) selected and the Create button" width="90%">
+
+5. In **Add Model Context Protocol tool**, set **Name** = `clm-mcp`, **Remote MCP Server endpoint** =
    `https://clm-mcp.<random>.<region>.azurecontainerapps.io/mcp`, **Authentication** = **Unauthenticated**
-   (matches Part A) → **Connect**.
+   (it defaults to Key-based; Unauthenticated matches Part A) → **Connect**. Adding the tool saves a new agent version.
 
-   <img src="../../images/challenge-04/steps/partb-04-add-mcp-tool.png" alt="Add MCP tool: Name, Remote MCP Server endpoint, Unauthenticated" width="80%">
+   <img src="../../images/challenge-04/steps/partb-04-add-mcp-tool.png" alt="Add Model Context Protocol tool dialog: Name clm-mcp, Remote MCP Server endpoint, Authentication Unauthenticated, Connect button" width="80%">
 
-5. Open the **Playground**, ask it to analyze a clause, and click **Approve once** on the tool call → the
-   agent calls `analyze_contract` on your remote server.
+6. In the Playground chat, ask it to analyze a clause. The agent proposes an `analyze_contract` call; open the **Approve** dropdown and choose **Approve once**.
 
-   <img src="../../images/challenge-04/steps/partb-05-approve.png" alt="Playground: approve the MCP tool call (Approve once)" width="80%">
+   <img src="../../images/challenge-04/steps/partb-05-approve.png" alt="Playground showing the analyze_contract tool call awaiting approval with the Approve dropdown open on Approve once" width="80%">
+
+7. The agent calls `analyze_contract` on your remote server and returns the risk assessment (Overall risk **HIGH**); the run footer lists the `clm-mcp` tool.
+
+   <img src="../../images/challenge-04/steps/06-foundry-playground.png" alt="Playground: Request has been approved, Overall risk HIGH with clause breakdown and fallback, and clm-mcp in the run footer" width="80%">
 
 ## Key files
 

@@ -416,6 +416,21 @@ resource raUserLogAnalyticsReader 'Microsoft.Authorization/roleAssignments@2022-
   }
 }
 
+// -- Foundry project managed identity (Challenge 3 evaluations) -------------
+// Rubric generation from production traces and evaluations on "Existing traces"
+// read Application Insights as the PROJECT identity. Without this role the portal
+// shows "Setup incomplete: Assign the Foundry project's managed identity the
+// Monitoring Reader role on Application Insights".
+resource raProjectMonitoringReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(appInsights.id, project.id, roleMonitoringReader)
+  scope: appInsights
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleMonitoringReader)
+    principalId: project.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 // -- Foundry account managed identity (grounding / Foundry IQ retrieval) ---
 // Agentic retrieval needs BOTH a data-plane read role (query the index) and a
 // control-plane role (read the index/semantic-config definition), on BOTH the

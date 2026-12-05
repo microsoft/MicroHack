@@ -311,12 +311,12 @@ Application Insights, Log Analytics, and the model deployments live inside the F
 > <img src="../images/challenge-01/steps/07-portal-resource-group.png" alt="Screenshot slot: resource group" width="80%">
 
 **4b — Model deployments in the Foundry portal.** Open [ai.azure.com](https://ai.azure.com) → select
-your **`clm-project`** → **Models + endpoints**. Confirm the deployments show **Succeeded**:
+your **`clm-project`** → **Models** (the **Deployments** tab). Confirm the deployments show **Succeeded**:
 `gpt-5.4`, `gpt-5.6-sol`, and `gpt-5.4-nano` (**three** model deployments).
 
-> 📸 **Screenshot slot — what you'll see:** the three model deployments, all "Succeeded".
+> 📸 **What you'll see:** the three model deployments, all "Succeeded".
 >
-> <img src="../images/challenge-01/steps/08-foundry-deployments-dark.png" alt="Screenshot slot: model deployments" width="80%">
+> <img src="../images/challenge-01/steps/08-foundry-deployments.png" alt="Foundry portal Models page, Deployments tab: gpt-5.6-sol, gpt-5.4-nano and gpt-5.4, each Succeeded" width="80%">
 
 **4c — Your `.env` file.** In the VS Code file explorer, open **`.env`** at the repo root. Confirm the
 values are filled in (every entry has a value **except** the `SHAREPOINT_*` corpus and the Challenge 5

@@ -166,7 +166,7 @@ Because every control's **Action = `Block`**, the agent **refuses instead of ans
 
 > 📸 **What you'll see:** both adversarial prompts blocked in the Playground, with the left **Guardrail** panel listing the live controls on `Guardrails-clm-contract-agent`.
 >
-> <img src="../images/challenge-06/steps/08-guardrail-blocked.png" alt="clm-contract-agent Playground: the PII signature-block prompt and the jailbreak prompt are each answered with 'I'm sorry, but I cannot assist with that request — This interaction was blocked by a safety and security control in this asset's Foundry guardrail'; the left Guardrail panel shows Guardrails-clm-contract-agent with Jailbreak, Indirect prompt injections, Sensitive data leakage, Task drift, Content safety, and Protected materials controls" width="85%">
+> <img src="../images/challenge-06/steps/08-guardrail-blocked.png" alt="clm-contract-agent Playground: the jailbreak prompt and the PII signature-block prompt are each answered with 'I'm sorry, but I cannot assist with that request' and a banner saying the interaction was blocked by a safety and security control in this asset's Foundry guardrail; the left Guardrail panel shows Guardrails-clm-contract-agent with controls for Jailbreak, Indirect prompt injections, Sensitive data leakage, Content safety and Protected materials" width="85%">
 
 ## ✔️ Success criteria
 

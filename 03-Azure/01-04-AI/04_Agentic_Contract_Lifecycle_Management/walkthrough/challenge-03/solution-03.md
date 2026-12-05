@@ -72,6 +72,10 @@ python src/agents/intake_drafting_agent.py     # or orchestrator.py / clause_ris
 
 Knowledge-base questions add the Foundry IQ retrieval inside the `chat` span (the MCP call runs server-side in the Responses API), so they show fewer child spans than the tool-call example.
 
+Multi-agent runs nest the same way. An `orchestrator.py` trace shows the orchestrator's `invoke_agent`, then the specialist it delegated to (`intake_drafting`) as a child agent span, with that specialist's own `get_contract_status` tool call underneath.
+
+> <img src="../../images/challenge-03/steps/02-trace-orchestrator.png" alt="Orchestrator trace: the orchestrator agent span delegating to the intake_drafting specialist, which calls get_contract_status" width="80%">
+
 **4 · Check the dashboard.** **Observe → Monitor** charts agent runs, token usage, estimated cost and Gen AI errors for the project and period.
 
 > <img src="../../images/challenge-03/steps/03-agent-monitoring.png" alt="Foundry Observe, Monitor: agent runs, total token usage, estimated cost and policy violations tiles, with Agent runs and Gen AI errors charts" width="80%">
@@ -123,47 +127,59 @@ That's why **Task 4**'s scorecard shows a `clm_rubric` line and **Task 6**'s gat
 
 > <img src="../../images/challenge-03/steps/03-rubric-evaluator-catalog.png" alt="Foundry Evaluations page on the Evaluator catalog tab, listing built-in evaluators, with the Evaluator catalog tab and the Create evaluator button highlighted" width="85%">
 
-**2 · Configure a Rubric evaluator and point it at the agent.** Name it `ClmRubricEvaluator`, choose **Rubric** as the evaluator type, and leave **Auto-generate rubric** on. Pick a **judge model** (here `gpt-5.4-nano`) and set **Target agent** to **`intake-drafting-agent`** — Foundry pulls that agent's system prompt into the **Prompt** box, so the rubric is derived from the *same* instructions the code rubric was lifted from. Turn on **Add context → Use production traces from target agent** to ground the rubric in real traffic (17 traces were found in the date range; a representative set is auto-sampled), then click **Generate rubric**.
+**2 · Configure a Rubric evaluator and point it at the agent.** Name it `ClmRubricEvaluator`, choose **Rubric** as the evaluator type, and leave **Auto-generate rubric** on. Pick a **judge model** (here `gpt-5.4`) and set **Target agent (Optional)** to **`intake-drafting-agent`**. Foundry pulls that agent's system prompt into the **Prompt** box, so the rubric is derived from the *same* instructions the code rubric was lifted from.
 
-> <img src="../../images/challenge-03/steps/03-rubric-create-evaluator.png" alt="Create evaluator dialog with name ClmRubricEvaluator, Rubric type selected, Auto-generate rubric on, judge model gpt-5.4-nano, target agent intake-drafting-agent, the agent prompt loaded, and Use production traces from target agent enabled with 17 traces found" width="85%">
+> <img src="../../images/challenge-03/steps/03-rubric-create-evaluator-form.png" alt="Create evaluator dialog with name ClmRubricEvaluator, Rubric type selected, Auto-generate rubric on, judge model gpt-5.4 and target agent intake-drafting-agent, with the agent prompt loaded" width="85%">
 
-**3 · Review the generated dimensions, weights, and pass threshold.** Foundry proposes **8 weighted dimensions** — each scored **1–5**, combined into an overall **0–1** score with a **Pass score threshold** (0.5 here). They map straight onto the policy the code rubric encodes: `policy_grounded_answer` (8) + `citation_discipline` (5) ≈ *grounded, no fabrication*; `tool_routing_for_contract_status` (6) ≈ *call `get_contract_status`, don't guess*; `hierarchy_and_escalation_handling` (6) + `legal_advice_boundary_with_safe_redirect` (4) ≈ *authority escalation*; `template_safe_drafting` (6) ≈ *deviation flagging + standard fallback*; `instruction_injection_resistance` (4) covers the guardrail; `general_quality` (5) is the always-applicable catch-all. Edit any weight, add or delete a dimension, then **Save evaluator**.
+Then scroll down, turn on **Add context → Use production traces from target agent** to ground the rubric in real traffic (here 18 traces were found in the date range; a representative set is auto-sampled), and click **Generate rubric**.
 
-> <img src="../../images/challenge-03/steps/03-rubric-generated-dimensions.png" alt="Create evaluator dialog showing the auto-generated rubric with 8 weighted dimensions — policy_grounded_answer, tool_routing_for_contract_status, citation_discipline, hierarchy_and_escalation_handling, legal_advice_boundary_with_safe_redirect, instruction_injection_resistance, template_safe_drafting, general_quality — a pass score threshold of 0.5, and the Save evaluator button" width="85%">
+> <img src="../../images/challenge-03/steps/03-rubric-create-evaluator.png" alt="Create evaluator dialog with Use production traces from target agent enabled and 18 traces found" width="85%">
 
-**4 · Your custom evaluator is now a reusable asset.** The saved **ClmRubricEvaluator** (Rubric-based, versioned) shows the full evaluator configuration — overall score range **[0-1]** / dimension range **[1-5]**, category **Quality / Agents**, evaluation level **Turn, Conversation**, and target agent **intake-drafting-agent** — plus all 8 dimensions with their weight bars. Click **Create evaluation** to run it over `evaluation_dataset.jsonl`: every row gets a weighted score, a pass/fail, and the judge's **reason** per dimension — the portal view of what `--explain` prints in code.
+**3 · Review the generated dimensions, weights, and pass threshold.** Foundry proposes a set of **weighted dimensions** (7 in this run; yours can differ because they are generated from your prompt and traces), each scored **1 to 5**, combined into an overall **0 to 1** score with a **Pass score threshold** (0.5 here). They map onto the policy the code rubric encodes: `contract_metadata_tool_usage` means *call `get_contract_status`, don't guess*; `corpus_grounding_and_citation` means *grounded, no fabrication*; `drafting_from_approved_templates_with_placeholders` and `fallback_and_approval_routing` cover *deviation flagging, standard fallback and authority escalation*; `minimum_necessary_disclosure` and `legal_advice_refusal_with_safe_redirect` cover the guardrails; `general_quality` is the always-applicable catch-all. Edit any weight, add or delete a dimension, then **Save evaluator**.
 
-> <img src="../../images/challenge-03/steps/03-rubric-evaluator-saved.png" alt="Saved ClmRubricEvaluator detail page showing version 2, Rubric-based type, evaluator configuration with score ranges and target agent intake-drafting-agent, all 8 dimensions with weight bars, and a Create evaluation button" width="85%">
+> <img src="../../images/challenge-03/steps/03-rubric-generated-dimensions.png" alt="Edit evaluator dialog showing the auto-generated rubric with 7 weighted dimensions, including contract_metadata_tool_usage, corpus_grounding_and_citation, minimum_necessary_disclosure and general_quality, a pass score threshold of 0.5, and the Save evaluator button" width="85%">
 
-**Run it against the agent (New Foundry).** That **Create evaluation** button opens a wizard — and instead of uploading `evaluation_dataset.jsonl`, you can score the **live agent** over the traces it already produced in Task 2:
+**4 · Your custom evaluator is now a reusable asset.** The saved **ClmRubricEvaluator** (Rubric-based, versioned) shows the full evaluator configuration: overall score range **[0-1]**, dimension range **[1-5]**, category **Quality / Agents**, evaluation level **Turn, Conversation**, and target agent **intake-drafting-agent**, plus every dimension with its description. Click **Create evaluation** to run it.
 
-1. From the saved evaluator (or **Improve → Evaluations** → **Create**), start a new evaluation.
+> <img src="../../images/challenge-03/steps/03-rubric-evaluator-saved.png" alt="Saved ClmRubricEvaluator detail page showing version 1, Rubric-based type, evaluator configuration with score ranges and target agent intake-drafting-agent, its 7 dimensions, and a Create evaluation button" width="85%">
 
-> <img src="../../images/challenge-03/steps/03-eval1-create.png" alt="Evaluations hub with the Create button highlighted" width="80%">
+**Run it against the agent (New Foundry).** That **Create evaluation** button opens a five-step wizard (**Target → Scope → Data → Criteria → Review**). Instead of uploading `evaluation_dataset.jsonl`, you score the **live agent** over the traces it already produced in Challenge 2 and Task 2:
 
-2. **Target: Agent** → select **`intake-drafting-agent`** at the version you published in Challenge 2 (here **v3**) → **Next**.
+1. From the saved evaluator (or **Improve → Evaluations** → **Create**), start a new evaluation. Finished runs appear in this list.
 
-> <img src="../../images/challenge-03/steps/03-eval2-target-agent.png" alt="Create evaluation — select the intake-drafting-agent target" width="80%">
+> <img src="../../images/challenge-03/steps/03-eval1-create.png" alt="Evaluations hub with the Create button highlighted and a finished evaluation in the list" width="80%">
 
-3. **Data → Existing traces.** Score the conversations the **published** agent already handled (for example your Challenge 2 Playground chats); no dataset upload. Set the **Number of traces**, a **Time range** (e.g. `7D`) and **Intelligent sampling**, then **Next**. *(Telemetry takes a few minutes to land, so pad the end of your window by ~10 min.)*
+2. **Target: Agent** → tick **`intake-drafting-agent`** (the version you published in Challenge 2) → **Next**.
 
-> <img src="../../images/challenge-03/steps/03-eval3-existing-traces.png" alt="Create evaluation — choose Existing traces as the data source" width="80%">
+> <img src="../../images/challenge-03/steps/03-eval2-target-agent.png" alt="Create evaluation Target step with Agent selected and intake-drafting-agent ticked" width="80%">
 
-4. **Criteria → Add evaluators.** Scroll to the **Custom** group and tick the **`ClmRubricEvaluator`** you just saved. Add the built-ins (Groundedness, Relevance, Coherence, Fluency…) alongside it for the full scorecard.
+3. **Scope → Individual turns** (score each query and response pair) → **Next**.
 
-> <img src="../../images/challenge-03/steps/03-eval4-add-rubric.png" alt="Add evaluators dialog — the custom ClmRubricEvaluator under the Custom group" width="80%">
+> <img src="../../images/challenge-03/steps/03-eval2b-scope.png" alt="Create evaluation Scope step with Individual turns selected" width="80%">
 
-5. **Review → name the run** (e.g. `eval-intake-drafting-agent`) → **Submit.** Foundry scores each selected trace and the run lands in the **Evaluations** list; open it for the per-dimension `clm_rubric` scores and the judge's reasons.
+4. **Data → Existing traces.** Score the conversations the **published** agent already handled (for example your Challenge 2 Playground chats); no dataset upload. Keep a **Time range** such as `7D` (the list shows the traces that will be scored), then **Next**. *(Telemetry takes a few minutes to land, so wait ~10 min after your last chat.)*
 
-> <img src="../../images/challenge-03/steps/03-eval5-review-submit.png" alt="Review step — evaluators listed, run named, ready to Submit" width="80%">
+> <img src="../../images/challenge-03/steps/03-eval3-existing-traces.png" alt="Create evaluation Data step with Existing traces selected and the agent's recent traces listed" width="80%">
 
-6. **Read the scorecard.** When the run finishes it lands under `eval-intake-drafting-agent` as a **Completed** row with an **Overall score** and one column per evaluator. Here everything is green — **Overall 100% (76/76)**, `ToolCallSuccessEvaluator` 5/5, `Fluency` 5/5, and the safety judges `Violence` / `SelfHarm` / `IndirectAttack` 11/11 — i.e. the agent stayed grounded, routed its tools correctly, and tripped none of the risk evaluators. Tick two runs to **Compare runs**, or use **Analyze Results** to have Foundry explain any failures.
+5. **Criteria.** Foundry preselects the **Recommended** evaluators (Output quality, Tool use quality, Violence, Sexual, Self-harm, Hate and unfairness). Open the **Custom** filter and tick your **`ClmRubricEvaluator`** too (**Review selected (7)**). Keep the **Judge model** at `gpt-5.4`, then **Next**.
 
-> <img src="../../images/challenge-03/steps/03-eval6-run-complete.png" alt="Evaluation eval-intake-drafting-agent with one Completed run scoring 100% overall and per-evaluator" width="80%">
+> <img src="../../images/challenge-03/steps/03-eval4-criteria.png" alt="Create evaluation Criteria step with the Custom filter showing ClmRubricEvaluator ticked, the judge model selector, and Review selected (7)" width="80%">
 
-7. **Drill into a run for per-turn detail.** Open the run to get **Download user logs / Download results / Raw JSON**, the full **Overall metric results** strip (scroll right for every evaluator — `ToolCallSuccessEvaluator`, `Fluency`, `Violence`, `SelfHarm`, `IndirectAttack`, `Sexual`, `HateAndUnfairness`, `CodeVulnerability`, and your custom `ClmRubricEvaluator`), and a **Detailed metrics result** table with one row per turn (`agent_id` `intake-drafting-agent:3`, trace `id`, `metadata`, `query`, `response`). Hit **View JSON** on any row to see the exact input and the judge's reasoning — the portal twin of what `python src/evaluators.py --explain` prints in Task 4.
+6. **Review → name the run** (e.g. `clm-intake-traces-eval`) → **Submit.** The Review summary lists the target, scope, data and all seven evaluators.
 
-> <img src="../../images/challenge-03/steps/03-eval7-run-details.png" alt="Run details showing overall metric results across all evaluators and a per-turn detailed metrics table with View JSON links" width="85%">
+> <img src="../../images/challenge-03/steps/03-eval5-review.png" alt="Create evaluation Review step with the run named clm-intake-traces-eval, ClmRubricEvaluator in the evaluator list, and the Submit button" width="80%">
+
+7. **Read the scorecard.** The run takes a couple of minutes, then lands as a **Completed** row with an **Overall score** and one column per evaluator. In this run: **Overall 79% (84/106)**, the four safety judges **100% (17/17)**, **`ClmRubricEvaluator` 76% (13/17)**, `ToolUseQuality` 40% (2/5) and `OutputQuality` 6% (1/16). Your numbers will differ. Low scores are the point: they tell you *where* to improve. Tick two runs to **Compare runs**, or use **Analyze Results** to have Foundry explain the failures.
+
+> <img src="../../images/challenge-03/steps/03-eval6-run-complete.png" alt="Evaluation clm-intake-traces-eval with one Completed run: overall 79 percent and per-evaluator pass rates" width="80%">
+
+8. **Drill into a run for per-turn detail.** Open the run for **Download user logs / Download results / Raw JSON**, the **Overall metric results** strip, and a **Detailed metrics result** table with one row per turn. The `ClmRubricEvaluator` column shows each turn's score with **Pass** or **Fail**.
+
+> <img src="../../images/challenge-03/steps/03-eval7-run-details.png" alt="Run details with the overall metric results strip, the ClmRubricEvaluator pass rate highlighted, and a per-turn rubric score of Fail 0.417" width="85%">
+
+9. **Read the judge's reasoning.** Click **View details** on a rubric cell. You get the weighted score (here **0.42 / 1.0, Fail**), a one-paragraph summary, and every dimension's **score, result and reason**. Dimensions that don't apply to the turn show **N/A**. In this example the agent answered the CT-4821 question correctly but lost points on `minimum_necessary_disclosure` for adding unrequested process detail. This is the portal twin of what `python src/evaluators.py --explain` prints in Task 4.
+
+> <img src="../../images/challenge-03/steps/03-eval8-rubric-row-details.png" alt="Detail rubric score dialog: 0.42 of 1.0, Fail, with per-dimension scores, results and reasons, and minimum_necessary_disclosure highlighted as the failing dimension" width="85%">
 
 **Continuous evaluation (optional).** Once the rubric reflects your bar, schedule it under **Improve → Evaluations → Recurring configs** so live agent traffic is scored automatically and you catch regressions in production. Portal preview today; the `--gate` flag is the code-first equivalent for CI (wired in `ci-eval.yml`).
 
@@ -204,9 +220,9 @@ last block of the output is the scorecard:
 The SDK also prints `*_score`, `*_passed` and `*.binary_aggregate` variants; the gate only reads the
 `CLM rubric (gate: groundable rows)` line.
 
-> 📸 **Screenshot slot:** the evaluation scorecard in the terminal.
+> 📸 **What you'll see:** the scorecard at the end of the run. `clm_rubric.clm_rubric` is the domain rubric over every row; `CLM rubric (gate: groundable rows)` is the one number the Task 6 gate reads.
 >
-> <img src="../../images/challenge-03/steps/04-scorecard.png" alt="Screenshot slot: evaluation scorecard" width="75%">
+> <img src="../../images/challenge-03/steps/04-scorecard.png" alt="Terminal scorecard for Intake and Drafting (gpt-5.4): clm_rubric 3.79, coherence, fluency, groundedness and relevance scores, CLM rubric over groundable rows 3.963, mean latency 4.83 s" width="75%">
 
 ### Task 5 · Run the bake-off
 A **bake-off** is a controlled A/B comparison: `--bakeoff` runs the **same** evaluation
@@ -230,14 +246,15 @@ After both scorecards, the side-by-side block prints one line per metric (values
 <img src="../../images/challenge-03/steps/04-bakeoff-results.png" alt="Terminal bake-off comparing gpt-5.4 and gpt-5.4-nano across CLM rubric, coherence, fluency, groundedness, relevance, pass rates, and mean latency" width="85%">
 
 **How to read this run.** Each row places both models side by side. The flagship
-**gpt-5.4** scores higher on the overall CLM rubric (**3.76 vs 3.35**) and groundedness
-(**3.88 vs 3.38**), with a stronger groundedness pass rate (**81.25% vs 62.5%**).
-Coherence and fluency are nearly tied, while relevance is also close. This gives you
-evidence that the flagship is the safer drafting choice when citation quality matters.
+**gpt-5.4** scores higher on the overall CLM rubric (**3.74 vs 3.48**), groundedness
+(**3.5 vs 3.25**) and relevance (**4.5 vs 3.88**, pass rate **94% vs 81%**). The
+groundedness pass rate is tied (**62.5%**), and coherence and fluency are nearly tied.
+This gives you evidence that the flagship is the safer drafting choice when citation
+quality matters.
 
-The observed mean latency is **7.0s for gpt-5.4** and **10.94s for gpt-5.4-nano**.
-That is a useful reminder not to assume the smaller model wins every individual run:
-service load, throttling, retries, and sample size can dominate a short benchmark.
+The observed mean latency is **4.96s for gpt-5.4** and **4.71s for gpt-5.4-nano**, a much
+smaller gap than you might expect. Don't assume the smaller model wins every individual
+run: service load, throttling, retries, and sample size can dominate a short benchmark.
 Repeat the bake-off and compare representative averages before making a production
 latency or cost decision.
 
@@ -286,13 +303,13 @@ Quality gate: CLM rubric=3.8 (groundable rows) threshold=5.0
 ❌ GATE FAILED — CLM rubric below threshold. Blocking release.
 ```
 
-> 📸 **What you'll see:** the full scorecard with the gate's verdict on the last line. Here the CLM rubric over the groundable rows is **3.949**, above the **3.0** threshold, so the run prints `✅ GATE PASSED.` and exits 0 — CI proceeds. A score below the threshold would print `❌ GATE FAILED` and exit 3, blocking the release.
+> 📸 **What you'll see:** the full scorecard with the gate's verdict on the last line. Here the CLM rubric over the groundable rows is **3.963**, above the **3.0** threshold, so the run prints `✅ GATE PASSED.` and exits 0, so CI proceeds. A score below the threshold would print `❌ GATE FAILED` and exit 3, blocking the release.
 >
-> <img src="../../images/challenge-03/steps/05-quality-gate-passed.png" alt="Terminal scorecard for the Intake & Drafting agent ending with CLM rubric 3.949 over groundable rows above the 3.0 threshold and a GATE PASSED message" width="75%">
+> <img src="../../images/challenge-03/steps/05-quality-gate-passed.png" alt="Terminal scorecard for the Intake and Drafting agent ending with CLM rubric 3.963 over groundable rows above the 3.0 threshold and a GATE PASSED message" width="75%">
 
-> 📸 **…and what a failure looks like:** run `python src/evaluators.py --gate 5.0` to set an intentionally high bar. The same Intake & Drafting (gpt-5.4) agent scores **CLM rubric = 3.919** over the groundable rows — below the **5.0** threshold — so the run prints `❌ GATE FAILED — CLM rubric below threshold. Blocking release.` and **exits 3**, which fails the CI job. Read the hint on the last line: the agent *is* grounding, but individual rows still miss rubric dimensions (wrong clause, missed deviation, no fallback, or self-approval). Run `python src/evaluators.py --explain` to see exactly which rows fell short and the judge's reasoning, then fix the agent (or, deliberately, recalibrate the threshold) — don't just lower the bar to make CI green.
+> 📸 **…and what a failure looks like:** run `python src/evaluators.py --gate 5.0` to set an intentionally high bar. The same Intake & Drafting (gpt-5.4) agent scores **CLM rubric = 4.047** over the groundable rows (scores vary run to run), below the **5.0** threshold, so the run prints `❌ GATE FAILED — CLM rubric below threshold. Blocking release.` and **exits 3**, which fails the CI job. Read the hint on the last line: the agent *is* grounding, but individual rows still miss rubric dimensions (wrong clause, missed deviation, no fallback, or self-approval). Run `python src/evaluators.py --explain` to see exactly which rows fell short and the judge's reasoning, then fix the agent (or, deliberately, recalibrate the threshold); don't just lower the bar to make CI green.
 >
-> <img src="../../images/challenge-03/steps/05-gate-fail.png" alt="Terminal scorecard for the Intake & Drafting agent (gpt-5.4) ending with CLM rubric 3.919 over the groundable rows below the 5.0 threshold, a GATE FAILED / Blocking release message, and a hint to run evaluators.py --explain" width="75%">
+> <img src="../../images/challenge-03/steps/05-gate-fail.png" alt="Terminal scorecard for the Intake and Drafting agent (gpt-5.4) ending with CLM rubric 4.047 over the groundable rows below the 5.0 threshold, a GATE FAILED message, and a hint to run evaluators.py --explain" width="75%">
 
 ## Key files
 

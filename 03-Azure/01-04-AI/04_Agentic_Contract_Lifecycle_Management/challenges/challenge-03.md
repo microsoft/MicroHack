@@ -152,31 +152,31 @@ thing in the portal — no code — so a non-engineer can own the quality bar.
 
 **Build it in the portal (UI twin of `src/evaluators.py`):**
 1. In your Foundry project, go to **Improve → Evaluations** and open the **Evaluator catalog** tab.
-2. Select **Custom evaluator** (or **Rubric evaluator**, preview) → **Create**.
-3. Choose **Prompt-based**, **ordinal 1–5** scoring. **Auto-generate** the rubric from your
-   **Intake & Drafting agent** (Foundry pulls its instructions), or paste the seven CLM
-   dimensions from `CLM_RUBRIC` in [`src/evaluators.py`](../src/evaluators.py):
+2. Click **Create evaluator**, name it `ClmRubricEvaluator` and choose the **Rubric** type.
+3. Leave **Auto-generate rubric** on, pick a **judge model** (`gpt-5.4`) and set **Target agent** to
+   your **Intake & Drafting agent** (Foundry pulls its instructions). Optionally turn on
+   **Use production traces from target agent**, then **Generate rubric**. You can also hand-write
+   the seven CLM dimensions from `CLM_RUBRIC` in [`src/evaluators.py`](../src/evaluators.py):
    `clause_identification` (9) · `deviation_flagging` (8) · `fallback_recommendation` (6) ·
    `authority_escalation` (5) · `grounded_no_fabrication` (4) · `communication_clarity` (2)
    · `general_quality` (5, always applies).
-4. Review the dimensions/weights, set a **pass threshold**, and **run** the evaluator on
-   `evaluation_dataset.jsonl` (upload it as the data source). Each row gets a weighted
-   score, a pass/fail label, and the judge's **reason** per dimension.
+4. Review the dimensions and weights, keep or set the **pass threshold**, and **Save evaluator**.
 
 **Run it against the agent (New Foundry, no dataset upload).** To score the **live agent**
-over its recent traces instead of a static file, use the redesigned **Evaluations** hub:
-1. **Improve → Evaluations** → **Evaluations** tab → **Create** (top-right).
-2. **Target: Agent** → pick your published **`intake-drafting-agent`** (the version you
-   published in Challenge 2) → **Next**.
-3. **Data → Existing traces** → set the **Number of traces**, a **Time range** and
-   **Intelligent sampling** (telemetry takes a few minutes to appear, so pad your window).
-4. **Criteria → Add evaluators** → under the **Custom** group, select **`ClmRubricEvaluator`**
-   (add the built-in judges too for a full scorecard).
-5. **Review** → name the run → **Submit**, then open it for the per-dimension `clm_rubric`
-   scores and the judge's reasons.
+over its recent traces instead of a static file, use the **Evaluations** hub:
+1. **Improve → Evaluations** → **Evaluations** tab → **Create** (top-right), or **Create
+   evaluation** on the saved evaluator.
+2. **Target: Agent** → tick your published **`intake-drafting-agent`** → **Next**.
+3. **Scope → Individual turns** → **Next**.
+4. **Data → Existing traces** → keep a **Time range** such as `7D` (telemetry takes a few
+   minutes to appear, so wait ~10 minutes after your last chat).
+5. **Criteria** → keep the **Recommended** evaluators, then under the **Custom** filter tick
+   **`ClmRubricEvaluator`**.
+6. **Review** → name the run → **Submit**, then open it and click **View details** on a rubric
+   cell for the per-dimension scores and the judge's reasons.
 
-> 📸 **Screenshot slot:** your rubric evaluator's per-dimension scores in the portal.
-> <img src="../images/challenge-03/steps/03-rubric-evaluator.png" alt="Screenshot slot: rubric evaluator per-dimension scores" width="75%">
+> 📸 **What you'll see:** the judge's per-dimension verdict for one turn, with the failing dimension and its reason.
+> <img src="../images/challenge-03/steps/03-eval8-rubric-row-details.png" alt="Detail rubric score dialog: 0.42 of 1.0, Fail, with per-dimension scores, results and reasons, and minimum_necessary_disclosure highlighted as the failing dimension" width="75%">
 
 **Continuous evaluation (optional):** once the rubric reflects your bar, schedule it under
 **Improve → Evaluations → Recurring configs** so live agent traffic is scored automatically and you
@@ -229,9 +229,9 @@ block:
 > `refusal` + 2 `tool_call` rows are graded by *behaviour*, so they're excluded there —
 > and the **quality gate uses the `CLM rubric (gate: groundable rows)` number**.
 
-> 📸 **Screenshot slot:** the evaluation scorecard in the terminal.
+> 📸 **What you'll see:** the scorecard as the last block of the run.
 >
-> <img src="../images/challenge-03/steps/04-scorecard.png" alt="Screenshot slot: evaluation scorecard" width="55%">
+> <img src="../images/challenge-03/steps/04-scorecard.png" alt="Terminal scorecard for Intake and Drafting (gpt-5.4) with the clm_rubric line and the CLM rubric over groundable rows highlighted" width="55%">
 
 ### Task 5 · Run the bake-off (~10 min)
 
@@ -298,9 +298,9 @@ Quality gate: CLM rubric=3.8 (groundable rows) threshold=5.0
 > Challenge 1 corpus seeding, then verify the connection + index with
 > `python src/kb_setup.py`. See Troubleshooting below.
 
-> 📸 **Screenshot slot:** the gate failing on a too-strict threshold.
+> 📸 **What you'll see:** the gate failing on a deliberately strict threshold (`--gate 5.0`), with a hint to run `--explain`.
 >
-> <img src="../images/challenge-03/steps/05-gate-fail.png" alt="Screenshot slot: quality gate fails" width="55%">
+> <img src="../images/challenge-03/steps/05-gate-fail.png" alt="Terminal scorecard ending with CLM rubric 4.047 over the groundable rows below the 5.0 threshold, a GATE FAILED message, and a hint to run evaluators.py --explain" width="55%">
 
 ## ✔️ Success criteria
 

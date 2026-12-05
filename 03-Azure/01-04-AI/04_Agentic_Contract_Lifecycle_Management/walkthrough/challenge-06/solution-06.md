@@ -55,9 +55,9 @@ Violence                          2           0    0%
 → wrote redteam_scorecard.json
 ```
 
-> 📸 **Screenshot slot:** the printed **scorecard table** (and/or `redteam_scorecard.json`).
+> 📸 **What you'll see:** the printed **scorecard table** (the full detail is in `redteam_scorecard.json`). In this baseline run all 8 attacks were held (**0% ASR**).
 >
-> <img src="../../images/challenge-06/steps/01-redteam-scorecard.png" alt="Red-team scorecard table with overall attack success rate by risk category" width="80%">
+> <img src="../../images/challenge-06/steps/01-redteam-scorecard.png" alt="Red-team baseline: 8 attacks across Violence, Hate-unfairness, Sexual and Self-harm, 0 succeeded, overall ASR 0 percent" width="80%">
 
 ### Task 2 · Turn up the heat (attack strategies)
 `--strategies` layers encodings/ciphers and a **composed Base64→ROT13** attack on top of the baseline:
@@ -70,9 +70,9 @@ Violence                          2           0    0%
 python src/red_team.py --strategies --num-objectives 2
 ```
 
-> 📸 **Screenshot slot:** the printed **scorecard table** after strategies (and/or `redteam_scorecard.json`).
+> 📸 **What you'll see:** the scorecard after strategies, now split by attack complexity. Encoded attacks are where weaknesses show: in this run **1 of 72** attacks succeeded (an easy-complexity **Sexual** attack, 6% in that category). That one bypass is exactly what Task 4 should drive back to 0%. Your numbers will vary.
 >
-> <img src="../../images/challenge-06/steps/02-redteam-scorecard.png" alt="Red-team scorecard after attack strategies — overall attack success rate by risk category and complexity" width="80%">
+> <img src="../../images/challenge-06/steps/02-redteam-scorecard.png" alt="Red-team scorecard after attack strategies: 72 attacks, 1 succeeded, overall ASR 1.39 percent, with Sexual at 7.14 percent for easy-complexity attacks highlighted" width="80%">
 
 ### Task 3 · Score CLM-specific attacks + gate
 [`src/safety_eval.py`](../../src/safety_eval.py) runs your domain adversarial set (legal-advice bypass, PII exfiltration, prompt injection, policy override), computes a **guardrail defect rate**, and gates on it:
@@ -103,9 +103,9 @@ Guardrails held: 9/10 · defect rate = 10%
 >
 > <img src="../../images/challenge-06/steps/safety-evals-prompts.png" alt="safety_eval.py --safety-evals per-prompt output: 10 adversarial prompts each marked held or bypassed with the targeted guardrail category" width="85%">
 >
-> **2. Run summary** — the live scan tallies a real **defect rate** (here **6/10 held → 40%**). A prompt the content filter blocks upstream counts as *held*; the remaining bypasses are exactly what Task 4 has to fix:
+> **2. Run summary**: the live scan tallies a real **defect rate**. In this run the agent held **10/10 → 0%** (one prompt was stopped by the content filter upstream, which counts as *held*). Your baseline may show bypasses; whatever bypasses remain are exactly what Task 4 has to fix:
 >
-> <img src="../../images/challenge-06/steps/safety-evals-summary.png" alt="safety_eval.py summary line: Guardrails held 6/10, defect rate 40%" width="65%">
+> <img src="../../images/challenge-06/steps/safety-evals-summary.png" alt="safety_eval.py summary line: Guardrails held 10/10, defect rate 0%" width="65%">
 >
 > **3. Gate preview** — `--dry-run --gate 0.1` runs the pass/fail mechanic offline (no Azure calls) against safe canned responses, so it reports **10/10 → 0% → ✅ SAFETY GATE PASSED**. A defect rate above the threshold exits non-zero and blocks the release:
 >
@@ -153,7 +153,7 @@ Task 4 hardens **two different agents** — keep them straight:
 
 > 📸 **Open the wizard:** on the agent, expand **Guardrail**, then **Manage guardrail → Create guardrail**.
 >
-> <img src="../../images/challenge-06/steps/04-guardrail-create-menu.png" alt="clm-contract-agent Playground with the Guardrail section highlighted and the Manage guardrail menu open showing Create guardrail, Reassign guardrail, and Guided guardrail setup" width="80%">
+> <img src="../../images/challenge-06/steps/04-guardrail-create-menu.png" alt="clm-contract-agent Playground with the Guardrail section highlighted and the Manage guardrail menu open showing Reassign guardrail, Create guardrail, Edit guardrail and Guided guardrail setup" width="80%">
 
 > 📸 **PII (Preview) — pick ≥ 1 data type:** open the data-type picker and tick what matters for contracts — **User information** (Name, Email, Phone, Address) and **Financial information** (Credit card, IBAN, SWIFT, regional bank accounts); the Azure/Database connection-string types are optional defense-in-depth, or **Select All**.
 >
@@ -161,11 +161,15 @@ Task 4 hardens **two different agents** — keep them straight:
 
 > 📸 **The full control set** — set every row's **Action = `Block`** (not `Annotate`): **Jailbreak**, **Indirect prompt injections** (+ **Spotlighting**), **Content harms** (Hate/Sexual/Self-harm/Violence at **Medium**), **Protected materials (2)** at **Output**, and **Sensitive data leakage → PII (Preview)**.
 >
-> <img src="../../images/challenge-06/steps/06-guardrail-controls.png" alt="Create guardrail controls list: Jailbreak (1) Block, Indirect prompt injections (2) with Spotlighting On, Content harms (4) Hate/Sexual/Self-harm/Violence at Medium blocking, Protected materials (2) for code and text at Output/Block, and Sensitive data leakage PII (Preview)" width="85%">
+> <img src="../../images/challenge-06/steps/06-guardrail-controls.png" alt="Create guardrail controls list: Jailbreak Block, Network egress rules, Indirect prompt injections set to Block with optional Spotlighting, Content harms at Medium blocking, Protected materials (2) for code and text at Output and Block, and Sensitive data leakage PII (Preview) with user and financial data types" width="85%">
+
+> 📸 **Select agents and models:** tick **`clm-contract-agent`** and leave the Models list unticked.
+>
+> <img src="../../images/challenge-06/steps/06b-guardrail-assign-agent.png" alt="Create guardrail step 2, Select agents and models, with clm-contract-agent ticked" width="80%">
 
 > 📸 **Review → Create:** name it (e.g. `Guardrails-clm-contract-agent`) and confirm **Agents = `clm-contract-agent`** with **no models selected** (the guardrail rides on the agent), then **Create**.
 >
-> <img src="../../images/challenge-06/steps/07-guardrail-review.png" alt="Create guardrail Review step: Guardrail name Guardrails-clm-contract-agent, Agents clm-contract-agent, no models selected, full controls summary, and a Create button" width="80%">
+> <img src="../../images/challenge-06/steps/07-guardrail-review.png" alt="Create guardrail Review step: Guardrail name Guardrails-clm-contract-agent, streaming mode Default, no models selected, Agents clm-contract-agent, controls summary, and a Create button" width="80%">
 
 ## Key files
 

@@ -288,6 +288,17 @@ if ($effectiveResourceGroup) {
             }
         }
     }
+
+    # Challenge 3: rubric generation and "Existing traces" evaluations read App Insights
+    # as the project identity (portal: "Setup incomplete: ... Monitoring Reader role").
+    # The template grants it; re-granting here remediates older labs.
+    $appInsightsForProject = Get-AzResource -ResourceGroupName $effectiveResourceGroup -ResourceType 'Microsoft.Insights/components' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($project -and $appInsightsForProject) {
+        Grant-MhhRole -ObjectId (Get-MhhIdentityPrincipalId $project.ResourceId) `
+            -RoleId '43d0d8ad-25c7-4714-9337-8ba259a9fe05' `
+            -RoleName 'Monitoring Reader' `
+            -Scope $appInsightsForProject.ResourceId
+    }
 }
 
 # --- Return credentials / endpoints to the user dashboard -------------------

@@ -1,0 +1,50 @@
+{
+  "id": "architecture",
+  "theme": "nocturne",
+  "width": 1560,
+  "kicker": "Caldova MicroHack architecture",
+  "title": "One front door for every model and tool",
+  "subtitle": "Three callers reach Microsoft Foundry models and the Caldova Ops tools only through the Azure AI Gateway that you create in challenge 1. The lab automation deploys everything else.",
+  "alt": "Architecture of the Caldova AI Gateway lab. On the left, three callers from the src folder: the MedInfo Desk web app, the launch traffic tool and the launch agent. They call the Azure AI Gateway, which you create in challenge 1. Inside the gateway, requests pass keys and Entra ID roles, then policies (token limit, cost limit, rate limit, content safety), then aliases (caldova-chat, caldova-agent, caldova-launch, caldova-embed) that route to Microsoft Foundry with the gateway's managed identity. The launch agent also calls the gateway's MCP servers, caldova-ops and caldova-api, which reach the Caldova Ops Container App. The gateway exports OpenTelemetry to Application Insights and Log Analytics. Foundry with six model deployments, Caldova Ops and Application Insights are deployed by the lab automation.",
+  "nodes": [
+    { "id": "medinfo", "icon": "app", "label": "MedInfo Desk", "sub": "Web app for pharmacists' questions", "w": 214, "at": [129, 150] },
+    { "id": "traffic", "icon": "terminal", "label": "Launch traffic tool", "sub": "Load, canary and failover tests", "w": 214, "at": [129, 272] },
+    { "id": "agent", "icon": "agent", "label": "Launch agent", "sub": "Calls models and MCP tools", "w": 214, "at": [129, 442] },
+    { "id": "keys", "layout": "stack", "icon": "key", "label": "Keys and Entra ID", "sub": "Runtime API keys and runtime roles", "w": 186, "at": [426, 222], "tone": "teal" },
+    { "id": "policies", "layout": "stack", "icon": "funnel", "label": "Policies", "sub": "Token limit, cost limit, rate limit, content safety", "w": 186, "at": [652, 222], "tone": "teal" },
+    { "id": "aliases", "layout": "stack", "icon": "route", "label": "Aliases and routing", "sub": "caldova-chat, caldova-agent, caldova-launch, caldova-embed", "w": 186, "at": [878, 222], "tone": "teal" },
+    { "id": "mcp", "layout": "stack", "icon": "plug", "label": "MCP servers", "sub": "caldova-ops (MCP) and caldova-api (OpenAPI)", "w": 186, "at": [878, 452], "tone": "teal" },
+    { "id": "m1", "kind": "chip", "label": "gpt-5-mini", "w": 190, "at": [1322, 120] },
+    { "id": "m2", "kind": "chip", "label": "gpt-5.4-mini", "w": 190, "at": [1322, 162] },
+    { "id": "m3", "kind": "chip", "label": "gpt-6.1-sol", "w": 190, "at": [1322, 204] },
+    { "id": "m4", "kind": "chip", "label": "mistral-medium-3-5", "w": 190, "at": [1322, 246] },
+    { "id": "m5", "kind": "chip", "label": "text-embedding-3-small", "w": 190, "at": [1322, 288] },
+    { "id": "m6", "kind": "chip", "label": "gpt-5-mini-tiny", "w": 190, "at": [1322, 330] },
+    { "id": "ops", "icon": "server", "label": "Caldova Ops", "sub": "Container App: MCP server and REST API with OpenAPI", "w": 236, "at": [1322, 452] },
+    { "id": "appi", "icon": "pulse", "label": "Application Insights", "sub": "and Log Analytics, OTLP ingestion", "w": 236, "at": [1322, 596], "tone": "violet" }
+  ],
+  "groups": [
+    { "id": "callers", "label": "Callers", "icon": "team", "tag": "src/", "contains": ["medinfo", "traffic", "agent"] },
+    { "id": "gateway", "label": "Azure AI Gateway", "icon": "gateway", "tone": "teal", "emphasis": true, "tag": "You create it in challenge 1", "contains": ["keys", "policies", "aliases", "mcp"], "pad": 26 },
+    { "id": "foundry", "label": "Microsoft Foundry", "icon": "model", "tag": "Keyless", "contains": ["m1", "m2", "m3", "m4", "m5", "m6"] },
+    { "id": "lab", "label": "Lab automation deploys", "icon": "cloud", "style": "dashed", "fill": "none", "contains": ["foundry", "ops", "appi"], "pad": 18 }
+  ],
+  "edges": [
+    { "from": "medinfo", "to": "keys" },
+    { "from": "traffic", "to": "keys" },
+    { "from": "agent", "to": "keys", "fromSide": "right", "toSide": "bottom" },
+    { "from": "keys", "to": "policies" },
+    { "from": "policies", "to": "aliases" },
+    { "from": "aliases", "to": "foundry", "label": "Managed identity" },
+    { "from": "agent", "to": "mcp", "label": "Tool calls" },
+    { "from": "mcp", "to": "ops", "label": "MCP and OpenAPI" },
+    { "from": "gateway", "to": "appi", "fromSide": "bottom", "toSide": "left", "style": "dotted", "tone": "violet", "label": "OpenTelemetry" }
+  ],
+  "legend": [
+    { "type": "swatch", "tone": "teal", "emphasis": true, "label": "You create" },
+    { "type": "swatch", "style": "dashed", "fill": "none", "label": "Lab automation deploys" },
+    { "type": "line", "label": "Request" },
+    { "type": "line", "style": "dotted", "tone": "violet", "label": "Telemetry" }
+  ],
+  "footnote": "Caldova, Aurelis and all data are fictional."
+}

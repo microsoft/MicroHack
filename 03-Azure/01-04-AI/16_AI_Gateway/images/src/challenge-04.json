@@ -1,0 +1,38 @@
+{
+  "id": "challenge-04",
+  "theme": "nocturne",
+  "width": 1280,
+  "kicker": "Day 4, Thursday: who pays for this?",
+  "title": "Limits count per caller, on the alias",
+  "subtitle": "A token limit protects everyone from a noisy neighbour; a cost limit keeps a team inside its budget. Both sit on caldova-chat and count per identity, so each key gets its own counter.",
+  "alt": "Challenge 4 diagram. Two runtime API keys call your AI Gateway. The medinfo-desk key calls caldova-agent, which has no limits, and gets 200, not throttled. The medinfo-desk key also calls caldova-chat, whose token limit of 2,000 tokens a minute per caller returns 429 with Retry-After once the MedInfo Desk goes over it. The new field-sales key calls caldova-chat, whose cost limit is 5 dollars a day per caller with an override of 0.002 dollars for field-sales; once that budget is spent, Field Sales gets 403, LLM cost quota is exceeded, until the daily budget renews, while the MedInfo Desk keeps working. Numbered tasks: 1 the field-sales key, 2 the token limit, 3 the cost limit with its override.",
+  "nodes": [
+    { "id": "medinfo", "icon": "key", "label": "`medinfo-desk`", "sub": "MedInfo Desk's key", "w": 224, "h": 204, "at": [112, 168] },
+    { "id": "sales", "icon": "key", "label": "`field-sales`", "sub": "Field Sales' new key", "w": 224, "step": 1, "at": [112, 384] },
+    { "id": "agent", "icon": "layers", "label": "`caldova-agent`", "sub": "No limits on this alias", "w": 290, "tone": "teal", "at": [520, 96] },
+    { "id": "token", "icon": "gauge", "label": "Token limit", "sub": "2,000 tokens a minute per caller", "w": 290, "step": 2, "tone": "teal", "at": [520, 240] },
+    { "id": "cost", "icon": "coin", "label": "Cost limit", "sub": "$5 a day per caller; override $0.002 for field-sales", "w": 290, "step": 3, "tone": "teal", "at": [520, 384] },
+    { "id": "o-agent", "kind": "chip", "icon": "check", "tone": "green", "label": "200: not throttled", "at": [1060, 96] },
+    { "id": "o-token", "kind": "chip", "icon": "clock", "tone": "rose", "label": "429 with Retry-After", "at": [1060, 240] },
+    { "id": "o-cost", "kind": "chip", "icon": "block", "tone": "rose", "label": "403: LLM cost quota is exceeded", "at": [1060, 384] },
+    { "id": "note", "kind": "note", "label": "MedInfo Desk keeps working while Field Sales waits for the daily budget to renew.", "w": 280, "at": [1060, 456] }
+  ],
+  "groups": [
+    { "id": "pol", "label": "Policies on caldova-chat, per identity", "contains": ["token", "cost"] },
+    { "id": "gw", "label": "Your AI Gateway", "icon": "gateway", "tone": "teal", "emphasis": true, "contains": ["agent", "pol"] }
+  ],
+  "edges": [
+    { "from": "medinfo", "to": "agent", "label": "Same key" },
+    { "from": "medinfo", "to": "token" },
+    { "from": "sales", "to": "cost" },
+    { "from": "agent", "to": "o-agent", "tone": "green" },
+    { "from": "token", "to": "o-token", "label": "Over 2,000 a minute", "tone": "rose" },
+    { "from": "cost", "to": "o-cost", "label": "Budget of $0.002 spent", "tone": "rose" }
+  ],
+  "legend": [
+    { "type": "step", "n": "1", "label": "Task number" },
+    { "type": "line", "tone": "rose", "label": "Stopped by a limit" },
+    { "type": "line", "tone": "green", "label": "Served" }
+  ],
+  "footnote": "Estimated cost is observed tokens times public prices: a control, not an invoice."
+}

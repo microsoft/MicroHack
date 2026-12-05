@@ -107,7 +107,7 @@ Add Azure SQL (`azd env set DEPLOY_SQL true`) or Bing web grounding (`azd env se
 </details>
 
 ### Task 4 · Verify your resources
-Three checks: **(4a)** the **resource group** in the [Azure Portal](https://portal.azure.com/) (its name is on your dashboard; self-host default `rg-clm-microhack`) lists ~7 resources; **(4b)** in the Foundry portal ([ai.azure.com](https://ai.azure.com) → **`clm-project`** → **Models + endpoints**) the **3 distinct model deployments** show **Succeeded** — `gpt-5.4`, `gpt-5.6-sol`, `gpt-5.4-nano` (4 roles; Intake & Drafting shares `gpt-5.4` with Orchestrator); **(4c)** `.env` is filled (every value except the `SHAREPOINT_*` corpus and the Challenge 5 `MICROSOFT_APP_*` / `TEAMS_*`). CLI shortcut for 4b:
+Three checks: **(4a)** the **resource group** in the [Azure Portal](https://portal.azure.com/) (its name is on your dashboard; self-host default `rg-clm-microhack`) lists ~7 resources; **(4b)** in the Foundry portal ([ai.azure.com](https://ai.azure.com) → **`clm-project`** → **Models**) the **3 distinct model deployments** show **Succeeded**: `gpt-5.4`, `gpt-5.6-sol`, `gpt-5.4-nano` (4 roles; Intake & Drafting shares `gpt-5.4` with Orchestrator); **(4c)** `.env` is filled (every value except the `SHAREPOINT_*` corpus and the Challenge 5 `MICROSOFT_APP_*` / `TEAMS_*`). CLI shortcut for 4b:
 ```bash
 az cognitiveservices account deployment list -g <rg> -n clmfoundry<token> -o table
 ```
@@ -132,9 +132,9 @@ az cognitiveservices account deployment list -g <rg> -n clmfoundry<token> -o tab
 
 <br>
 
-**4 · Verify the model deployments.** In the left nav open **Models + endpoints** — the **3 distinct deployments** (`gpt-5.4`, `gpt-5.6-sol`, `gpt-5.4-nano`; Intake & Drafting shares `gpt-5.4` with the Orchestrator) should all show **Succeeded**.
+**4 · Verify the model deployments.** In the left nav open **Models** (it opens on the **Deployments** tab). The **3 distinct deployments** (`gpt-5.4`, `gpt-5.6-sol`, `gpt-5.4-nano`; Intake & Drafting shares `gpt-5.4` with the Orchestrator) should all show **Succeeded**.
 
-<img src="../../images/challenge-01/steps/08-foundry-deployments-dark.png" alt="Foundry portal Models + endpoints showing three model deployments in Succeeded state" width="80%">
+<img src="../../images/challenge-01/steps/08-foundry-deployments.png" alt="Foundry portal Models page, Deployments tab: gpt-5.6-sol, gpt-5.4-nano and gpt-5.4, each Succeeded" width="80%">
 
 ### Task 5 · Seed the corpus
 **Path B (local-PDF) is the default — works in any tenant, no SharePoint, no admin consent.** Blank the `SHAREPOINT_*` values so the fallback triggers, then extract the local PDFs straight into `clm-corpus`:
@@ -144,7 +144,7 @@ python src/scripts/seed_corpus.py          # → "uploaded 14/14 local PDF(s) in
 python src/scripts/seed_sql.py             # optional — only if you deployed Azure SQL
 ```
 
-<img src="../../images/challenge-01/steps/10-seed-corpus-success.png" alt="Terminal output showing 14 local PDFs uploaded successfully into the clm-corpus index" width="80%">
+<img src="../../images/challenge-01/steps/10-seed-corpus-success.png" alt="Terminal output of seed_corpus.py: index clm-corpus created, local-PDF fallback, uploaded 14/14 local PDFs into clm-corpus, then the Foundry IQ knowledge source clm-corpus-ks and knowledge base clm-contracts-kb" width="80%">
 
 The same command then creates or updates the real Foundry IQ layer:
 `clm-corpus-ks` (search-index knowledge source) and `clm-contracts-kb` (knowledge base using

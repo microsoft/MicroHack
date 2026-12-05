@@ -56,8 +56,10 @@ In the **[Foundry portal](https://ai.azure.com)**, open the **`clm-contract-agen
 
 ### Task 2 · Publish to Teams & M365 Copilot (~10 min)
 
-Open the agent and select **Publish** (top of the page) → **Publish to Teams and Microsoft 365
-Copilot** → **Continue**. This provisions an **Azure Bot Service** behind the scenes — no bot code.
+Open the agent and select **Publish** (top of the page) → **Teams & Microsoft 365 Copilot**. This
+provisions an **Azure Bot Service** behind the scenes, no bot code.
+
+> <img src="../images/challenge-05/steps/task2-publish-menu.png" alt="Foundry portal: the Publish dropdown on clm-contract-agent with Teams and Microsoft 365 Copilot highlighted" width="70%">
 
 > **Provider registration:** publishing needs the `Microsoft.BotService` resource provider
 > registered on the **subscription**. The lab's shared deploy hook
@@ -74,32 +76,33 @@ Copilot** → **Continue**. This provisions an **Azure Bot Service** behind the 
 
 ### Task 3 · Fill the publish details & submit (~10 min)
 
-Fill the **"Publish to Teams and Microsoft 365"** form: **Agent name**, **Short description**, and
-**Description**. Leave **Azure bot services** on its auto-filled value — Foundry provisions the bot for
-you. Expand **More** and set the required **Developer website / Terms of use / Privacy statement** URLs
-(`https://example.com` placeholders are fine for the lab), then select **Next: Publish options**
-(older portal builds label this button **Prepare Agent**).
+Fill the **"Publish to Teams and Microsoft 365"** form. **Agent name** and **Publish version** are
+pre-filled; type a **Short description**, a **Description** and the **Developer** name (all required).
+Leave **Azure bot services** on its auto-filled value (it shows *Creating bot service…* for a moment while
+Foundry provisions the bot). Optionally expand **More** for the developer website / terms / privacy URLs,
+then select **Next: Publish options** (older portal builds label this button **Prepare Agent**).
 
 > **App icons:** the current in-product form auto-packages default icons, so you usually **don't upload
 > any here**. *If* your tenant's form (or the **Download & customize** route below) asks for them, use the
 > branded **color 192×192** + **outline 32×32** placeholders in `src/manifest/` (regenerate with
 > `python src/scripts/make_icons.py`).
 
-> 📸 **Publish details form — what you'll see:** the **"Publish to Teams and Microsoft 365"** dialog with
-> the agent name, descriptions, the auto-provisioned **Azure bot services**, and the **More** section
-> (developer website, terms, privacy) required to continue.
+> 📸 **Publish details form, what you'll see:** the **"Publish to Teams and Microsoft 365"** dialog with
+> the required descriptions and Developer filled in, and the auto-provisioned **Azure bot services**.
 >
-> <img src="../images/challenge-05/steps/06-publish-details.png" alt="Publish to Teams and Microsoft 365 metadata form" width="70%">
+> <img src="../images/challenge-05/steps/partA-publish-details.png" alt="Publish to Teams and Microsoft 365 form with Short description, Description and Developer filled in and the Next: Publish options button" width="70%">
 
-On the **Publish options** step, choose a **publish scope** and **Submit** (packaging takes ~1–2 min):
+On the **Publish options** step (**Direct publish** tab), choose who can use the agent and **Publish**:
 
-| Scope | Visibility | Admin approval | Use for |
+| Option | Visibility | Admin approval | Use for |
 |---|---|---|---|
-| **Individual / Shared** | under **Apps → Your agents** | Not required | this lab, personal testing |
-| **Organization** | under **Built by your org** | Required | tenant-wide rollout |
+| **Just you** | under **Apps → Your agents** | Not required | this lab, personal testing |
+| **People in your organization** | under **Built by your org** | Required | tenant-wide rollout |
 
-For the lab pick **Individual scope**. After it succeeds, find the agent in Teams under **Apps → Your
+For the lab pick **Just you** (*Available immediately*). After it succeeds, find the agent in Teams under **Apps → Your
 agents** (allow 1–2 min).
+
+> <img src="../images/challenge-05/steps/partA-publish-options.png" alt="Publish options, Direct publish tab, with Just you selected and the Publish button" width="70%">
 
 > 📸 **Publish successful — what you'll see:** the confirmation that your agent is now in the
 > **Microsoft 365 Copilot agent store** (*All agents → Your agents*) and in **Teams** (*Apps → Manage

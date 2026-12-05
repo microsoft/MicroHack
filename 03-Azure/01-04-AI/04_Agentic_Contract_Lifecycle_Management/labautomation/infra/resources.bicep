@@ -29,6 +29,21 @@ param deployBing string = 'false'
 @description('Tags applied to every resource.')
 param tags object = {}
 
+// ---- Model throughput (GlobalStandard capacity, in thousands of tokens per minute) ----
+// Region quota is shared by every lab in a subscription, so the platform entry point
+// (deploy-lab.ps1) passes quota / labsPerSubscription. The defaults suit a single local lab.
+@description('TPM (thousands) for the gpt-5.4 orchestrator / drafting deployment.')
+@minValue(1)
+param orchestratorCapacity int = 100
+
+@description('TPM (thousands) for the gpt-5.6-sol Clause & Risk deployment.')
+@minValue(1)
+param clauseRiskCapacity int = 100
+
+@description('TPM (thousands) for the gpt-5.4-nano renewal / bake-off deployment.')
+@minValue(1)
+param miniCapacity int = 200
+
 // ---- Fixed names (match deploy.sh + .env contract) -----------------------
 var foundryName = 'clmfoundry${resourceToken}'
 var projectName = 'clm-project'
@@ -179,7 +194,7 @@ resource project 'Microsoft.CognitiveServices/accounts/projects@2025-04-01-previ
 resource deployOrchestrator 'Microsoft.CognitiveServices/accounts/deployments@2025-04-01-preview' = {
   parent: account
   name: gptOrchestrator
-  sku: { name: 'GlobalStandard', capacity: 30 }
+  sku: { name: 'GlobalStandard', capacity: orchestratorCapacity }
   properties: {
     model: { format: 'OpenAI', name: gptOrchestratorModel, version: gptOrchestratorVersion }
   }
@@ -188,7 +203,7 @@ resource deployOrchestrator 'Microsoft.CognitiveServices/accounts/deployments@20
 resource deployMini 'Microsoft.CognitiveServices/accounts/deployments@2025-04-01-preview' = {
   parent: account
   name: gptMini
-  sku: { name: 'GlobalStandard', capacity: 30 }
+  sku: { name: 'GlobalStandard', capacity: miniCapacity }
   properties: {
     model: { format: 'OpenAI', name: gptMiniModel, version: gptMiniVersion }
   }
@@ -199,7 +214,7 @@ resource deployMini 'Microsoft.CognitiveServices/accounts/deployments@2025-04-01
 resource deployGpt56Sol 'Microsoft.CognitiveServices/accounts/deployments@2025-04-01-preview' = {
   parent: account
   name: gpt56sol
-  sku: { name: 'GlobalStandard', capacity: 30 }
+  sku: { name: 'GlobalStandard', capacity: clauseRiskCapacity }
   properties: {
     model: { format: 'OpenAI', name: gpt56solModel, version: gpt56solVersion }
   }
@@ -398,6 +413,21 @@ resource raUserLogAnalyticsReader 'Microsoft.Authorization/roleAssignments@2022-
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleLogAnalyticsReader)
     principalId: principalId
     principalType: principalType
+  }
+}
+
+// -- Foundry project managed identity (Challenge 3 evaluations) -------------
+// Rubric generation from production traces and evaluations on "Existing traces"
+// read Application Insights as the PROJECT identity. Without this role the portal
+// shows "Setup incomplete: Assign the Foundry project's managed identity the
+// Monitoring Reader role on Application Insights".
+resource raProjectMonitoringReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(appInsights.id, project.id, roleMonitoringReader)
+  scope: appInsights
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roleMonitoringReader)
+    principalId: project.identity.principalId
+    principalType: 'ServicePrincipal'
   }
 }
 

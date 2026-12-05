@@ -31,7 +31,7 @@ use.
 ## The scenario — Contoso Global
 
 <p align="center">
-  <img src="images/diagrams/user-journey.png" alt="User journey — a day in the life of a Contoso contract manager, from requesting a draft through review, citations, sign-off, and obligation tracking — all in one Microsoft Foundry project" width="100%">
+  <img src="images/diagrams/user-journey.png" alt="User journey in five steps plus the outcome. Step 1, request a draft: the manager asks for a mutual NDA with Acme for two years; the Intake and Drafting agent on gpt-5.4 drafts from an approved template, built in Challenge 2. Step 2, check their draft: the manager shares Acme's counter-draft MSA; the Clause and Risk agent on gpt-5.6-sol compares every clause with the standard clause library and scores the risk, built in Challenge 4. Step 3, ask with citations: the manager asks for the standard indemnity cap; Foundry IQ over the knowledge base clm-contracts-kb answers with sources, built in Challenge 2. Step 4, review and sign off: the manager reads the flags and citations and approves; nothing is finalized without a human, and Foundry guardrails block unsafe requests, Challenges 2 and 4. Step 5, track obligations: the Obligation and Renewal agent on gpt-5.4-nano reads contract status and upcoming renewals from contracts_seed.json, with Azure SQL optional; it ships ready to run in src/agents. Outcome: every step is traced in Application Insights and scored by evaluations in Challenge 3, red-teamed in bonus Challenge 6, and published to Teams and Microsoft 365 Copilot in Challenge 5." width="100%">
 </p>
 
 This microhack uses a fictitious multinational, **Contoso Global**, but the scenario applies to any
@@ -85,7 +85,7 @@ diagram](images/diagrams/user-journey.png) alongside this table.
 | **2 · Check their draft** | Uploads Acme's counter-draft MSA | **Clause & Risk** agent (GPT-5.6 Sol) scores every clause against the **Standard Clause Library** and flags deviations | Specialist agent + orchestration | [C4](challenges/challenge-04.md) |
 | **3 · Ask, with citations** | *"What's our standard indemnity cap?"* | **Foundry IQ** answers over the Contoso corpus — **with sources** | Agentic retrieval (Foundry IQ) | [C2](challenges/challenge-02.md) |
 | **4 · Review & sign off** | Reads flags + citations, edits, **approves** | **Human-in-the-loop** — nothing is finalized without sign-off | HITL + guardrails | [C2](challenges/challenge-02.md) · [C4](challenges/challenge-04.md) |
-| **5 · Track obligations** | Reviews upcoming renewals | **Obligation & Renewal** agent (GPT-5.4-nano) **reads** contract status & upcoming renewals via function tools — **Azure SQL** (seed-data fallback) | Function tool / MCP server | [C4](challenges/challenge-04.md) · [C5](challenges/challenge-05.md) |
+| **5 · Track obligations** | Reviews upcoming renewals | **Obligation & Renewal** agent (GPT-5.4-nano) **reads** contract status and upcoming renewals via function tools, from `contracts_seed.json` (Azure SQL only if configured) | Function tools | Ready to run in [`src/agents/`](src/agents/obligation_renewal_agent.py) |
 
 > 🔒 **Under the hood, every step runs in one Microsoft Foundry project** — traced (Application
 > Insights), scored by **evaluations** *([C3](challenges/challenge-03.md))*, and guarded by **Content Safety**
@@ -93,122 +93,40 @@ diagram](images/diagrams/user-journey.png) alongside this table.
 > legal and procurement teams would actually trust.
 
 📊 Prefer a visual? The user-journey diagram above is saved in
-[`images/diagrams/`](images/diagrams/) as [`user-journey.png`](images/diagrams/user-journey.png), alongside the
-finalized [`architecture.png`](images/diagrams/architecture.png).
+[`images/diagrams/`](images/diagrams/) as [`user-journey.png`](images/diagrams/user-journey.png), alongside
+[`architecture.png`](images/diagrams/architecture.png).
 
 ---
 
 ## Architecture
 
-The diagram below shows the end-to-end architecture you'll build — a layered system with the contract
-manager on top, the agent fleet and grounding in a single **Microsoft Foundry** project in the middle,
-and observability underneath. The finalized diagram lives in
-[`images/diagrams/`](images/diagrams/).
+The diagram below shows the end-to-end architecture you'll build: the published agent the contract manager uses
+on top, your in-process agents in the middle, grounding and data on the right, and observability underneath. Its
+source spec is [`images/diagrams/src/architecture.json`](images/diagrams/src/architecture.json).
 
-![Architecture — Orchestrator + specialist agents on Microsoft Foundry, grounded by Foundry IQ, traced and evaluated, published to Teams/M365 Copilot](images/diagrams/architecture.png)
+<img src="images/diagrams/architecture.png" alt="Architecture of the CLM hack. A Contract Manager chats in Microsoft 365 Copilot or Teams with the Foundry agent clm-contract-agent on gpt-5.4, published in Challenge 5. That agent calls the clm-mcp server on Azure Container Apps over MCP and HTTPS; the server builds its own specialist instances, which retrieve from the knowledge base. In your process, you run the Orchestrator on gpt-5.4, which calls Intake and Drafting on gpt-5.4 and Clause and Risk on gpt-5.6-sol as tools. Obligation and Renewal on gpt-5.4-nano is a standalone agent that the orchestrator does not call. Intake and Drafting and Clause and Risk retrieve from the Foundry IQ knowledge base clm-contracts-kb, which plans queries with gpt-5.4 at low effort over the Azure AI Search index clm-corpus, seeded by seed_corpus.py from local PDFs, with SharePoint optional. Intake and Drafting and Obligation and Renewal read contract status from contracts_seed.json, with Azure SQL optional. Clause and Risk can use Bing web grounding, which is optional and off by default. The orchestrator and its agents send OpenTelemetry traces to Application Insights (Challenge 3), which feed evaluations with the rubric and the quality gate. Foundry guardrails on the published agents and red-team scans (Challenges 2 and 6) protect the system." width="100%">
 
-❶ **Consumption plane — where the manager already works.** At the top, the contract manager interacts
-through **Microsoft 365 Copilot & Teams** (teal). There's no new app to learn: the assistant meets
-users in the tools they use daily, and the two-way arrow to the Orchestrator carries requests down and
-grounded answers back.
+❶ **Where the manager works.** The Contract Manager chats in **Microsoft 365 Copilot and Teams** with
+`clm-contract-agent`, a **Foundry agent** you publish in [Challenge 5](challenges/challenge-05.md). Its only tool is the
+**clm-mcp server** you host on Azure Container Apps in [Challenge 4](challenges/challenge-04.md); the server builds its own
+instances of your specialist agents. No new app to learn.
 
-❷ **The Microsoft Foundry project (navy) — one governed home for every agent and model.** Everything
-runs inside a *single* Foundry project: shared identity (Entra), model deployments, tool connections,
-tracing, and safety. Crucially, three GPT model deployments support four agent roles here — no second
-platform to operate.
+❷ **Your code, in process.** In [Challenges 2 to 4](challenges/challenge-02.md) you build the agents in Python. The
+**Orchestrator (GPT-5.4)** routes each request and recommends human review; it calls two specialists as tools:
+**Intake & Drafting** (GPT-5.4) for template drafting and cited answers, and **Clause & Risk** (GPT-5.6 Sol) for
+clause comparison and risk scoring. **Obligation & Renewal** (GPT-5.4-nano) is a standalone agent for renewal dates;
+the orchestrator does not route to it. Three model deployments serve four agent roles.
 
-❸ **Orchestrator (GPT-5.4) — the front door.** It receives each request, decides which specialist to
-call, hands off the right context, and composes the final answer. GPT-5.4 is chosen for fast,
-deterministic routing and tool/hand-off calls rather than long-form generation.
+❸ **Grounding and data.** **Foundry IQ** (`clm-contracts-kb`) gives the drafting and clause agents agentic retrieval
+with citations: it plans queries with GPT-5.4 at low effort over the **Azure AI Search** index `clm-corpus`, which
+`seed_corpus.py` fills from the local PDFs (a SharePoint library is an optional source). Contract status comes from
+`contracts_seed.json`, with **Azure SQL** used only if you deploy it (off by default). **Bing grounding** for
+Clause & Risk is optional and also off by default.
 
-❹ **Specialist agents — each matched to its task *and* its model.** The Orchestrator delegates to three
-grounded specialists: **Intake & Drafting** shares **GPT-5.4** with the Orchestrator for high-fidelity
-drafting while **Clause & Risk** runs on **GPT-5.6 Sol** for structured clause comparison; **Obligation & Renewal** runs on the
-cheaper **GPT-5.4-nano** (blue) for high-frequency date and obligation extraction.
-
-❺ **Grounding & tools (blue) — how agents stay factual and act on the world.** **Foundry IQ** (over
-**Azure AI Search**) provides agentic retrieval so drafting and clause agents answer *with citations*
-from the contract corpus — the original PDFs live in a **SharePoint** document library that a SharePoint
-Online indexer crawls into the index; **Azure SQL** is the system of record for contract status, read/written by
-the renewal agent through a function tool; an optional **Bing web search** tool gives the Clause & Risk
-agent public web grounding for counterparty due-diligence (off by default); and the **MCP server**
-(`draft_contract` · `analyze_contract`) re-exposes the whole workflow as Model Context Protocol tools
-any MCP client — including M365 Copilot — can call. The Orchestrator can itself be that client
-(`src/orchestrator_mcp.py`), consuming the workflow over MCP instead of in-process.
-
-❻ **Observability & governance (gray) — what turns a demo into production.** Every run streams
-**OpenTelemetry traces to Application Insights**, while **Evaluations + Content Safety** score answer
-quality and enforce guardrails. The **dashed** lines are telemetry (traces, scorecards) flowing out of
-the Foundry project — the layer that makes agent behavior debuggable, measurable, and safe.
-
-> 🎨 **Legend:** 🟦 blue = GPT agents · 🟪 purple = Intake & Drafting · 🟧 orange = tools / MCP ·
-> 🟩 green = data / grounding · ⬜ gray = governance · **dashed grey** = telemetry · **dashed red** =
-> guardrails. The finalized architecture image — plus the end-to-end **[user
-> journey](images/diagrams/)** (Excalidraw) — lives in **[`images/diagrams/`](images/diagrams/)**.
-
-<details>
-<summary>Mermaid source</summary>
-
-```mermaid
-flowchart TB
-    user["👤 Contract Manager<br/>Microsoft 365 Copilot / Teams"]
-    hitl["🔒 Human-in-the-loop<br/>review &amp; sign-off"]
-    user <--> hitl
-
-    subgraph Foundry["Microsoft Foundry project"]
-        subgraph Agents["Agent layer"]
-            orch["Orchestrator Agent"]
-            intake["Intake &amp; Drafting"]
-            clause["Clause &amp; Risk"]
-            renew["Obligation &amp; Renewal"]
-            orch --> intake
-            orch --> clause
-            orch --> renew
-        end
-        subgraph Farm["LLM farm · model deployments"]
-            gpt54["GPT-5.4<br/>OpenAI · GlobalStandard"]
-            gpt56sol["GPT-5.6 Sol<br/>OpenAI · GlobalStandard"]
-            gpt5mini["GPT-5.4-nano<br/>OpenAI · GlobalStandard"]
-        end
-        orch -->|runs on| gpt54
-        intake -->|shares| gpt54
-        clause -->|runs on| gpt56sol
-        renew -->|runs on| gpt5mini
-    end
-    hitl <--> orch
-
-    subgraph Ground["Grounding & tools"]
-        sources[("Content corpus · SharePoint<br/>Clause Library · Templates")]
-        iq[("Foundry IQ<br/>Azure AI Search")]
-        sql[("Azure SQL<br/>contract status")]
-        bing["Bing web search<br/>(optional · off by default)"]
-        mcp["MCP server<br/>draft_contract · analyze_contract"]
-    end
-
-    sources -->|SharePoint indexer| iq
-    intake --> iq
-    clause --> iq
-    clause -. "web grounding" .-> bing
-    renew --> sql
-    orch --> mcp
-    user -. "MCP tools" .-> mcp
-
-    subgraph Sec["Platform & security"]
-        entra["🔐 Microsoft Entra ID<br/>identity · RBAC · residency"]
-        safety["🛡️ Azure AI Content Safety<br/>inline guardrail"]
-    end
-    entra -. identity .-> Foundry
-    safety <-. guardrail .-> orch
-
-    subgraph Obs["Observability & governance"]
-        ai["App Insights · OpenTelemetry"]
-        eval["Evaluations · red-teaming · quality gate"]
-    end
-    Foundry -.traces.-> ai
-    Foundry -.scorecard.-> eval
-```
-
-</details>
+❹ **Observe and protect.** Every run of your code streams **OpenTelemetry traces to Application Insights**, which feed
+**evaluations**, the CLM rubric and the quality gate ([Challenge 3](challenges/challenge-03.md)). **Foundry guardrails** on
+the published agents and **red-team** scans ([Challenges 2 and 6](challenges/challenge-06.md)) keep it safe. That layer
+turns a demo into something legal and procurement teams would trust.
 
 ### Multi-model GPT fleet
 
@@ -335,9 +253,8 @@ challenges are a single story:
 └── docs/                     # coach guide, marketing
 ```
 
-> Generate images locally with `python src/scripts/make_banner.py` and
-> `mmdc -i src/scripts/architecture.mmd -o images/architecture.png -b white -s 3 -w 1600`. Regenerate the
-> Teams app icons with `python src/scripts/make_icons.py`.
+> Generate the banner with `python src/scripts/make_banner.py`. The diagrams in `images/diagrams/` are rendered from
+> the JSON specs in `images/diagrams/src/`. Regenerate the Teams app icons with `python src/scripts/make_icons.py`.
 
 Each challenge README follows the same anatomy: **🎯 Objective · 🧭 Context · ✅ Tasks · ✔️ Success
 criteria · 🛠️ Troubleshooting · 🧠 Reflection**.

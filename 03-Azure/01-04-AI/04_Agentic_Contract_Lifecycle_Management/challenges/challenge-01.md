@@ -137,7 +137,18 @@ text at crawl time); regenerate the PDFs with `python src/scripts/make_corpus_pd
 Code**, and create a Python **virtual environment** for the dependencies; because you work off the source repo, `git pull`
 always gets the latest fixes. *(The **one exception** is the optional **Challenge 6** CI bonus — it runs in **GitHub Actions**, so it needs **your own fork**; you'll create it there, not now.)*
 
-1. **Create and activate a virtual environment** in a **VS Code Terminal** (`` Ctrl+` ``), from the repo root:
+1. **Clone the repo and open the hack folder** in a **VS Code Terminal** (`` Ctrl+` ``). Every command in
+   this hack runs from the hack folder, which the challenges call the **repo root**:
+
+   ```bash
+   git clone https://github.com/microsoft/MicroHack.git
+   cd MicroHack/03-Azure/01-04-AI/04_Agentic_Contract_Lifecycle_Management
+   code .
+   ```
+
+   *(Already cloned? `git pull` and `cd` into the same folder.)*
+
+2. **Create and activate a virtual environment** in that terminal, from the repo root:
 
    ```bash
    python -m venv .venv
@@ -155,7 +166,7 @@ always gets the latest fixes. *(The **one exception** is the optional **Challeng
 
    Your prompt should now start with `(.venv)`.
 
-2. **Install the dependencies** into the venv:
+3. **Install the dependencies** into the venv:
 
    ```bash
    python -m pip install --upgrade pip
@@ -164,7 +175,7 @@ always gets the latest fixes. *(The **one exception** is the optional **Challeng
 
    When the terminal stops scrolling and shows a prompt, it's ready.
 
-3. **Point VS Code at the venv:** open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) → **Python: Select Interpreter** → choose the interpreter under **`.venv`**. This makes the editor, terminal, and later tasks use the same environment.
+4. **Point VS Code at the venv:** open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) → **Python: Select Interpreter** → choose the interpreter under **`.venv`**. This makes the editor, terminal, and later tasks use the same environment.
 
 ✅ **You'll know it worked when:** the terminal prompt shows **`(.venv)`**, `pip install` finishes with no red errors, and **Python: Select Interpreter** shows `.venv` selected.
 
@@ -300,12 +311,12 @@ Application Insights, Log Analytics, and the model deployments live inside the F
 > <img src="../images/challenge-01/steps/07-portal-resource-group.png" alt="Screenshot slot: resource group" width="80%">
 
 **4b — Model deployments in the Foundry portal.** Open [ai.azure.com](https://ai.azure.com) → select
-your **`clm-project`** → **Models + endpoints**. Confirm the deployments show **Succeeded**:
+your **`clm-project`** → **Models** (the **Deployments** tab). Confirm the deployments show **Succeeded**:
 `gpt-5.4`, `gpt-5.6-sol`, and `gpt-5.4-nano` (**three** model deployments).
 
-> 📸 **Screenshot slot — what you'll see:** the three model deployments, all "Succeeded".
+> 📸 **What you'll see:** the three model deployments, all "Succeeded".
 >
-> <img src="../images/challenge-01/steps/08-foundry-deployments-dark.png" alt="Screenshot slot: model deployments" width="80%">
+> <img src="../images/challenge-01/steps/08-foundry-deployments.png" alt="Foundry portal Models page, Deployments tab: gpt-5.6-sol, gpt-5.4-nano and gpt-5.4, each Succeeded" width="80%">
 
 **4c — Your `.env` file.** In the VS Code file explorer, open **`.env`** at the repo root. Confirm the
 values are filled in (every entry has a value **except** the `SHAREPOINT_*` corpus and the Challenge 5

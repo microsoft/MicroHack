@@ -18,8 +18,9 @@
         graph extraction), text-embedding-3-large (Foundry IQ knowledge sources)
       - Azure AI Search (Foundry IQ), Basic tier, Entra auth + semantic ranker
       - Storage account with an EMPTY 'documents' container (participants upload)
-      - Fabric capacity (default F4) with the lab user as capacity admin, plus a
-        Fabric workspace for the lab user on that capacity (best effort)
+      - Fabric capacity (default F4) with the lab user (and the deployment identity) as
+        capacity admins, plus a Fabric workspace for the lab user on that capacity with
+        a 1-node Spark starter pool (best effort)
       - Work IQ emulator (Azure Functions Flex Consumption, MCP server, viewer and
         Kolvo's procurement board) with the persona keys 'alex' and 'sam'
       - RBAC for the lab user and for every service identity
@@ -1003,6 +1004,24 @@ if ($adminUpns.Count -eq 0) {
         } while ((Get-Date) -lt $deadline)
         if ($fabricReady) {
             Write-Host "[OK]    Fabric capacity '$fabricCapacityName' is Active."
+            # As capacity admin the deployment identity can see the capacity in the Fabric API
+            # and put the workspace on it; otherwise the workspace lands on shared Power BI Pro.
+            # Capacity admins accept a service principal object id. Best effort.
+            $capMembers = @($cap.properties.administration.members)
+            if ($deployer -and $deployer.Type -eq 'ServicePrincipal' -and $capMembers -notcontains $deployer.Id) {
+                try {
+                    $patch = @{ properties = @{ administration = @{ members = @(@($capMembers) + $deployer.Id) } } } | ConvertTo-Json -Depth 6
+                    Invoke-MhhArm -Method PATCH -Path "${fabricId}?api-version=$fabricApi" -Payload $patch | Out-Null
+                    $capWait = (Get-Date).AddMinutes(3)
+                    do {
+                        Start-Sleep -Seconds 10
+                        $capState = [string](Get-ArmJson -Path "${fabricId}?api-version=$fabricApi").properties.state
+                    } while ($capState -ne 'Active' -and (Get-Date) -lt $capWait)
+                    Write-Host "[OK]    Deployment identity added as Fabric capacity admin (capacity '$capState')."
+                } catch {
+                    Write-Host "[WARN]  Could not add the deployment identity as Fabric capacity admin: $_"
+                }
+            }
         } else {
             Write-Host "[WARN]  Fabric capacity '$fabricCapacityName' is '$capState', not Active. Resume it in the Azure portal."
         }
@@ -1047,12 +1066,24 @@ if ($fabricReady) {
     Update-LabToken
     try {
         $ws = @((Invoke-LabFabric -Method GET -Path "/workspaces").value | Where-Object { $_.displayName -eq $fabricWorkspaceName }) | Select-Object -First 1
-        $capGuid = @((Invoke-LabFabric -Method GET -Path "/capacities").value | Where-Object { $_.displayName -eq $fabricCapacityName }) |
-            Select-Object -First 1 -ExpandProperty id
+        # A new capacity admin can take a minute to see the capacity in the Fabric API.
+        $capGuid = $null
+        for ($i = 0; $i -lt 6 -and -not $capGuid; $i++) {
+            if ($i) { Start-Sleep -Seconds 20 }
+            $capGuid = @((Invoke-LabFabric -Method GET -Path "/capacities").value | Where-Object { $_.displayName -eq $fabricCapacityName }) |
+                Select-Object -First 1 -ExpandProperty id
+        }
         if (-not $ws) {
             $wsBody = @{ displayName = $fabricWorkspaceName; description = "Strandvik Drives lakehouse, ontology and data agent (Microsoft IQ MicroHack)" }
             if ($capGuid) { $wsBody.capacityId = $capGuid }
-            $ws = Invoke-LabFabric -Method POST -Path "/workspaces" -Body $wsBody
+            try {
+                $ws = Invoke-LabFabric -Method POST -Path "/workspaces" -Body $wsBody
+            } catch {
+                if (-not $capGuid) { throw }
+                Write-Host "[WARN]  Creating the workspace on the capacity failed, creating it without: $_"
+                $wsBody.Remove('capacityId'); $capGuid = $null
+                $ws = Invoke-LabFabric -Method POST -Path "/workspaces" -Body $wsBody
+            }
             Write-Host "[OK]    Fabric workspace '$fabricWorkspaceName' created."
         } elseif ($capGuid -and $ws.capacityId -ne $capGuid) {
             Invoke-LabFabric -Method POST -Path "/workspaces/$($ws.id)/assignToCapacity" -Body @{ capacityId = $capGuid } | Out-Null
@@ -1069,6 +1100,18 @@ if ($fabricReady) {
             }
         }
         $fabricPortalUrl = "https://app.fabric.microsoft.com/groups/$fabricWorkspaceId/list?experience=fabric-developer&tid=$((Get-AzContext).Tenant.Id)"
+        if ($capGuid) {
+            # Each Load to Tables is a Spark job. The default starter pool lets one job take up
+            # to 3 medium nodes, the whole burst of a small capacity, so the next load queues or
+            # hangs. One node per job leaves room for parallel loads; idle sessions end sooner.
+            try {
+                Invoke-LabFabric -Method PATCH -Path "/workspaces/$fabricWorkspaceId/spark/settings" `
+                    -Body @{ pool = @{ starterPool = @{ maxNodeCount = 1; maxExecutors = 1 } }; job = @{ sessionTimeoutInMinutes = 10 } } | Out-Null
+                Write-Host "[OK]    Workspace Spark starter pool set to 1 node, idle sessions end after 10 minutes."
+            } catch {
+                Write-Host "[WARN]  Could not tune the workspace Spark settings (table loads may queue): $_"
+            }
+        }
         Write-Host "[OK]    Fabric workspace '$fabricWorkspaceName' ($fabricWorkspaceId) ready, lab user is Admin."
     } catch {
         $fabricWorkspaceId = $null

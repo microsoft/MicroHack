@@ -116,7 +116,7 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
 <!-- SHOT: c03-data-agent-examples-imported | Fabric portal, strandvik_parts_data > Setup > Example queries | The 5 imported question and SQL pairs listed, Preview runtime banner visible | Highlight the replacement question and its SQL -->
 ![Imported example queries](../images/c03-data-agent-examples-imported.png)
 
-3. Test in the data agent chat. The answer takes about 30 seconds.
+3. Test in the data agent chat. The answer takes 30 to 60 seconds.
 
    ```text
    Which SD-900 units could replace SD9-K-0412 on Kolvo press line 2?
@@ -173,7 +173,7 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
    7. Give times as weekday and clock time (for example Wednesday 09:00). A date without a time (such as needed_by_date) is just the weekday, for example "needed by Monday". Never write a calendar date.
    ```
 
-4. **Add** > **Add tools** > **Configured** > **Fabric IQ (OneLake Catalog)** (preview) > **Add tool**.
+4. **Add** > **Add tools** (not **Tool search**, which asks to create a toolbox) > **Configured** > **Fabric IQ (OneLake Catalog)** (preview) > **Add tool**.
 
 <!-- SHOT: c03-select-fabric-iq | Foundry portal, strandvik-parts > Add > Add tools > Configured tab | "Select a tool" dialog with Fabric IQ (OneLake Catalog) selected | Highlight Fabric IQ (OneLake Catalog) (preview) and Add tool -->
 ![Select Fabric IQ](../images/c03-select-fabric-iq.png)

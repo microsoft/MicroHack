@@ -29,7 +29,7 @@ The **Azure role** decides whether Maria's agent can call at all: the platform c
 
 ### Part C: the guardrail
 
-`Microsoft.DefaultV2` has no controls for **Sensitive data leakage** and **Task drift**, the two risks of a door strangers can knock on. If **Manage guardrail** is not available to lab users (preview), accept the default and discuss: the instructions cover task drift ("You may never") and leakage ("Share nothing else").
+`Microsoft.DefaultV2` has no controls for **Indirect prompt injections**, **Sensitive data leakage** and **Task drift**, the risks of a door strangers can knock on. The tested setup: **Manage guardrail** > **Create guardrail**, tick Indirect prompt injections, **PII (Preview)** with **Phone number protection** only, and **Task adherence (Preview)**, then assign it to the agent. With **Email protection** the guardrail blocks the agent's own refusal, because it names `service@strandvik.example`. If **Manage guardrail** is not available to lab users (preview), accept the default and discuss: the instructions cover task drift ("You may never") and leakage ("Share nothing else").
 
 ### Part E: why a script
 

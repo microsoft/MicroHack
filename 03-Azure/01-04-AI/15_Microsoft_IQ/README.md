@@ -127,7 +127,7 @@ Working alone? Take each role in turn, and say which one you are in.
 
 ## Prerequisites
 
-- A lab from the MicroHack platform (your coach gives you the sign-in). The lab user has a Fabric licence.
+- A lab from the MicroHack platform (your coach gives you the sign-in). Fabric gives the lab user a free Fabric licence on first sign-in; no Microsoft 365 licence is needed.
 - A modern browser. Three portals stay open all day: [Azure portal](https://portal.azure.com), [Foundry portal](https://ai.azure.com) (switch **New Foundry** on) and [Fabric portal](https://app.fabric.microsoft.com).
 - **Nothing to install, no Codespace.** One step in challenges 2, 6 and 7 runs a short script in **Azure Cloud Shell** (Azure portal top bar, the `>_` icon, **Bash**), which is in the browser and already signed in.
 - The hack data for the uploads in challenge 1: two direct downloads, [strandvik-documents.zip](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/downloads/strandvik-documents.zip) (7 documents) and [strandvik-lakehouse-csv.zip](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/downloads/strandvik-lakehouse-csv.zip) (14 CSVs). Unzip both before uploading. No repository download or clone needed.

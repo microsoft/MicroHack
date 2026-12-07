@@ -78,6 +78,8 @@ The data lives in **Microsoft Fabric** (a governed Lakehouse with inventory, dem
 
    > If your capacity isn't in the dropdown: it must be **running** (Azure portal → your Fabric capacity → **Resume**), and you must be signed in as the lab user it was assigned to. Ask your facilitator if it still doesn't appear.
 
+   Then keep the table loads from blocking each other on your small capacity: in the new workspace open **Workspace settings** → **Data Engineering/Science** → **Spark settings** → **Pool**. In **Pool details** select the pencil icon, set **Number of nodes** to a maximum of **1**, and save. Each *Load to Tables* job then uses one Spark node instead of up to three.
+
    **b. Create the Lakehouse.**
    Inside the workspace, click **+ New item**, choose **Lakehouse** (type `lake` in the search box to find it fast), and name it exactly **`InventoryLakehouse`** — the notebook writes its tables here. Leave **Lakehouse schemas** ticked (the default); the tables are created under the `dbo` schema.
 
@@ -112,6 +114,8 @@ The data lives in **Microsoft Fabric** (a governed Lakehouse with inventory, dem
    > 2. Select **`InventoryLakehouse`** in the list. On **Last run details**, find the **TableLoad** job with Status **In progress**.
    > 3. Select **Cancel** and confirm.
    > 4. Wait until the status shows **Cancelled**, then retry that file into a new table.
+   >
+   > The same jobs are listed in **Workspace settings** → **Data Engineering/Science** → **Spark settings** → **Jobs** → **View job submission details**, where you can cancel them too.
    >
    > ![The Monitoring Job runs page showing a TableLoad job In progress with the Cancel button highlighted](../images/challenge-00-monitor-cancel-tableload.png)
 

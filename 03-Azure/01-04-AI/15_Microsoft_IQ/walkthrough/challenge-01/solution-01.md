@@ -25,9 +25,10 @@ Shared key access is off on the storage account. The lab user has **Storage Blob
 ### Part D: lakehouse gotchas
 
 - Keep **Lakehouse schemas** off. Later challenges expect the tables directly under **Tables**.
-- On a small capacity, parallel **Load to Tables** jobs are refused with HTTP 430. Load one file at a time and retry after 20 seconds.
+- On a small capacity, parallel **Load to Tables** jobs are refused with HTTP 430, and a finished load can keep holding the Spark cores so the next one hangs. Load one file at a time. If a load hangs, cancel the leftover jobs in **Workspace settings** > **Data Engineering/Science** > **Spark settings** > **Jobs** > **View job submission details**. The deploy script limits the workspace starter pool to 1 node per job to make this rare; do not resize the capacity.
+- If the workspace shows **Power BI Pro** as its type (the deploy log says "cannot see capacity"), the participant switches it to **Fabric** on `iqcap<hash>` in **Workspace settings** > **Workspace type** before creating the lakehouse. The deploy script also misses the Spark tuning in that case.
 - The Fabric data agent in challenge 3 reads the schema from the **SQL analytics endpoint**, not from the lakehouse view. Opening the endpoint once and selecting **Refresh** avoids "table not found" later.
-- The optional notebook `00-load-the-world.ipynb` (Codespace or local clone only) is an equal path: it uploads CSVs to `Files/strandvik/`, loads each table (waiting on HTTP 430), refreshes the SQL endpoint metadata and prints all tables and columns. If the Azure CLI session is gone, the participant runs `az login --use-device-code` in the terminal first.
+- The optional notebook `00-load-the-world.ipynb` (Codespace or local clone only) is an equal path: it uploads CSVs to `Files/strandvik/`, sets the workspace Spark starter pool to 1 node, loads each table (waiting on HTTP 430, giving up on a load that hangs for 4 minutes and skipping tables that are already there, so a re-run continues where it stopped), refreshes the SQL endpoint metadata and prints all tables and columns. It is also the quickest way for a coach to load a demo lab. If the Azure CLI session is gone, the participant runs `az login --use-device-code` in the terminal first.
 
 ### Part E: read the world, then map it
 
@@ -105,7 +106,7 @@ The map does not need to be this complete, but it must have the owners. One "may
 | Optional Codespace: `create-env.sh` says "no Microsoft IQ lab found" | Signed in with the wrong account | `az logout`, run again with the lab user, or pass the resource group: `bash create-env.sh <rg>` |
 | Storage browser: "This request is not authorized" | Authentication method is access key, or the role is not applied yet | Switch to **Microsoft Entra user account**; wait a minute on a fresh lab |
 | **Load to Tables** greyed out | A folder or non-CSV file is selected | Select one CSV file |
-| HTTP 430 in Fabric | Capacity busy with another load | Wait 20 seconds, retry |
+| HTTP 430 in Fabric, or a load hangs | A finished load still holds the Spark cores | Spark settings > Jobs: cancel the leftover jobs, then load one file at a time |
 | Fabric items fail or the workspace is read-only | Fabric capacity paused | Azure portal > `iqcap<hash>` > **Resume** |
 
 ## Checks for the coach

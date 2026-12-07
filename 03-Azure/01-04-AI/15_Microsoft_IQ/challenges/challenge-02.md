@@ -29,7 +29,7 @@ The door has three locks. The **Azure role** decides who may knock. The **instru
 ### Part B: Create the agent (12 min)
 
 1. Foundry portal > project **strandvik** > **Build** > **Agents** > **New agent** > **Build an agent**.
-2. **Agent name**: `strandvik-customer-service` (exactly: Kolvo's connection `strandvik-a2a` already points at this name). Interaction mode: **Text**. Select **Create agent and open playground**.
+2. **Agent name**: `strandvik-customer-service` (exactly: Kolvo's connection `strandvik-a2a` already points at this name). Interaction mode: **Text**. Leave **Use the Microsoft Copilot harness** unticked. Select **Create agent and open playground**. If the portal returns to the agent list instead, open the agent from the list.
 
 <!-- SHOT: c02-create-agent-dialog | Foundry portal, strandvik project > Agents > New agent > Build an agent | The "Create an agent" dialog with the name strandvik-customer-service | Highlight the name and the create button -->
 ![Create an agent](../images/c02-create-agent-dialog.png)
@@ -121,13 +121,18 @@ The door has three locks. The **Azure role** decides who may knock. The **instru
 
 New agents inherit their model's guardrail, **Microsoft.DefaultV2**. Open the agent's **Guardrail** (preview) section in the playground and read it as a team:
 
-- **Risks with controls:** Jailbreak, Indirect prompt injections, Content safety (4), Protected materials (2). Good: a caller can try to talk the agent out of its rules, and later other agents and mail feed it text.
-- **Risks without controls:** **Sensitive data leakage** and **Task drift**. Exactly the two risks of a door strangers can knock on.
+- **Risks with controls:** Jailbreak, Content safety (4), Protected materials (2). Good: a caller can try to talk the agent out of its rules.
+- **Risks without controls:** **Indirect prompt injections**, **Sensitive data leakage** and **Task drift**. Exactly the risks of a door strangers can knock on, and later other agents and mail feed it text.
 
-<!-- SHOT: c02-guardrail-default | Foundry portal, strandvik-customer-service > Playground > Guardrail (preview) | The inherited Microsoft.DefaultV2 guardrail with "Risks with controls" and "Risks without controls" | Highlight the two risks without controls and Manage guardrail -->
+<!-- SHOT: c02-guardrail-default | Foundry portal, strandvik-customer-service > Playground > Guardrail (preview) | The inherited Microsoft.DefaultV2 guardrail with "Risks with controls" and "Risks without controls" | Highlight the three risks without controls and Manage guardrail -->
 ![The inherited guardrail](../images/c02-guardrail-default.png)
 
-Decide: select **Manage guardrail**, create a guardrail for this agent that keeps the defaults and adds controls for sensitive data leakage and task drift, and assign it to `strandvik-customer-service`.
+Decide, then build it: **Manage guardrail** > **Create guardrail**.
+
+1. **Add controls**: keep the defaults and tick **Indirect prompt injections**, **PII (Preview)** under Sensitive data leakage, and **Task adherence (Preview)** under Task drift.
+2. PII asks which data types to protect. Choose **Phone number protection** only. Do **not** choose **Email protection**: the agent's own refusal names `service@strandvik.example`, and the guardrail would block it.
+3. **Next**: `strandvik-customer-service` is already selected. **Next**, name it `strandvik-customer-service-guardrail` > **Create**.
+4. Assigning the guardrail saves a new agent version. Run the three test prompts again: they answer as before.
 
 > [!NOTE]
 > The agent **Guardrail** section is in preview and its controls change often. If **Manage guardrail** is not available to your lab user, keep the inherited default. Your instructions already cover task drift (the "You may never" list) and data leakage ("Share nothing else").

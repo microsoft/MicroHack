@@ -319,7 +319,8 @@ function Deploy-WorkIQEmulator {
     $hostName = $site.properties.defaultHostName
     $scmHost = @($site.properties.hostNameSslStates | Where-Object { $_.hostType -eq 'Repository' } | Select-Object -ExpandProperty name -First 1)
     $scmHost = if ($scmHost) { $scmHost[0] } else { "$Name.scm.azurewebsites.net" }
-    $zipPath = Join-Path $script:WorkIQEmulatorRoot ".deploy-$([guid]::NewGuid().ToString('N')).zip"
+    # Build the package in the system temp folder: the lab platform mounts the hack content read-only.
+    $zipPath = Join-Path ([System.IO.Path]::GetTempPath()) "workiq-emulator-$([guid]::NewGuid().ToString('N')).zip"
     try {
         New-WorkIQPackage -SourceDir $script:WorkIQEmulatorRoot -ZipPath $zipPath | Out-Null
         $bytes = [System.IO.File]::ReadAllBytes($zipPath)

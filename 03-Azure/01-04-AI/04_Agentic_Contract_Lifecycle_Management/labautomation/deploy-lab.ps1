@@ -146,39 +146,11 @@ else {
 $resourceToken = (Get-MhhStableHash "$SubscriptionId-$effectiveResourceGroup" -Length 13).ToLower()
 
 # --- Model throughput per lab ------------------------------------------------
-# GlobalStandard quota is per subscription and region, and every lab in a subscription
-# draws from it. Give each lab an even share (90% of quota / labsPerSubscription) instead
-# of a fixed 30K TPM, so labs stop throttling (429) while the subscription stays in quota.
-$labDefaultsPath = Join-Path $scriptPath 'lab-defaults.json'
-$labsPerSubscription = 8
-if (Test-Path $labDefaultsPath) {
-    $configuredLabs = (Get-Content -Raw $labDefaultsPath | ConvertFrom-Json).labsPerSubscription
-    if ($configuredLabs -ge 1) { $labsPerSubscription = [int]$configuredLabs }
-}
-if ($DeploymentType -eq 'subscription') { $labsPerSubscription = 1 }
-
-function Get-MhhModelCapacity {
-    param([string]$Region, [string]$Model, [int]$Labs, [int]$Max = 300, [int]$Fallback = 50)
-    $limit = $null
-    try {
-        $path = "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$Region/usages?api-version=2024-10-01"
-        $usages = (Invoke-AzRestMethod -Method GET -Path $path -ErrorAction Stop).Content | ConvertFrom-Json
-        $limit = ($usages.value | Where-Object { $_.name.value -eq "OpenAI.GlobalStandard.$Model" } | Select-Object -First 1).limit
-    }
-    catch { Write-Host "[WARN]  Could not read $Model quota in '$Region': $_" }
-    if (-not $limit) {
-        Write-Host "[WARN]  No $Model GlobalStandard quota reported in '$Region'; using $Fallback K TPM."
-        return $Fallback
-    }
-    $share = [math]::Floor([double]$limit * 0.9 / $Labs)
-    return [int][math]::Max(1, [math]::Min($Max, $share))
-}
+# GlobalStandard capacity is expressed in thousands of tokens per minute.
+$modelCapacity = 25
 
 foreach ($region in $candidateRegions) {
-    $orchestratorCapacity = Get-MhhModelCapacity -Region $region -Model 'gpt-5.4' -Labs $labsPerSubscription
-    $clauseRiskCapacity   = Get-MhhModelCapacity -Region $region -Model 'gpt-5.6-sol' -Labs $labsPerSubscription
-    $miniCapacity         = Get-MhhModelCapacity -Region $region -Model 'gpt-5.4-nano' -Labs $labsPerSubscription
-    Write-Host "[INFO]  Model TPM per lab ($labsPerSubscription labs/subscription): gpt-5.4=${orchestratorCapacity}K, gpt-5.6-sol=${clauseRiskCapacity}K, gpt-5.4-nano=${miniCapacity}K."
+    Write-Host "[INFO]  Model TPM per lab: ${modelCapacity}K for each model (gpt-5.4, gpt-5.6-sol, gpt-5.4-nano)."
     Write-Host "[INFO]  Deploying Bicep -> RG '$effectiveResourceGroup' in '$region' (token '$resourceToken')..."
     try {
         $d = New-AzResourceGroupDeployment `
@@ -190,9 +162,9 @@ foreach ($region in $candidateRegions) {
             -principalType 'User' `
             -deploySql 'false' `
             -deployBing 'false' `
-            -orchestratorCapacity $orchestratorCapacity `
-            -clauseRiskCapacity $clauseRiskCapacity `
-            -miniCapacity $miniCapacity `
+            -orchestratorCapacity $modelCapacity `
+            -clauseRiskCapacity $modelCapacity `
+            -miniCapacity $modelCapacity `
             -tags $tags `
             -ErrorAction Stop
         $deployOutputs     = $d.Outputs

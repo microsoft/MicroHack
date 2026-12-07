@@ -27,13 +27,10 @@ same resources from `infra/`.
 - **Bicep** — deploys `infra/resources.bicep` into the platform-provided resource group.
   (`infra/azuredeploy.json` is the equivalent subscription-scoped ARM template behind the
   one-click **Deploy to Azure** button; `deploy-lab.ps1` does not use it.)
-- **Model throughput sized to the subscription**: all labs in a subscription share its
-  per-region GlobalStandard quota. For each candidate region the script reads the quota and
-  gives every lab 90% of it divided by `labsPerSubscription` from
-  [`lab-defaults.json`](lab-defaults.json) (capped at 300K TPM; 50K if the quota can't be
-  read). With the default 1,000K TPM quota and 8 labs, each lab gets **112K TPM** on `gpt-5.4`
-  and `gpt-5.6-sol`, and 300K on `gpt-5.4-nano`. Change `labsPerSubscription` and the split
-  follows. Local runs (`deploy.sh`, `deploy.ps1`, `azd up`) use 100K / 100K / 200K.
+- **Fixed model throughput per lab**: each platform lab requests **25K TPM per model**
+  (`gpt-5.4`, `gpt-5.6-sol`, and `gpt-5.4-nano`), or **75K TPM total**. Eight labs
+  request **600K TPM total** (200K per model). Local runs (`deploy.sh`, `deploy.ps1`, `azd up`) keep
+  their defaults of 100K / 100K / 200K.
 - **Console output** — emits `[INFO]/[OK]/[WARN]` progress and a summary block, plus a
   `HackboxCredential` record per endpoint / model name for the attendee dashboard.
 

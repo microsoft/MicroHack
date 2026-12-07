@@ -30,8 +30,8 @@ param deployBing string = 'false'
 param tags object = {}
 
 // ---- Model throughput (GlobalStandard capacity, in thousands of tokens per minute) ----
-// Region quota is shared by every lab in a subscription, so the platform entry point
-// (deploy-lab.ps1) passes quota / labsPerSubscription. The defaults suit a single local lab.
+// The platform entry point (deploy-lab.ps1) passes 25K TPM per model for each lab.
+// The defaults suit a single local lab.
 @description('TPM (thousands) for the gpt-5.4 orchestrator / drafting deployment.')
 @minValue(1)
 param orchestratorCapacity int = 100

@@ -43,6 +43,8 @@ About 7 hours of challenges. A full day with breaks, from 09:00 to 17:25:
 
 Short on time? Drop the stretch goals (knowledge graph in challenge 4, real handover in challenge 7), and in challenge 6 let teams orchestrate two specialists instead of three.
 
+**Book the platform event long enough.** The lab user and resource group are deleted the moment the event ends, mid-challenge if need be. The lab deploy takes 25 to 35 minutes, so start the event at least 45 minutes before the welcome and end it at least an hour after the finish. For the day above that is 08:15 to 18:30. A 5-hour event ends during challenge 5. For a dry run or a recorded walkthrough, book 10 hours.
+
 ## Before the day
 
 ### Once per tenant (Fabric administrator)
@@ -54,7 +56,7 @@ In the **Fabric admin portal** > **Tenant settings**, for the lab users or the w
 - [ ] **Users can create and share Data agent item types (preview)**
 - [ ] **Users can use Copilot and other features powered by Azure OpenAI** (and, if the capacity region differs from the Azure OpenAI region, **Data sent to Azure OpenAI can be processed outside your capacity's geographic region**)
 
-Lab users must be in the groups from [`lab-defaults.json`](../labautomation/lab-defaults.json) (Fabric licence through Microsoft 365 E5).
+Lab users need no Microsoft 365 licence: Fabric assigns the free Fabric licence on first sign-in and every item runs on the lab capacity. If your tenant blocks free Fabric sign-up, add `M365-E5-Users` to `groups` in [`lab-defaults.json`](../labautomation/lab-defaults.json).
 
 ### What participants need
 
@@ -161,7 +163,8 @@ The emulator keeps its state in memory: a restart of the Function App also clear
 | Embedding model missing in the knowledge source form | The form only lists deployments that existed when the page loaded | Reload the page |
 | Knowledge source fails or stays empty | Container empty, or Search identity roles missing | Upload the documents; check Storage Blob Data Reader for the Search identity |
 | Chat completions model dropdown only shows "Browse more models" | gpt-5.x models not offered there | Leave it empty |
-| Fabric: HTTP 430 on Load to Tables | Fabric capacity busy | Wait 20 seconds and retry |
+| Fabric: HTTP 430 on Load to Tables, or a load hangs | A finished load still holds the Spark cores | Workspace settings > Data Engineering/Science > Spark settings > Jobs: cancel the leftover jobs, then load one file at a time. No bigger capacity needed |
+| Fabric: cannot create the lakehouse | Workspace type is Power BI Pro (deploy could not see the capacity) | Workspace settings > Workspace type > Edit > Fabric > `iqcap<hash>` |
 | Data agent cannot see a new table | SQL analytics endpoint metadata not synced | Refresh the SQL endpoint metadata |
 | No **Ontology** item in Fabric, or `FeatureNotAvailable` | Tenant setting off | Fallback in [solution 3](challenge-03/solution-03.md#check-fabric-in-the-first-10-minutes) |
 | `strandvik-parts` works alone, fails when `alex-agent` calls it | Fabric IQ tool needs a signed-in user; over A2A there is none | Fallback in [solution 6](challenge-06/solution-06.md#if-the-parts-agent-fails-over-a2a) |

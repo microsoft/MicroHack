@@ -37,7 +37,7 @@ Build a **Service agent** that answers contract, policy and scheduling questions
 ### Part C: Create the knowledge base (15 min)
 
 1. **Build** > **Knowledge** > **Create a knowledge base**.
-2. **Name**: `strandvik-policies`. **Description**:
+2. **Name**: `strandvik-policies` (replace the generated `knowledgebase<number>`). **Description**:
 
    ```text
    Strandvik policies, service contracts, logistics rules, product sheet and technician scheduling.
@@ -61,7 +61,7 @@ Build a **Service agent** that answers contract, policy and scheduling questions
 
    | Field | Value |
    |---|---|
-   | Name | `ks-strandvik-documents` |
+   | Name | `ks-strandvik-documents` (replace the generated `ks-azureblob-<number>`) |
    | Description | `The seven Strandvik documents: EAP-01, RES-02, SC-KOL-2024, SC-POL-2025, LOG-03, the SD-900 product sheet, FS-04` |
    | Storage account | `iqst<hash>` |
    | Container | `documents` |
@@ -175,6 +175,7 @@ Give times as weekday and clock time (for example Wednesday 09:00). Never write 
 | Agent answers from the web | The default **Web search** tool is still attached. **Actions for Web search** > **Remove**, then **Save** |
 | Agent says "yes, take the Rotterdam unit" | The reservation rule is missing or too soft. Paste the RES-02 block from Part D |
 | Answers show a calendar date | Check that the weekday line is in the instructions, then **Save** and ask again |
+| "A user error occurred while executing a tool call" | A transient knowledge base call failure. Start a new chat and ask again |
 
 ## Go further
 

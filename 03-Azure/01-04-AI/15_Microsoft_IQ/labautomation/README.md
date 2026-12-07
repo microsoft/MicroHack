@@ -52,8 +52,8 @@ Everything except Fabric lives in one region (the "lab region", normally `sweden
 | Azure AI Search (Foundry IQ) | `iq-srch-<hash>` | **Basic**, system identity, `aadOrApiKey` with `http401WithBearerChallenge`, semantic ranker `free`, public network access on |
 | Storage account | `iqst<hash>` | StorageV2, Standard_LRS, TLS 1.2, no anonymous access, shared key off, blob soft delete on (7 days), versioning off (the knowledge graph stretch needs both) |
 | Blob container | `documents` | **Empty**. Participants upload the Strandvik documents (portal or notebook 00) |
-| Fabric capacity | `iqcap<hash>` | Default **F4**, lab user is **capacity admin**, left **Active** |
-| Fabric workspace | `strandvik-<hash>` | On the lab capacity, lab user is **Admin**. Best effort: if the deployment identity cannot call the Fabric API, the lab user creates it in the Fabric portal |
+| Fabric capacity | `iqcap<hash>` | Default **F4**, lab user and deployment identity are **capacity admins**, left **Active** |
+| Fabric workspace | `strandvik-<hash>` | On the lab capacity, lab user is **Admin**, Spark starter pool limited to 1 node per job and idle sessions end after 10 minutes (so table loads do not queue on F4). Best effort: if the deployment identity cannot call the Fabric API, the lab user creates it in the Fabric portal; if it cannot see the capacity, the workspace stays on Power BI Pro and the lab user switches it to Fabric (challenge 1, Part B) |
 | Work IQ emulator | `iq-wiq-<hash>` | Azure Functions Flex Consumption. MCP server (`/mcp`), viewer (`/viewer`), Kolvo procurement board (`/board`). Persona keys `alex` (participant) and `sam`; admin key stays in the app settings |
 
 Model versions are resolved at deploy time (the default GlobalStandard version), so the script
@@ -133,6 +133,7 @@ script adds:
 | Work IQ emulator identity | kolvo project | Foundry User (the board's "Run 02:13" calls `maria-procurement`) |
 | Work IQ emulator identity | Foundry account | Cognitive Services OpenAI User (granted by `Deploy-WorkIQEmulator`) |
 | Deployment identity (if not the lab user) | Foundry account | Foundry User (to build the Kolvo agents through the data plane) |
+| Deployment identity (service principal) | Fabric capacity | Capacity admin (object id), so it can put the workspace on the capacity and tune its Spark settings |
 
 **Why no RBAC administrator role for the lab user?** Challenge 2 asks the lab user to grant
 Maria's agent identity **Foundry Agent Consumer** on the strandvik customer service agent (with
@@ -154,7 +155,7 @@ identity replicates (`PrincipalNotFound`).
 | Foundry Agent Consumer grant to work | about 4 minutes | Until then Maria's call fails with a vague `tool_user_error`. Teach: wait 3 to 5 minutes |
 | Foundry IQ blob knowledge source | about 1 minute | 10 small markdown files, Creating to Active |
 | Knowledge graph source (notebook 02) | a few minutes | Graph extraction with gpt-5.6-luna |
-| Fabric table loads | 20 to 60 seconds per table | HTTP 430 when busy: the notebook waits and retries |
+| Fabric table loads | 20 to 60 seconds per table | HTTP 430 when busy: the notebook waits and retries. A finished load can keep holding Spark cores: cancel it in workspace settings > Data Engineering/Science > Spark settings > Jobs |
 | Monitor > Cost in Foundry | 8 to 24 hours | Use token counts in traces and the evaluation grid on the day |
 
 ## Region choice
@@ -208,9 +209,10 @@ Set once by the lab tenant's Fabric administrator, **Fabric admin portal, Tenant
 - Optional, for the automatic workspace: **Service principals can use Fabric APIs** for the
   platform's deployment identity. Without it the lab user creates the workspace by hand.
 
-Lab users need a Fabric (Power BI) licence: `"groups": ["GHCPUsers", "M365-E5-Users"]` in
-[`lab-defaults.json`](lab-defaults.json) assigns Microsoft 365 E5 (includes Power BI Pro) and a
-GitHub Copilot seat. Participants do not need Codespaces: the hack is browser only. The hack does
+Lab users need no Microsoft 365 or GitHub Copilot licence: `"groups": []` in
+[`lab-defaults.json`](lab-defaults.json). Fabric assigns the free Fabric licence on first sign-in,
+and every Fabric item runs on the lab's own F capacity. Work IQ is the emulator, so no Microsoft 365
+Copilot licence is needed either. Participants do not need Codespaces: the hack is browser only. The hack does
 not provide Codespaces billing. A participant who wants a Codespace creates it on their own fork,
 using their own GitHub account's Codespaces allowance (personal GitHub accounts include free
 Codespaces hours every month), or uses a local clone.
@@ -227,17 +229,20 @@ Codespaces hours every month), or uses a local clone.
 
 Search Basic and the two chat models bind at 10 to 12 labs. The chat models were raised to 200K and 100K because 100K was rate limited during rubric generation and evaluations; if a region has less quota, the deploy moves on to the next preferred region.
 
-## Cost estimate (per lab per day, pay as you go)
+## Cost estimate (per lab per hack day, pay as you go)
 
-| Item | USD per day |
+A hack day runs about 12 hours: the platform provisions the labs around 08:00 and removes them
+around 20:00. Prices are Sweden Central retail prices.
+
+| Item | USD per 12-hour day |
 |------|-------------|
-| Fabric F4, running 24 hours (F2: about 8.6) | about 17.3 |
-| Azure AI Search Basic | about 2.5 |
+| Fabric F4 (4 CU × 0.19 per CU-hour; F2: about 4.6) | about 9.1 |
+| Azure AI Search Basic (0.101 per hour) | about 1.2 |
 | Model tokens (agents, A2A calls, evaluations with the judge model, graph extraction, embeddings) | about 3 to 6 |
-| Application Insights and Log Analytics (traces) | about 0.5 |
+| Application Insights and Log Analytics (traces) | about 0.3 |
 | Storage | under 0.1 |
-| Functions Flex Consumption (one always-ready instance for the Work IQ emulator) | about 1 |
-| **Total** | **about 26** (`estimatedDailyCostsUsd`) |
+| Functions Flex Consumption (one always-ready 2 GB instance for the Work IQ emulator) | about 0.35 |
+| **Total** | **about 15**, budgeted at **20** (`estimatedDailyCostsUsd`) for token-heavy days and labs kept past 20:00 |
 
 Fabric is billed only while running. Coaches can **pause** it outside hack hours (Azure
 portal > Fabric capacity > Pause, or `POST .../capacities/<name>/suspend?api-version=2023-11-01`).

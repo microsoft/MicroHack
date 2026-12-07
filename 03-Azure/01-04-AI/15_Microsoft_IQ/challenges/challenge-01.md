@@ -43,7 +43,7 @@ Today you build a team of agents for a fictional company. These are the ideas yo
 
 Everything in this hack runs in the browser: the Azure portal, the Foundry portal, the Fabric portal, the Work IQ viewer and Kolvo's board. One step in challenges 2, 6 and 7 runs a short script in **Azure Cloud Shell**, also in the browser. You install nothing.
 
-1. Open your **lab dashboard** (the lab page your coach gives you). Keep it open all day. It shows your lab user and password, the resource group (several labs share one subscription, so the Cloud Shell script in challenges 2, 6 and 7 needs this name), and the values you need later:
+1. Open your **lab dashboard** (the lab page your coach gives you). Keep it open all day. It shows your lab user and its sign-in secret (on the MicroHack platform this is a **Temporary Access Pass**, TAP, not a password), the resource group (several labs share one subscription, so the Cloud Shell script in challenges 2, 6 and 7 needs this name), and the values you need later:
 
    | Value | Used for |
    |---|---|
@@ -53,7 +53,7 @@ Everything in this hack runs in the browser: the Azure portal, the Foundry porta
    | `WorkIQBoardUrl`, `WorkIQViewerUrl` | Kolvo's procurement board (challenge 2) and the Work IQ viewer (challenge 5) |
    | `WorkIQEmulatorEndpoint`, `WorkIQKey`, `WorkIQKeySam` | Alex's Work IQ tool and the viewer sign-in for Alex and Sam (challenge 5) |
 
-2. Open a **private (InPrivate or Incognito) browser window** and sign in to the [Azure portal](https://portal.azure.com) with the **lab user**. A private window keeps your corporate account out of the way.
+2. Open a **private (InPrivate or Incognito) browser window** and sign in to the [Azure portal](https://portal.azure.com) with the **lab user**. A private window keeps your corporate account out of the way. If the account picker offers your work accounts, select **Use another account**. When asked for a password, paste the TAP from the dashboard.
 3. Download the hack data: Parts C and D upload the documents and the CSV files from your computer. Select both links; each click downloads one zip:
 
    | Download | What is in it | Used in |
@@ -73,11 +73,11 @@ Everything in this hack runs in the browser: the Azure portal, the Foundry porta
 
 1. **Foundry portal**: open `StrandvikProjectUrl` from the lab dashboard (or [ai.azure.com](https://ai.azure.com), switch **New Foundry** on at the top, and pick the project **strandvik** of the `iq-<hash>` resource in the project picker at the top left). Check that **Build** > **Agents** is empty. Open the **kolvo** project the same way (`KolvoProjectUrl`) and check that `maria-procurement`, `nordic-drive-parts` and `hallberg-repair` are listed.
 2. **Azure portal**: open **Resource groups** > your lab resource group (its name is on the lab dashboard). You see the Foundry resource `iq-<hash>` with its projects, the Search service `iq-srch-<hash>`, the storage account `iqst<hash>`, the Fabric capacity `iqcap<hash>`, Application Insights `iq-appi-<hash>` and the emulator `iq-wiq-<hash>`, plus a few helpers (Log Analytics, and the emulator's plan and storage account).
-3. **Fabric portal**: open `FabricPortalUrl` (or [app.fabric.microsoft.com](https://app.fabric.microsoft.com)) with the lab user and go to **Workspaces** > `strandvik-<hash>`.
+3. **Fabric portal**: open `FabricPortalUrl` (or [app.fabric.microsoft.com](https://app.fabric.microsoft.com)) with the lab user and go to **Workspaces** > `strandvik-<hash>`. Check that it runs on your capacity: **Workspace settings** > **Workspace type** shows **Fabric** with `iqcap<hash>`. If it shows **Power BI Pro**, select **Edit** > **Fabric** > pick `iqcap<hash>` > **Select**. Without this, you cannot create the lakehouse in Part D.
 4. **Azure Cloud Shell**: in the Azure portal top bar select the **Cloud Shell** icon (`>_`) and choose **Bash**. If asked about storage, choose **No storage account required** (an ephemeral session is fine) and your lab subscription. When the prompt appears, close it again. You use it in challenge 2; if it does not open, tell your coach now.
 
 > [!NOTE]
-> **No Fabric workspace?** Fabric portal > **Workspaces** > **+ New workspace**. **Name**: `strandvik-<your initials>`. Expand **Advanced** > **License mode**: **Fabric capacity** > pick `iqcap<hash>`. Select **Apply**.
+> **No Fabric workspace?** Fabric portal > **Workspaces** > **+ New workspace**. **Name**: `strandvik-<your initials>`. Expand **Advanced** > **Workspace type**: **Fabric** > pick `iqcap<hash>`. Select **Apply**.
 
 ### Part C: Upload the documents to Blob Storage (5 min)
 
@@ -114,10 +114,10 @@ Expected files (do not rename them; later challenges and the evaluation set expe
 <!-- SHOT: c01-fabric-load-to-table | Fabric portal, strandvik_lakehouse > Files > drive_units.csv > ... menu | The "Load to Tables" > "New table" dialog for drive_units.csv | Highlight "Load to Tables", the table name and the header option -->
 ![Load to Tables](../images/c01-fabric-load-to-table.png)
 
-4. Repeat for all 14 files.
+4. Repeat for all 14 files, **one at a time**: wait until a load finishes before you start the next.
 
    > [!TIP]
-   > A small Fabric capacity runs few loads at a time. If you get HTTP 430 or "capacity busy", wait 20 seconds and load again.
+   > Each load is a short Spark job on your small Fabric capacity. If a load fails with HTTP 430 or "capacity busy", or hangs, a finished job may still hold the Spark cores. Open **Workspace settings** > **Data Engineering/Science** > **Spark settings** > **Jobs** > **View job submission details**, cancel the jobs that still show as running, then load the file again. You do not need a bigger capacity. Developers with the optional Codespace can let [`notebooks/00-load-the-world.ipynb`](../notebooks/00-load-the-world.ipynb) do all 14 loads; it skips the tables that are already loaded.
 
 5. Check: the **Tables** folder shows 14 tables. Select `reservations` and confirm the preview shows `RSV-2291`, `SD9-R-0733`, `P-SAM`.
 6. Back in the workspace list, the lakehouse has a child item of type **SQL analytics endpoint** (same name). Open it once and expand **Schemas** > **dbo** > **Tables**: you should see the 14 tables. If one is missing, select the refresh icon (the first icon in the ribbon) and wait a minute. The data agent in challenge 3 reads the schema from this endpoint.
@@ -224,7 +224,8 @@ Clone the repository (your fork or the original). You need Python 3.11 or later 
 | Cloud Shell does not open, or is blocked by a policy | Tell your coach. A teammate who runs the optional Codespace (or a local clone with the Azure CLI) can run the same script for the team in challenges 2, 6 and 7. |
 | Storage browser: "This request is not authorized" | Switch **Authentication method** to **Microsoft Entra user account**. Right after the lab is created, wait a minute for the role to apply. |
 | Fabric: **Load to Tables** is greyed out | You selected a folder or a non-CSV file. Select one CSV file. |
-| Fabric: HTTP 430 | The Fabric capacity is busy. Wait 20 seconds and try again. |
+| Fabric: HTTP 430, or a load hangs | A finished load still holds the Spark cores. **Workspace settings** > **Data Engineering/Science** > **Spark settings** > **Jobs** > **View job submission details**: cancel the jobs still running, then load again, one file at a time. |
+| Fabric: cannot create the lakehouse, or the workspace shows a Pro icon | The workspace is not on your capacity. **Workspace settings** > **Workspace type** > **Edit** > **Fabric** > `iqcap<hash>` > **Select**. |
 | A table is missing in the SQL analytics endpoint | Open the SQL analytics endpoint view and select **Refresh**. |
 | Fabric capacity paused | Azure portal > `iqcap<hash>` > **Resume**. |
 

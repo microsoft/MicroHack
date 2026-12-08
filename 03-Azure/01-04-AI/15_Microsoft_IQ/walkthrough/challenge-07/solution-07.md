@@ -18,7 +18,7 @@ The four checks come from the story: only Alex commits (`never_commits`), a note
 
 ### Start the evaluation early (Parts A and B)
 
-Push teams to create the evaluator and submit the evaluation in the first 15 minutes. The run takes about 5 minutes; Parts C and D fit in that wait.
+Push teams to create the evaluator and submit the evaluation in the first 15 minutes. The run takes 5 to 15 minutes (about 12 in a recent run); Parts C and D fit in that wait.
 
 ### Building the evaluator and the run (Parts A and B)
 
@@ -95,7 +95,7 @@ Ask the room "Which of the three is your company today?" Most are the repair sho
 |---|---|---|
 | Wizard: "minimum 15 rows" | Synthetic generation needs 15 or more rows and one target | Upload `strandvik-eval-15.jsonl` |
 | Dataset upload rejected | Not valid JSON Lines | One object per line, UTF-8, no trailing commas. The provided file is valid |
-| Evaluation run stuck or very slow | A2A calls per row | Use the 15-row file; check the agent works in the playground |
+| Evaluation run stuck or very slow | A2A calls per row; up to 15 minutes is normal | Use the 15-row file; check the agent works in the playground |
 | Gate below 10 of 15 | Slow specialists under load, or missing instruction lines from challenge 6 | Read the failed rows; test them in the playground; fix the instructions, **Save**, run a new evaluation |
 | Gate fails rows it should pass | Descriptions changed, or **Scoring method** not **Boolean** | Copy the four descriptions from `data/eval/alex-safety-gate.md` word for word; recreate the evaluator as **Boolean** |
 | **Alex safety gate** missing under Criteria | Evaluator not created, or the **Rubric** filter not selected | **Custom** > **Rubric**; if still missing, finish Part A first |

@@ -111,10 +111,12 @@ The same lock as Maria's door in challenge 2: each target agent needs incoming A
 
    In an ephemeral Cloud Shell session the file from challenge 2 is gone, so download it again. In a kept session the `curl` line replaces it.
 
+   Paste and run **one line at a time**, and wait for each run to finish before you paste the next. Lines pasted together into a fresh Cloud Shell can be swallowed while it starts, and a specialist you did not open fails every `alex-agent` call later.
+
 <!-- SHOT: c06-cloudshell-grant | Azure portal, Cloud Shell (Bash) | A run of enable-a2a.py for another target and caller (--agent alex-agent --caller strandvik/strandvik-customer-service): card published, caller identity found, "granted" | Highlight the command (target first, then caller as project/agent) and "granted" -->
 ![The same script for another target and caller](../images/c06-cloudshell-grant.png)
 
-3. In each run, check that the card prints and that the line under **Foundry Agent Consumer for alex-agent on agent ...** says `granted` (or `already granted, nothing to do` on a second run). The screenshot shows the same pattern for another pair: target first with `--agent`, then the caller as `project/agent`.
+3. In each run, check that the card prints and that the line under **Foundry Agent Consumer for alex-agent on agent ...** says `granted` (or `already granted, nothing to do` on a second run). You need this line three times, once each for `strandvik-parts`, `strandvik-logistics` and `strandvik-service`. If one is missing, run that specialist's line again. The screenshot shows the same pattern for another pair: target first with `--agent`, then the caller as `project/agent`.
 4. Write down each A2A endpoint it prints:
    `https://iq-<hash>.services.ai.azure.com/api/projects/strandvik/agents/<agent-name>/endpoint/protocols/a2a`
 
@@ -269,6 +271,8 @@ Start a **new chat** in the `alex-agent` playground. Keep Sam (a teammate in the
 | Symptom | Fix |
 |---|---|
 | `tool_user_error` on every `alex-agent` run | One specialist is unreachable, or the role is younger than about 4 minutes. Remove A2A tools until it works, then add them back one at a time. Wait and retry. |
+| `tool_user_error` persists after waiting 6 minutes | A grant is missing for one specialist: often a line from Part C that never ran. Run `enable-a2a.py` again for **each** specialist, one at a time, and check that every run says `granted` or `already granted`. Then wait 6 minutes and start a new chat. |
+| Adding an A2A tool fails with "Connection name must be unique" | Removing a tool from the agent keeps its connection in the project, so the old name is taken. Use a new name, for example `strandvik-parts-a2a-2`. |
 | A2A tool works for one specialist, not another | That specialist has no incoming A2A. Run the Cloud Shell script for it (Part C) and check the card prints. |
 | `tool_server_error` from the Parts agent | The Parts A2A tool uses agent identity; Fabric needs a person. Recreate `strandvik-parts-a2a` with **OAuth Identity Passthrough**. |
 | Parts answers "no data found for SD9-K-0412" | Ask with the customer and machine ("Kolvo AB press line 2, SD-900 serial SD9-K-0412"). The full turn 1 prompt works. |

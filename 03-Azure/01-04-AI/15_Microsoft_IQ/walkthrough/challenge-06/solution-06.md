@@ -73,6 +73,8 @@ Final confirmation from Alex by 07:30.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `tool_user_error` on every `alex-agent` run | One specialist unreachable, `alex-agent` lacks the role, or the role is younger than 4 minutes | Remove A2A tools until it works, add back one at a time; check the script output (`granted` for each specialist); wait |
+| `tool_user_error` persists after 6 minutes | One of the three script runs never executed (several lines pasted at once into a fresh Cloud Shell), so one specialist has no incoming A2A or no grant | Re-run `enable-a2a.py` for each specialist, one line at a time, until all three say `granted` or `already granted`; wait 6 minutes; new chat. In a recent run this was the whole cause of a long detour |
+| "Connection name must be unique" when adding an A2A tool | Removing a tool keeps its RemoteA2A connection in the project | Use a new name (for example `strandvik-parts-a2a-2`) |
 | A2A tool works for one specialist, not another | That specialist has no incoming A2A | Run `enable-a2a.py --agent <specialist> --caller strandvik/alex-agent --resource-group <your lab resource group>` for it; check the card prints |
 | `tool_server_error` from the Parts agent | The Parts A2A tool uses agent identity; Fabric needs a person | Recreate `strandvik-parts-a2a` with **OAuth Identity Passthrough** |
 | Parts answers "no data found for SD9-K-0412" | The question named only the serial | Ask with customer and machine; the full turn 1 prompt works |

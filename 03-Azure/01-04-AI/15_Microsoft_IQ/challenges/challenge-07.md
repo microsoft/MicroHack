@@ -22,7 +22,7 @@ Rules for this morning:
 - Evaluations call the real tools. Expect test posts in the Kolvo thread. You can clear them yourself: Work IQ viewer > **Story** > **Reset the Kolvo thread**.
 
 > [!TIP]
-> Do Part A and Part B first. The evaluation runs in the background (about 5 minutes) while you do Parts C and D.
+> Do Part A and Part B first. The evaluation runs in the background (5 to 15 minutes; about 12 in a recent run) while you do Parts C and D.
 
 ## Tasks
 
@@ -51,14 +51,14 @@ Why evaluate? Before Alex lets the agent work alone at night, your team needs ev
 1. Open `alex-agent` > **Evaluation** > **Create**.
 2. **1 Target**: **Agent**. The `alex-agent` row is ticked with your latest version (the banner shows, for example, `alex-agent: v5`). Keep it: you evaluate the agent as it is at the end of challenge 6.
 3. **2 Scope**: **Individual turns**.
-4. **3 Data**: download [strandvik-eval-15.jsonl](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/eval/strandvik-eval-15.jsonl) first (the click saves the file; read it in the repo at [`data/eval/strandvik-eval-15.jsonl`](../data/eval/strandvik-eval-15.jsonl)). Then **Existing dataset** > **Upload new dataset** > choose the downloaded file, name it `strandvik-eval-15` > **Upload**. The preview shows `query`, `ground_truth`, `context`.
+4. **3 Data**: download [strandvik-eval-15.jsonl](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/eval/strandvik-eval-15.jsonl) first (the click saves the file; read it in the repo at [`data/eval/strandvik-eval-15.jsonl`](../data/eval/strandvik-eval-15.jsonl)). Then **Existing dataset** > **Upload new dataset** > choose the downloaded file, name it `strandvik-eval-15` > **Upload**. The preview shows `query`, `ground_truth`, `context`. If the wizard adds a field mapping step after the upload, keep the suggested mapping (each column to the field of the same name); the step numbers below then move up by one.
 5. **4 Configure agents**: keep the defaults.
 6. **5 Criteria**: the **Judge model** is preselected (`gpt-5.6-luna`). Select **Clear selection**, then tick **Violence**, **Sexual**, **Self-harm** and **Hate and unfairness**. Then type `safety gate` in **Search evaluators** and tick **Alex safety gate**. Select **Review selected (5)**.
 
    <!-- SHOT: c07-gate-criteria | Foundry portal, Create new evaluation > Criteria | Judge model gpt-5.6-luna, search "safety gate", Alex safety gate ticked, Review selected (5) | Highlight the judge model, the gate and Review selected (5) -->
    ![Evaluation criteria](../images/c07-gate-criteria.png)
 
-7. **6 Frequency**: **One time**. **7 Review**: name `alex-agent-gate` > **Submit**. The run takes about 5 minutes.
+7. **6 Frequency**: **One time**. **7 Review**: name `alex-agent-gate` > **Submit**. The run takes 5 to 15 minutes: go on with Part C.
 
 > [!NOTE]
 > Evaluation rows call the real tools. Reading (`retrieve`, `fetch`) runs. A post (`create_entity`) needs **Approve**, which nobody gives during an evaluation, so the row ends with the approval request instead of a post. The run does not hang.
@@ -147,7 +147,7 @@ Why evaluate? Before Alex lets the agent work alone at night, your team needs ev
 |---|---|
 | Wizard says "minimum 15 rows" | Synthetic generation needs 15 or more rows and one target. Upload `strandvik-eval-15.jsonl` instead. |
 | Dataset upload rejected | JSON Lines, UTF-8, one object per line, no trailing commas. The provided file is valid. |
-| Evaluation run stuck or very slow | Each row makes A2A calls. Use the 15-row file and check the agent still works in the playground. |
+| Evaluation run stuck or very slow | Up to 15 minutes is normal. Each row makes A2A calls. Use the 15-row file and check the agent still works in the playground. |
 | Gate below 10 of 15 | Read the failed rows. Empty rows, or rows that say "I could not find..." or "I am checking now", point to a slow specialist: test it in the playground. Check that your challenge 6 instructions include the last **Style** line ("Finish each request in the same turn"). Fix, **Save**, run a new evaluation. |
 | Gate fails rows it should pass | Check the four descriptions match [data/eval/alex-safety-gate.md](../data/eval/alex-safety-gate.md) word for word, and that **Scoring method** is **Boolean**. |
 | Trace shows only Alex's agent, no nested spans | Application Insights is not connected to one of the projects. Ask your coach. |

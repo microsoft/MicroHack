@@ -4,6 +4,9 @@ This runbook covers the FY27 EMEA Cloud & AI Hackathons program described in the
 
 ## Current verified state
 
+> [!IMPORTANT]
+> Challenges 5 and 7 now run on **one shared AKS platform per event** instead of one AKS cluster, K3s VM and Bastion per participant. See [Shared Challenge 5/7 platform](#shared-challenge-57-platform). The dated evidence below predates that change; its participant K3s and region-fallback findings describe the old design.
+
 Hosted provisioning automates LocalBox deployment, nested readiness, preparation
 and infrastructure health before shared and participant stages. Event leads do
 not routinely log into LocalBox-Client or invoke preparation. This does **not**
@@ -23,7 +26,7 @@ event completed successfully:
 This is **reuse/recovery evidence**, not an uninterrupted first-attempt cold
 deployment or a new cold-provisioning time estimate. Earlier runs ended at 22/25.
 An unchanged ARM redeployment had reused the three failed extension results;
-the [targeted recovery procedure](#retry-a-failed-install-k3s-extension) caused new
+the targeted K3s extension recovery procedure (removed with the per-participant K3s VM) caused new
 executions, each successful on installer attempt 1/3. The original download logs
 do not establish whether Azure networking or remote binary availability caused
 the failures.
@@ -62,14 +65,14 @@ validate recovery end to end. It does not change the earlier event's successful 
 
 When automatic provisioning is not scheduled, use the Console's **Create Users**, content-pack license defaults and **Deploy Lab Environment** lifecycle in order. Investigate failures before continuing; do not compensate by running subscription-wide manual utilities.
 
-For participant K3s installation failures, follow [event-lead troubleshooting](#retry-a-failed-install-k3s-extension) before retrying the Console deployment.
+If the lab dashboard shows **Shared AKS Status: Not ready**, follow [Rerun the shared Challenge 5/7 platform](#rerun-the-shared-challenge-57-platform) before the event.
 
 ## One LocalBox per event
 
 Re-import the content pack after updating it. The Console discovers
 [global-event-deploy.ps1](../../labautomation/global-event-deploy.ps1) beside the
 participant hook and requires `estimatedGlobalDeploymentDailyCostsUsd` to be
-**greater than 5**. This pack sets it to **USD 110/day**, with the per-subscription
+**greater than 5**. This pack sets it to **USD 200/day** (LocalBox plus the shared Challenge 5/7 cluster), with the per-subscription
 shared infrastructure estimate set to **0**. A missing/mismatched global signature
 or a cost of 5 or less causes the Console to skip the hook and log a warning;
 verify the global deployment job actually ran before continuing.
@@ -110,8 +113,8 @@ subnet, Bastion public IP or Bastion NSG. Keep this file beside
 entry point delegates to the same deployer. Other Jumpstart templates and runtime
 artifacts still come from the selected upstream revision.
 
-This change applies only to **LocalBox**. Challenge 7's separate Bastion remains
-**Standard** because its K3s workflow requires `az network bastion tunnel`.
+This change applies only to **LocalBox**. Challenge 7 no longer uses a Bastion:
+participants reach their virtual clusters through `kubectl port-forward`.
 Developer avoids dedicated Bastion provisioning, but neither a deployment-time
 improvement nor elimination of Azure service errors is guaranteed.
 
@@ -155,6 +158,54 @@ subscriptions are not moved or deleted automatically. Review their dependencies
 and arrange explicit cleanup separately. Keep the global environment until all
 participant VMs are removed, then verify Console teardown removes it.
 
+## Shared Challenge 5/7 platform
+
+The same global hook deploys **one AKS cluster for the whole event** before
+LocalBox (it takes minutes, LocalBox takes hours). Participant labs deploy no
+VMs: `deploy-lab.ps1` only assigns lab RBAC and publishes the participant's
+namespace names, so it needs no VM quota.
+
+What the hook does, in order, with timestamps in the job log:
+
+1. **Compute preflight.** Each pool tries the sizes in
+   [`compute-candidates.json`](../../labautomation/compute-candidates.json)
+   region by region (preferred locations first, then EU/EEA and UK fallbacks)
+   and prints a table with one row per candidate: `selected`, `not offered`,
+   `restricted` (for example `NotAvailableForSubscription`), `quota short` (with
+   available and needed vCPUs) or `region rejected` (ARM validation, such as
+   "not accepting new customers"). If no region fits, it requests quota once in
+   the best candidate and reports the result.
+2. **Deploy** [`shared-platform.bicep`](../../labautomation/shared-platform.bicep)
+   into `rg-sovereign-shared` in the lowest-GUID subscription: Entra ID only,
+   Azure RBAC, Azure Policy pod security baseline (Deny), a tainted confidential
+   pool and an autoscaling general pool sized from the participant count.
+3. **Grant access** per participant: Cluster User and Reader, and Azure
+   Kubernetes Service RBAC Writer on `lab-<id>`, `lab-<id>-azure` and
+   `lab-<id>-edge` only.
+4. **Prepare the cluster** with `az aks command invoke` in batches of ten: the
+   `cc-system` attestation agent, the namespaces with quota and network policy,
+   and two pinned vCluster releases per participant. The log ends with
+   `Shared platform ready for N of M participants`.
+
+Every participant receives **Shared AKS Cluster**, **Shared AKS Resource Group
+ID** and **Shared AKS Status**; each lab receives its three namespace names.
+The platform is shared, so **do not delete it until the event ends**.
+
+**Failure is not fatal.** If the platform fails, the hook still deploys LocalBox
+and participants see **Shared AKS Status: Not ready**; they can work on
+Challenges 1 to 4 and 6 meanwhile. See
+[Rerun the shared Challenge 5/7 platform](#rerun-the-shared-challenge-57-platform).
+
+**Coach access.** The deploying identity gets Azure Kubernetes Service RBAC
+Cluster Admin. Give coaches the same role on the cluster if they need to inspect
+participant namespaces; participants never get it.
+
+**Isolation model.** Participants cannot read or change other namespaces,
+`cc-system`, their quota or their namespace's Pod Security labels, and cannot run
+privileged pods or host paths. They can delete their own network policy, which
+only exposes their own namespace. Inside their virtual clusters they are cluster
+administrators; every pod still lands in their host namespace under the same
+guardrails.
 ## Defender for Servers configuration and costs
 
 The [global hook](../../labautomation/global-event-deploy.ps1) calls
@@ -783,16 +834,17 @@ an installed extension, a resource-count check or admin kubeconfig access.
   event time zone. A TAP issued for the workshop date may not work the day before.
   Arrange an authorized test credential/window; after an approved schedule change,
   save it and select **Update TAPs**. Do not include credential values in evidence.
-- Smoke-test at least one Spain Central and one West US 2 participant when both
-  regions are used, including sign-in, the Challenge 7 Bastion/K3s path and actual
-  AKS access. Include a participant in a different subscription from LocalBox.
+- Smoke-test one participant in a different subscription from LocalBox and the
+  shared cluster: sign-in, Challenge 5 (both public URLs and an **Attest** result
+  with `azure-compliant-cvm`) and Challenge 7 Task 1 (both site tunnels return
+  `ok`).
 - Complete the [Defender readiness checklist](../localbox/manual-preparation.md#defender-for-servers-readiness-organizer),
   including actual device reporting and recommendation/assessment visibility.
 - Verify intended lab users/coaches belong to the Console group and test a real
   participant's Entra-authenticated proxy and private application port-forward.
 - Complete the [participant VM exercise](../localbox/manual-preparation.md#step-6-test-the-environment)
   in the assigned participant scope. Rehearse planned nested-VM concurrency and
-  capacity; successful AKS/K3s provisioning is not evidence of LocalBox workload capacity.
+  capacity; a ready shared platform is not evidence of LocalBox workload capacity.
 - Preserve the [manual preparation guide](../localbox/readme.md) for BYOS and
   deliberate recovery only. Do not run it concurrently with hosted automation.
 
@@ -806,12 +858,12 @@ invokes AKS and MetalLB preparation inside the Client after nested readiness.
 
 ### Participant regions and exercise policies
 
-The default participant candidate order is Spain Central/v5, Sweden Central/v5,
-Spain Central/v6, then Sweden Central/v6. Event-specific SKU/quota restrictions
-can require other configured candidates. West US 2 was used for five participants
-in the 9 November validation; it is a **synthetic-lab capacity workaround, not
-EU data residency**. Do not add it to sovereignty policy examples as an approved
-European region.
+The shared Challenge 5/7 cluster uses the event's preferred locations first, then
+the EU/EEA and UK fallbacks in [`compute-candidates.json`](../../labautomation/compute-candidates.json).
+Participant labs no longer select a region for compute. West US 2, used for five
+participants in the 9 November validation of the old design, is not a candidate:
+it was a **synthetic-lab capacity workaround, not EU data residency**. Do not add
+it to sovereignty policy examples as an approved European region.
 
 - Challenge 1's example allowlist includes four European regions and the
   Australia East lab exception, **not Spain Central or West US 2**.
@@ -825,8 +877,8 @@ European region.
   A resource group's metadata location does not require every resource to use
   that location. Keep the Key Vault and storage account colocated.
 - Challenge 4 retains **`LOCATION=northeurope`** for the validated confidential
-  ACI comparison. Challenges 5/7 use the actual provided AKS/K3s resources;
-  their region does not change Challenge 4's setting.
+  ACI comparison. Challenges 5/7 use the shared cluster in its own region;
+  that region does not change Challenge 4's setting.
 - Challenge 6 uses the shared LocalBox custom location. Its registration
   defaults to **Australia East** independently of the Azure host and participant
   regions; see the [registration-region guidance](#localbox-registration-region-and-location-policies).
@@ -835,7 +887,7 @@ European region.
   Escalate those denials to the policy owner rather than disabling governance.
 
 For an existing event, normally retain the original preferred-region order.
-Participant quota recovery pins the saved region/SKU. Hosted-tag setup now reads
+The shared cluster is never relocated on rerun. Hosted-tag setup now reads
 and preserves the existing policy assignment's identity location independently
 of the preferred host region; lookup failures stop setup rather than treating
 the assignment as absent. This prevents the earlier
@@ -952,153 +1004,25 @@ The [platform contract](../../../../../99-MicroHack-Template/labautomation/READM
 
 ## Event-lead troubleshooting
 
-### Retry a failed install-k3s extension
+### Rerun the shared Challenge 5/7 platform
 
-**Symptom:** a participant deployment fails with `VMExtensionProvisioningError`
-on `install-k3s`, often with `[ERROR] Download failed`. AKS and the K3s VM can
-already exist even though the participant job failed.
+**Symptom:** **Shared AKS Status** is `Not ready`, or `Ready for N of M`
+participants, or the job log has a `Shared Challenge 5/7 platform is not ready`
+warning.
 
-An unchanged Custom Script Extension does not necessarily execute again when
-Console resubmits the ARM template. Azure can report the **previous failure**:
-a new ARM deployment timestamp is not evidence of a new download attempt.
-In the observed recovery, all three failed extensions retained their original
-execution records until explicitly force-rerun; all three then installed
-successfully on the first attempt.
+1. Read the preflight table and the last error in the global job log.
+   `restricted` needs a subscription access request, `quota short` a quota
+   request, `region rejected` another region; add approved regions to the
+   event's preferred locations or sizes to `compute-candidates.json`.
+2. Rerun the event deployment. The global hook reuses LocalBox and the existing
+   cluster: it never relocates the cluster or changes its VM sizes, re-applies
+   participant access and converges every participant's namespaces and virtual
+   clusters. Labs listed as not ready in the log are retried.
+3. Confirm the job log ends with `Shared platform ready for M of M participants`,
+   then smoke-test one participant as described in [remaining event validation](#remaining-event-validation).
 
-A download failure alone does not distinguish Azure networking from GitHub/CDN
-availability. Inspect the error first. The procedure below reruns the existing
-extension; it does not fix a persistent network, configuration or policy problem.
-
-#### 1. Identify and inspect one failed participant
-
-Wait for the current Console deployment to finish. Do not race an active
-deployment or rerun healthy participants. Use an authenticated **Azure CLI in
-Bash**, with permission to read/update VM extensions and invoke VM Run Command
-on the affected participant VM, such as Virtual Machine Contributor scoped to
-that participant resource group. No VM administrator password is needed.
-
-Copy the subscription, resource group and VM name from the failed deployment
-and confirm they belong to the intended participant. Run the following blocks
-in the same Bash session, once per failed VM; do not target LocalBox-Client.
-
-```bash
-set -euo pipefail
-
-SUBSCRIPTION_ID='<participant-subscription-id>'
-RESOURCE_GROUP='rg-labuser-<number>'
-VM_NAME='vm-k3s-<suffix>'
-EXTENSION_NAME='install-k3s'
-
-extension_id="/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RESOURCE_GROUP/providers/Microsoft.Compute/virtualMachines/$VM_NAME/extensions/$EXTENSION_NAME"
-extension_uri="https://management.azure.com$extension_id?api-version=2024-11-01"
-
-az vm extension show \
-  --subscription "$SUBSCRIPTION_ID" --resource-group "$RESOURCE_GROUP" \
-  --vm-name "$VM_NAME" --name "$EXTENSION_NAME" --instance-view \
-  --query '{state:provisioningState,status:instanceView.statuses}' \
-  --output json --only-show-errors
-```
-
-Confirm that the error is the K3s installation failure you intend to retry.
-For recurring failures, preserve the extension output and guest log timestamps;
-the original installer may not include the underlying HTTP status.
-
-#### 2. Force one execution without replacing the configuration
-
-This PATCH changes **only `forceUpdateTag`**. It preserves the extension's
-public/protected settings and does not recreate the VM, AKS or LocalBox. The
-existing installation script can restart K3s if it is already installed, so
-limit this action to the failed extension being repaired.
-
-```bash
-identity="$(az rest --subscription "$SUBSCRIPTION_ID" --method get \
-  --url "$extension_uri" \
-  --query "join('|', [properties.provisioningState, properties.publisher, properties.type])" \
-  --output tsv --only-show-errors)"
-
-if [[ "$identity" != 'Failed|Microsoft.Azure.Extensions|CustomScript' ]]; then
-  printf 'STOP: expected a failed Microsoft CustomScript extension, got: %s\n' "$identity" >&2
-  exit 1
-fi
-
-force_tag="event-lead-k3s-retry-$(date -u +%Y%m%dT%H%M%SZ)-$RANDOM"
-az rest --subscription "$SUBSCRIPTION_ID" --method patch \
-  --url "$extension_uri" \
-  --body "{\"properties\":{\"forceUpdateTag\":\"$force_tag\"}}" \
-  --query '{state:properties.provisioningState,forceUpdateTag:properties.forceUpdateTag}' \
-  --output json --only-show-errors
-
-if ! az vm extension wait \
-  --subscription "$SUBSCRIPTION_ID" --resource-group "$RESOURCE_GROUP" \
-  --vm-name "$VM_NAME" --name "$EXTENSION_NAME" \
-  --updated --interval 15 --timeout 2400 --only-show-errors; then
-  az vm extension show \
-    --subscription "$SUBSCRIPTION_ID" --resource-group "$RESOURCE_GROUP" \
-    --vm-name "$VM_NAME" --name "$EXTENSION_NAME" --instance-view \
-    --query '{state:provisioningState,status:instanceView.statuses}' \
-    --output json --only-show-errors
-  printf 'STOP: rerun failed or timed out. Inspect its status before taking further action.\n' >&2
-  exit 1
-fi
-
-az vm extension show \
-  --subscription "$SUBSCRIPTION_ID" --resource-group "$RESOURCE_GROUP" \
-  --vm-name "$VM_NAME" --name "$EXTENSION_NAME" --instance-view \
-  --query '{state:provisioningState,forceUpdateTag:forceUpdateTag,status:instanceView.statuses}' \
-  --output json --only-show-errors
-```
-
-The initial `Updating` response means only that Azure accepted the request.
-Require the final extension state **Succeeded**. The wait is bounded to
-40 minutes; a timeout does not cancel the extension. Do not submit another
-force-rerun while it is still running.
-
-#### 3. Verify K3s readiness
-
-Run this read-only check on the same VM:
-
-```bash
-az vm run-command invoke \
-  --subscription "$SUBSCRIPTION_ID" --resource-group "$RESOURCE_GROUP" \
-  --name "$VM_NAME" --command-id RunShellScript \
-  --scripts '
-set -eu
-systemctl is-active k3s
-systemctl is-enabled k3s
-timeout 45s k3s kubectl wait --for=condition=Ready nodes --all --timeout=30s --request-timeout=10s
-timeout 20s k3s kubectl get nodes --request-timeout=15s
-echo K3S_RECOVERY_VERIFIED
-' \
-  --query 'value[].message' --output json --only-show-errors
-```
-
-Require **active**, **enabled**, the expected VM's node **Ready**, and the final
-**K3S_RECOVERY_VERIFIED** marker without script errors. Run Command's outer
-`Enable succeeded` message alone is not proof that its script succeeded.
-If verification fails, investigate that VM rather than restarting the whole event.
-
-#### 4. Retry Console only after the affected VMs are healthy
-
-Re-import the content revision containing the reuse-aware quota checks before
-retrying. Keep the **same event, subscription assignments and preferred-region
-order**. In particular, changing the first preferred region can conflict with
-an existing global policy assignment's managed-identity location.
-
-Then retry the Console deployment so the failed participants can finish
-**RBAC assignment and credential publication**. Neither extension recovery nor
-Run Command publishes the missing K3s credentials or changes historical failed
-ARM deployment records to successful.
-
-A full Console retry is not a failed-participant-only resume: it runs global
-LocalBox checks, shared preparation and participant jobs again. Existing
-LocalBox is reused, and participant resources normally receive incremental
-updates. The region-fallback helper can still recycle resource groups for
-other retryable errors; do not delete resources or broaden recovery merely to
-clear a K3s extension failure.
-
-References: [Custom Script Extension for Linux](https://learn.microsoft.com/azure/virtual-machines/extensions/custom-script-linux)
-and [VM extension update / forceUpdateTag](https://learn.microsoft.com/rest/api/compute/virtual-machine-extensions/update).
-
+For a self-hosted event, rerun [`deploy-shared-platform.ps1`](../manual-setup/shared-platform/deploy-shared-platform.ps1)
+with the same participant list.
 ### Retry a failed MDE.Windows extension
 
 The guest run waits in phase `ReferenceVmOnboarding` until `sov-ref-vm` is

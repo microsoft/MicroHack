@@ -5,9 +5,19 @@
 ## Objective
 
 Deploy and validate the Azure Voting App and runtime attestation UI on the
-provided AKS cluster shared with Challenge 7. Console provisions two Ubuntu
-AMD SEV-SNP nodes labelled `workload=confidential`. This script deploys only
-applications and never creates, scales or deletes the cluster or its pools.
+event's **shared AKS cluster**. The facilitator provisions one cluster for the
+whole event with a pool of Ubuntu AMD SEV-SNP nodes labelled
+`workload=confidential`. You work in **your own namespace** on it, with Azure
+RBAC Writer rights there only. The script deploys only applications and never
+creates, scales or deletes the cluster or its pools.
+
+How attestation works on a shared cluster: reading a node's vTPM needs a
+privileged pod. Participants never run one (your namespace enforces Pod
+Security **baseline**). Instead, the facilitator runs one attestation agent per
+confidential node in `cc-system`. Your unprivileged attestation UI asks the
+agent **on its own node** for a fresh token; the agent's Service uses
+`internalTrafficPolicy: Local`, so the token always describes the node your pod
+runs on.
 
 > [!IMPORTANT]
 > **Execution environment.** Use your [Sovereign Cloud Codespace](https://github.com/microsoft/MicroHack/blob/main/03-Azure/01-03-Infrastructure/01_Sovereign_Cloud/Readme.md#recommended-environment-github-codespaces), as in Challenge 4. Open a new terminal and run `pwsh` to enter **PowerShell 7**. Azure CLI and `kubectl` are already installed. A local PowerShell 7+ session with the same tools is an alternative.
@@ -16,11 +26,9 @@ applications and never creates, scales or deletes the cluster or its pools.
 
 - The [general MicroHack prerequisites](https://github.com/microsoft/MicroHack/blob/main/03-Azure/01-03-Infrastructure/01_Sovereign_Cloud/Readme.md#general-prerequisites).
 - PowerShell 7 or later (included in the Sovereign Cloud Codespace).
-- Azure CLI signed in to the target subscription.
-- Contributor access to the attendee resource group.
-- A provided AKS cluster and `cvmnodepool` with two Ubuntu `Standard_DC2as_v5/v6` nodes. The four confidential vCPUs are already allocated; application deployment needs no additional free VM quota.
-- Permission to retrieve AKS credentials and deploy workloads/public LoadBalancer services in `challenge-05`.
-- `kubectl` installed on PATH.
+- Azure CLI signed in with your lab account.
+- The **Shared AKS Cluster**, **Shared AKS Resource Group ID** and **Challenge 5 Namespace** values from your lab dashboard. The shared confidential pool (`cvmnodepool`) is already running; application deployment needs no VM quota.
+- `kubectl` and `kubelogin` on PATH (both included in the Codespace). The shared cluster accepts Microsoft Entra ID sign-in only.
 
 The current confidential AKS capability is GA. The old `aks-preview` extension
 and `AzureLinuxCVMPreview` feature registration are not used.
@@ -33,6 +41,7 @@ az login --use-device-code --tenant '<your-tenant-id>'
 az account set --subscription '<your-subscription-id>'
 az account show --query "{sub:name, id:id, tenant:tenantId}" --output table
 kubectl version --client
+kubelogin --version
 ```
 
 > [!NOTE]
@@ -63,8 +72,9 @@ az aks list --output table
 > [when Confidential VM Orchestrator is required](https://github.com/microsoft/MicroHack/blob/main/03-Azure/01-03-Infrastructure/01_Sovereign_Cloud/walkthrough/challenge-05/CVM-ORCHESTRATOR.md).
 
 > [!IMPORTANT]
-> This cluster is shared with Challenge 7. Cleanup removes only Challenge 5's
-> named applications. Do not delete the cluster or node pools between challenges.
+> The cluster is shared by every participant and by Challenge 7. You can only
+> change your own namespace. Cleanup removes only Challenge 5's named
+> applications.
 
 ## Task 1: Configure the MicroHack environment
 
@@ -82,22 +92,25 @@ Set-Location ../challenge-05
 
 Otherwise, navigate to `03-Azure/01-03-Infrastructure/01_Sovereign_Cloud/walkthrough/challenge-05` within your local checkout. Stay in this directory for the commands below.
 
-Set the **Sovereign Lab AKS Cluster** name from Console's Credentials tab. For
-manual delivery, use the shared lab template's `aksClusterName` output.
-Use your **exact assigned resource-group name**, including the `rg-` prefix
-(for example, `rg-labuser-0024`), not just your attendee ID.
+Set the values from your lab dashboard. The **Shared AKS Resource Group ID**
+looks like `/subscriptions/<id>/resourceGroups/rg-sovereign-shared`; it can be in
+a different subscription from your own resource group. For manual delivery, use
+the values the facilitator printed with `deploy-shared-platform.ps1`.
 
 ```powershell
-$env:RESOURCE_GROUP = "rg-labuser-0024" # Replace with your exact assigned resource-group name
-$env:AKS_CLUSTER = "<Sovereign Lab AKS Cluster>"
-az aks show --resource-group $env:RESOURCE_GROUP --name $env:AKS_CLUSTER --query '{name:name,location:location,state:provisioningState}' --output table
+$sharedRg = "<Shared AKS Resource Group ID>"
+$env:AKS_SUBSCRIPTION = ($sharedRg -split '/')[2]
+$env:AKS_RESOURCE_GROUP = ($sharedRg -split '/')[4]
+$env:AKS_CLUSTER = "<Shared AKS Cluster>"
+$env:LAB_NAMESPACE = "<Challenge 5 Namespace>"   # lab-xxxxxxxx
+az aks show --subscription $env:AKS_SUBSCRIPTION --resource-group $env:AKS_RESOURCE_GROUP --name $env:AKS_CLUSTER --query '{name:name,location:location,state:provisioningState}' --output table
 ```
 
 > [!NOTE]
 > These are PowerShell environment variables (`$env:` prefix). Alternatively,
-> pass `-ResourceGroup` and `-ClusterName`. `-ConfidentialNodePool` defaults to
-> `cvmnodepool`. The cluster's actual region is used; Challenge 4's ACI
-> `LOCATION=northeurope` does not change the provided AKS cluster's location.
+> pass `-Subscription`, `-ResourceGroup`, `-ClusterName` and `-Namespace`.
+> `-ConfidentialNodePool` defaults to `cvmnodepool`. The cluster's actual
+> region is used; Challenge 4's ACI `LOCATION=northeurope` does not change it.
 
 ## Task 2: Run the automated deployment
 
@@ -109,10 +122,10 @@ From the `walkthrough/challenge-05` directory containing [Deploy-VotingAppCC.ps1
 
 The script automatically:
 
-1. Validates the existing cluster and its two-node Ubuntu confidential pool.
-2. Retrieves credentials into a temporary kubeconfig with an explicit context, leaving your default context unchanged.
-3. Creates/reuses the owned `challenge-05` namespace without Istio injection, separate from Challenge 7's Radius namespaces.
-4. Deploys the voting applications and attestation ConfigMap/UI in that namespace.
+1. Validates the shared cluster and its Ubuntu AMD SEV-SNP confidential pool.
+2. Retrieves credentials into a temporary kubeconfig with an explicit context, converts it to Microsoft Entra ID sign-in with `kubelogin`, and leaves your default context unchanged.
+3. Checks that you can deploy into your namespace.
+4. Deploys the voting applications and the unprivileged attestation ConfigMap/UI there. The confidential pool is tainted, so the front end and the UI carry a matching toleration.
 5. Waits for rollouts and LoadBalancer IP addresses, then removes the temporary kubeconfig.
 
 > [!NOTE]
@@ -122,22 +135,28 @@ The script automatically:
 > front-end smoke test up to 30 times, so early "not responding yet" messages
 > are expected rather than a failure.
 
-A successful run prints both public URLs. The attestation pod requires privileged
-TPM access, so use only the dedicated lab cluster. Namespace separation prevents
-naming and cleanup collisions, not a security boundary against privileged pods.
+A successful run prints both public URLs. Your namespace allows two
+LoadBalancer services, exactly the two this challenge creates.
 
 ## Task 3: Verify workload placement
 
 ```powershell
-$context = "challenge-05-$((az account show --query id -o tsv).Trim())-$env:AKS_CLUSTER"
-az aks get-credentials --resource-group $env:RESOURCE_GROUP --name $env:AKS_CLUSTER --context $context --overwrite-existing
-kubectl --context $context -n challenge-05 get nodes --show-labels
-kubectl --context $context -n challenge-05 get pods --output wide
-kubectl --context $context -n challenge-05 get deployment azure-vote-front --output jsonpath='{.spec.template.spec.nodeSelector}'
+$context = "challenge-05-$env:AKS_CLUSTER"
+az aks get-credentials --subscription $env:AKS_SUBSCRIPTION --resource-group $env:AKS_RESOURCE_GROUP --name $env:AKS_CLUSTER --context $context --overwrite-existing
+kubelogin convert-kubeconfig --login azurecli
+kubectl --context $context get nodes -l workload=confidential --show-labels
+kubectl --context $context -n $env:LAB_NAMESPACE get pods --output wide
+kubectl --context $context -n $env:LAB_NAMESPACE get deployment azure-vote-front --output jsonpath='{.spec.template.spec.nodeSelector}'
 ```
 
 Confirm that `azure-vote-front` and `cc-attest` run on nodes with the
-`workload=confidential` label. The Redis back end may run on the system pool.
+`workload=confidential` label. The Redis back end runs on the general pool.
+You can read node labels but no other participant's namespace:
+
+```powershell
+kubectl --context $context auth can-i list pods --all-namespaces   # no
+kubectl --context $context -n $env:LAB_NAMESPACE auth can-i create deployments   # yes
+```
 
 ## Task 4: Exercise the applications
 
@@ -161,29 +180,33 @@ displays the verified token:
 > hardware evidence that MAA verified. Seeing `azurevm` as the outer type is
 > expected on AKS confidential nodes - check the inner block for `sevsnpvm`.
 
-The attestation pod reads the node vTPM through `/dev/tpmrm0`, calls MAA, and
-renders the signed claims. In production, a relying application should validate
-the token signature, issuer, nonce, and required claims before releasing data.
+Your attestation UI forwards each request to the agent on its own node. The
+agent reads that node's vTPM through `/dev/tpmrm0`, calls MAA, and returns the
+signed token; the UI checks that the agent's node matches its own before
+rendering the claims. In production, a relying application should validate the
+token signature, issuer, nonce, and required claims before releasing data.
 
 ## Troubleshooting
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| Expected two ready Ubuntu nodes | The shared pool is outdated or provisioning is incomplete. | Ask the facilitator to align the pool. Do not create another cluster. |
+| Expected a ready Ubuntu AMD SEV-SNP user pool | Provisioning is incomplete. | Ask the facilitator. Do not create another cluster. |
+| `You cannot deploy into namespace ...` | `LAB_NAMESPACE` is not your Challenge 5 namespace, or the facilitator has not finished the shared platform. | Copy the value from the dashboard again; otherwise ask the facilitator to rerun the setup. |
+| `kubelogin is required` / `exec: "kubelogin": executable file not found` | Running outside the Codespace. | `az aks install-cli`, then reopen the terminal. |
+| `Attestation agent returned HTTP ...` in the UI | The node's agent is restarting or not ready. | Wait a minute and select **Attest** again; if it persists, ask the facilitator to check `cc-system`. |
 | `ModuleNotFoundError: No module named 'msrestazure'` in a Python traceback during `az aks create` | A stale `aks-preview` CLI extension is intercepting `az aks` commands. This challenge does not need it. | `az extension remove --name aks-preview`, verify with `az aks list -o table`, then re-run. |
 | `Azure CLI is not signed in. Run az login.` | No Azure CLI session. | `az login`, then `az account set --subscription <sub-id>`. |
 | `<VARIABLE> is not set. Define the MicroHack environment variables...` | Task 1 variables missing, or set with Bash syntax instead of `$env:`. | Re-run the Task 1 block in the current PowerShell session. |
-| `Resource group '<name>' was not found.` | `RESOURCE_GROUP` does not match the attendee resource group. | Confirm with `az group show --name $env:RESOURCE_GROUP`. |
-| Namespace ownership-label error | `challenge-05` exists without this script's ownership label. | Have the facilitator inspect it; do not delete or relabel unrelated workloads. |
-| `az aks get-credentials failed` / `kubectl get nodes failed` | Cluster not reachable or `kubectl` missing. | `az aks install-cli`, then re-run `az aks get-credentials -g $env:RESOURCE_GROUP -n <cluster>`. |
+| `Cannot read the shared AKS cluster` | The subscription or resource group from the Shared AKS Resource Group ID is wrong. | Re-run the Task 1 block with the exact dashboard value. |
+| `az aks get-credentials failed` / `kubectl get nodes failed` | Cluster not reachable or `kubectl` missing. | `az aks install-cli`, then re-run the Task 1 block. |
 | Rollout or LoadBalancer timeout | Image pull, scheduling, or public IP allocation is slow. | Inspect with the commands below, then re-run `-Deploy`; the script is idempotent for existing resources. |
 
 Check rollout and bootstrap logs:
 
 ```powershell
-kubectl --context $context -n challenge-05 get pods --output wide
-kubectl --context $context -n challenge-05 describe deployment azure-vote-front
-kubectl --context $context -n challenge-05 logs deployment/cc-attest --tail=100
+kubectl --context $context -n $env:LAB_NAMESPACE get pods --output wide
+kubectl --context $context -n $env:LAB_NAMESPACE describe deployment azure-vote-front
+kubectl --context $context -n $env:LAB_NAMESPACE logs deployment/cc-attest --tail=100
 ```
 
 Region, SKU and quota selection belong to facilitator provisioning. Rerunning
@@ -196,13 +219,13 @@ the workload script does not request or consume quota for another cluster.
 ```
 
 Cleanup removes only the three Challenge 5 deployments, three services and
-attestation ConfigMap. It retains the namespace, AKS cluster, both node pools,
-resource group and all Challenge 7 resources. It refuses an unowned namespace.
+attestation ConfigMap from your namespace. It retains the shared cluster, its
+node pools, your namespaces and all Challenge 7 resources.
 
 > [!IMPORTANT]
 > Clean up the applications after Challenge 5 to release their public services.
-> Shared nodes continue accruing charges for Challenge 7. Console/the organizer
-> removes infrastructure only after the whole event.
+> The shared cluster keeps running for everyone; Console or the organizer
+> removes it after the whole event.
 
 ## Source alignment
 

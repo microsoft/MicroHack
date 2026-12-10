@@ -1,0 +1,33 @@
+# Values for the two per-participant virtual clusters used in Challenge 7 (vCluster chart, pinned in
+# shared-platform.ps1). Each participant gets "azure" and "edge" in their own host namespace and is
+# cluster-admin inside both, so `rad install kubernetes` runs unchanged. Synced pods land in the host
+# namespace, where Pod Security baseline, the quota and the network policy still apply.
+controlPlane:
+  distro:
+    k8s:
+      enabled: true
+  backingStore:
+    database:
+      embedded:
+        enabled: true
+  statefulSet:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+    persistence:
+      volumeClaim:
+        size: 2Gi
+    scheduling:
+      nodeSelector:
+        workload: general
+sync:
+  toHost:
+    pods:
+      enforceTolerations: []
+  fromHost:
+    nodes:
+      enabled: false

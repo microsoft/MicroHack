@@ -2,42 +2,41 @@
 
 ## Goal
 
-Deploy one unchanged application model to two sovereign execution environments: Azure Kubernetes Service (AKS) and a private, self-managed K3s cluster representing an on-premises or edge location. Use independent [Radius](https://radapp.io/) control planes so either site can continue operating when the other site or its network connection is unavailable.
+Deploy one unchanged application model to two sovereign execution environments: an Azure site and a private edge site representing an on-premises or edge location. Use independent [Radius](https://radapp.io/) control planes so either site can continue operating when the other site or its network connection is unavailable.
 
 ## Scenario
 
 A trading organization operates workloads in Azure and at intermittently connected sovereign sites. Rebuilding deployment definitions for every site creates drift and makes governance difficult. The platform team wants application developers to declare the application once, while each environment retains control of its runtime, configuration, and future capability implementations.
 
-The lab platform has already provisioned:
+The lab platform has already provisioned, for you alone, two virtual Kubernetes clusters on the event's shared AKS cluster (Entra ID only, OIDC issuer, workload identity, managed Istio):
 
-| Environment | Platform | Access model |
+| Site | Platform | Access model |
 | --- | --- | --- |
-| Azure | AKS with a two-node system pool, a shared Challenge 5 confidential pool, OIDC issuer, workload identity, and managed Istio | Azure-managed Kubernetes API |
-| Local/edge | Single-node K3s on a private Azure VM | Kubernetes API through an Azure Bastion localhost tunnel |
+| Azure | Virtual cluster `site-azure` with its own API server and datastore | You are its cluster administrator; its API is reached through a localhost tunnel |
+| Local/edge | Virtual cluster `site-edge` with its own API server and datastore | You are its cluster administrator; its API is reached through a localhost tunnel |
 
 > [!IMPORTANT]
-> K3s runs on Azure for workshop convenience. It remains a self-managed Kubernetes distribution and represents a sovereign private-cloud or edge platform. The VM has no public IP, and no application port is opened to the internet.
+> Both sites run on Azure for workshop convenience. Each has an independent control plane, so it behaves like a separate site for Radius. In production the edge site would be self-managed Kubernetes on premises, such as K3s or AKS enabled by Azure Arc. Neither API is exposed to the internet, and no application port is opened to it.
 
 ## Actions
 
-* Validate AKS and K3s, including the private Bastion access path
+* Validate both sites through their private localhost tunnels
 * Compare centralized and federated Radius control-plane models
 * Install one independent Radius control plane on each Kubernetes platform
 * Create a separate Radius workspace, group, and environment for each site
 * Deploy the same unchanged container application model to both environments
 * Inspect each independent application graph and runtime resources
-* Demonstrate that K3s remains manageable without a dependency on the AKS Radius control plane
+* Demonstrate that the edge site remains manageable without a dependency on the Azure site's Radius control plane
 
 ## Success criteria
 
-* Both Kubernetes APIs return `ok`, and every node reports `Ready`
-* The K3s VM has no public IP and is reached through a localhost Azure Bastion tunnel
-* Radius deployments in `radius-system` are healthy on both clusters
-* `ws-azure-prod` targets AKS and contains `env-azure-prod`
-* `ws-local-prod` targets K3s and contains `env-local-prod`
+* Both site APIs return `ok` through their localhost tunnels, and neither site can see the other
+* Radius deployments in `radius-system` are healthy on both sites
+* `ws-azure-prod` targets `site-azure` and contains `env-azure-prod`
+* `ws-local-prod` targets `site-edge` and contains `env-local-prod`
 * The same application Bicep file is deployed without modification to both environments
 * Both control planes show an independent `sovereign-web` application graph
-* The application is reachable through local port forwarding on each platform, one at a time
+* The application is reachable through local port forwarding on each site, one at a time, and the edge site keeps answering while the Azure site is cut off
 * You can explain how federated control planes support disconnected operations and how Radius recipes can later provide different implementations behind one capability contract
 
 ## Learning resources
@@ -50,6 +49,6 @@ The lab platform has already provisioned:
 The current Radius documentation includes newer preview resource types. Use these links for background; follow the walkthrough's commands and resource types with the lab's pinned CLI, without enabling preview mode.
 * [Azure Kubernetes Service documentation](https://learn.microsoft.com/azure/aks/)
 * [Microsoft Entra Workload ID on AKS](https://learn.microsoft.com/azure/aks/workload-identity-overview)
-* [Azure Bastion native client connections](https://learn.microsoft.com/azure/bastion/connect-vm-native-client-windows)
+* [vCluster: virtual Kubernetes clusters](https://www.vcluster.com/docs/)
 * [Azure Arc-enabled Kubernetes overview](https://learn.microsoft.com/azure/azure-arc/kubernetes/overview)
 * [Full Adaptive Apps MicroHack source](https://github.com/djong1/MicroHack/tree/djong1-adaptive-apps-microhack/03-Azure/01-01-App%20Innovation/04-adaptive-apps)

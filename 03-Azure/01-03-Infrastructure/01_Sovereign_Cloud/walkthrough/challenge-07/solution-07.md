@@ -8,164 +8,146 @@ Please ensure that you successfully verified the [General prerequisites](https:/
 
 Use a **Bash terminal in your [Sovereign Cloud Codespace](https://github.com/microsoft/MicroHack/blob/main/03-Azure/01-03-Infrastructure/01_Sovereign_Cloud/Readme.md#recommended-environment-github-codespaces)**. It already includes the tools below. If using a local workstation instead, install them first:
 
-* Azure CLI with the `bastion` extension
-* `kubectl`
-* `jq` and OpenSSL
+* Azure CLI
+* `kubectl` and `kubelogin` (`az aks install-cli` installs both)
+* `jq`
 * [Radius CLI (`rad`)](https://docs.radapp.io/getting-started/install/)
+
+### Your two sites
+
+The event runs one shared AKS cluster. On it, each participant gets two
+**virtual clusters** ([vCluster](https://www.vcluster.com/docs/)), each in its
+own namespace of the shared cluster:
+
+| Site | Represents | Your access |
+| --- | --- | --- |
+| `site-azure` | The Azure site | Cluster administrator of its own Kubernetes API, reached through a local tunnel on port 16443 |
+| `site-edge` | A sovereign private-cloud or edge site | Cluster administrator of its own Kubernetes API, reached through a local tunnel on port 17443 |
+
+Each virtual cluster has its own API server and datastore, so each site runs
+its own independent Radius control plane, exactly as two physical sites would.
+Their pods run on the shared cluster's nodes inside your namespaces, where Pod
+Security baseline, a quota and a network policy still apply. No API is exposed
+to the internet: you reach each one through `kubectl port-forward` with your
+Microsoft Entra ID sign-in.
+
+> [!NOTE]
+> In production the edge site would be self-managed Kubernetes on premises,
+> such as K3s or AKS enabled by Azure Arc, often reached through a private path
+> like Azure Bastion. Your facilitator may demonstrate that path; the Radius
+> model you build here is the same.
 
 Set the values shown on your lab dashboard:
 
 ```bash
-export AZURE_SUBSCRIPTION="<Subscription ID>"
-export RESOURCE_GROUP="<Resource Group Name>"
-export AKS_CLUSTER="<Sovereign Lab AKS Cluster>"
-export K3S_VM="<Sovereign Lab K3s VM>"
-export BASTION_NAME="<Sovereign Lab Bastion>"
-export K3S_KUBECONFIG="$HOME/.kube/adaptive-apps-k3s.yaml"
-export K3S_CONTEXT="k3s-azure-vm"
-
-az account set --subscription "$AZURE_SUBSCRIPTION"
+SHARED_RG_ID="<Shared AKS Resource Group ID>"
+export AKS_SUBSCRIPTION="$(cut -d/ -f3 <<<"$SHARED_RG_ID")"
+export AKS_RESOURCE_GROUP="$(cut -d/ -f5 <<<"$SHARED_RG_ID")"
+export AKS_CLUSTER="<Shared AKS Cluster>"
+export AZURE_SITE_NAMESPACE="<Challenge 7 Azure Site Namespace>"
+export EDGE_SITE_NAMESPACE="<Challenge 7 Edge Site Namespace>"
+export SHARED_KUBECONFIG="$HOME/.kube/shared-aks.yaml"
 ```
 
-> [!NOTE]
-> The platform creates stable resource names and credentials. Re-running the lab deployment converges on the same names and replaces the isolated resource group only when region fallback is required.
-
-The Azure AKS cluster is the same one used in Challenge 5. Its applications
-live in `challenge-05`; Radius uses `radius-system` and `env-azure-prod` here.
-Challenge 5 cleanup does not delete this cluster or either node pool. Switch to
-the explicit context below rather than relying on the context used in Challenge 5.
-
-## Task 1: Connect to and validate both platforms (10 minutes)
+## Task 1: Connect to and validate both sites (10 minutes)
 
 💡 **Start with explicit target discipline. A Kubernetes context and a Radius workspace are independent selectors.**
 
-### Validate AKS
+### Connect to the shared cluster
 
 ```bash
-unset KUBECONFIG
+mkdir -p "$HOME/.kube" && chmod 0700 "$HOME/.kube"
 az aks get-credentials \
-  --resource-group "$RESOURCE_GROUP" \
+  --subscription "$AKS_SUBSCRIPTION" \
+  --resource-group "$AKS_RESOURCE_GROUP" \
   --name "$AKS_CLUSTER" \
+  --file "$SHARED_KUBECONFIG" \
   --overwrite-existing
+kubelogin convert-kubeconfig --login azurecli --kubeconfig "$SHARED_KUBECONFIG"
 
-kubectl config rename-context "$AKS_CLUSTER" aks-sovereign-lab 2>/dev/null || true
-kubectl config use-context aks-sovereign-lab
-kubectl get --raw='/readyz'
-kubectl wait --for=condition=Ready nodes --all --timeout=10m
+kubectl --kubeconfig "$SHARED_KUBECONFIG" -n "$AZURE_SITE_NAMESPACE" get pods
+kubectl --kubeconfig "$SHARED_KUBECONFIG" -n "$EDGE_SITE_NAMESPACE" get pods
 ```
 
-Confirm the sovereign-ready AKS features:
+Each namespace shows a running virtual cluster pod (`azure-0` or `edge-0`).
+Confirm the sovereign-ready features of the Azure platform underneath:
 
 ```bash
 az aks show \
-  --resource-group "$RESOURCE_GROUP" \
+  --subscription "$AKS_SUBSCRIPTION" \
+  --resource-group "$AKS_RESOURCE_GROUP" \
   --name "$AKS_CLUSTER" \
-  --query '{oidc:oidcIssuerProfile.enabled,workloadIdentity:securityProfile.workloadIdentity.enabled,serviceMesh:serviceMeshProfile.mode}' \
+  --query '{oidc:oidcIssuerProfile.enabled,workloadIdentity:securityProfile.workloadIdentity.enabled,entraOnly:disableLocalAccounts,serviceMesh:serviceMeshProfile.mode}' \
   --output table
 ```
 
-### Retrieve the K3s kubeconfig securely
+### Retrieve each site's kubeconfig
 
-The kubeconfig is retrieved in bounded chunks through Azure VM Run Command. It is written with user-only permissions and changed to use the localhost tunnel endpoint.
+Each virtual cluster publishes its administrator kubeconfig as a secret in your
+namespace. Its context is already named `site-azure` or `site-edge`, and its server
+address points at the local tunnel port. Radius
+resolves installation contexts from the default kubeconfig, so merge both
+contexts there:
 
 ```bash
-mkdir -p "$(dirname "$K3S_KUBECONFIG")"
-chmod 0700 "$(dirname "$K3S_KUBECONFIG")"
-ENCODED_KUBECONFIG="$(mktemp)"
-DECODED_KUBECONFIG="$(mktemp)"
-
-LENGTH_RESPONSE="$(az vm run-command invoke \
-  --resource-group "$RESOURCE_GROUP" \
-  --name "$K3S_VM" \
-  --command-id RunShellScript \
-  --scripts 'encoded="$(base64 -w0 /etc/rancher/k3s/k3s.yaml)"; printf "K3S_LENGTH:%s\n" "${#encoded}"' \
-  --output json)"
-ENCODED_LENGTH="$(printf '%s' "$LENGTH_RESPONSE" \
-  | jq -r '.value[]?.message // empty' \
-  | sed -n 's/^K3S_LENGTH:\([0-9][0-9]*\)$/\1/p' \
-  | tail -n 1)"
-
-test -n "$ENCODED_LENGTH"
-: >"$ENCODED_KUBECONFIG"
-for ((START = 1; START <= ENCODED_LENGTH; START += 1800)); do
-  END=$((START + 1799))
-  RESPONSE="$(az vm run-command invoke \
-    --resource-group "$RESOURCE_GROUP" \
-    --name "$K3S_VM" \
-    --command-id RunShellScript \
-    --scripts "printf 'K3S_CHUNK_BEGIN\\n'; base64 -w0 /etc/rancher/k3s/k3s.yaml | cut -c ${START}-${END}; printf '\\nK3S_CHUNK_END\\n'" \
-    --output json)"
-  CHUNK="$(printf '%s' "$RESPONSE" \
-    | jq -r '.value[]?.message // empty' \
-    | sed -n '/^K3S_CHUNK_BEGIN$/,/^K3S_CHUNK_END$/p' \
-    | sed '1d;$d' \
-    | tr -d '\r\n')"
-  test -n "$CHUNK"
-  printf '%s' "$CHUNK" >>"$ENCODED_KUBECONFIG"
+for site in azure edge; do
+  ns_var="$(tr '[:lower:]' '[:upper:]' <<<"$site")_SITE_NAMESPACE"
+  file="$HOME/.kube/site-$site.yaml"
+  kubectl --kubeconfig "$SHARED_KUBECONFIG" -n "${!ns_var}" get secret "vc-$site" \
+    -o jsonpath='{.data.config}' | base64 -d >"$file"
+  chmod 0600 "$file"
 done
 
-test "$(wc -c <"$ENCODED_KUBECONFIG" | tr -d '[:space:]')" = "$ENCODED_LENGTH"
-openssl base64 -d -A -in "$ENCODED_KUBECONFIG" -out "$DECODED_KUBECONFIG"
-sed 's#server: https://[^:]*:6443#server: https://127.0.0.1:16443#' \
-  "$DECODED_KUBECONFIG" >"$K3S_KUBECONFIG"
-chmod 0600 "$K3S_KUBECONFIG"
-KUBECONFIG="$K3S_KUBECONFIG" kubectl config rename-context default "$K3S_CONTEXT" 2>/dev/null || true
-rm -f "$ENCODED_KUBECONFIG" "$DECODED_KUBECONFIG"
-
-# Radius resolves installation contexts from the default kubeconfig. Merge the
-# K3s context there while keeping the dedicated file as the explicit selector.
 touch "$HOME/.kube/config"
 MERGED_KUBECONFIG="$(mktemp)"
-KUBECONFIG="$HOME/.kube/config:$K3S_KUBECONFIG" \
+KUBECONFIG="$HOME/.kube/config:$HOME/.kube/site-azure.yaml:$HOME/.kube/site-edge.yaml" \
   kubectl config view --flatten >"$MERGED_KUBECONFIG"
 install -m 0600 "$MERGED_KUBECONFIG" "$HOME/.kube/config"
 rm -f "$MERGED_KUBECONFIG"
 ```
 
-In Codespaces, select **Terminal > New Terminal** (or **+** in the terminal panel) to open a second **Bash** terminal. Run the **variable setup block from Prerequisites again in that terminal**, using the same values; terminals share files and networking, but not shell variables. Then start the Bastion tunnel and leave it running:
+### Open the tunnels
+
+In Codespaces, select **Terminal > New Terminal** (or **+** in the terminal panel) to open a second **Bash** terminal. Run the **variable setup block from Prerequisites again in that terminal**; terminals share files and networking, but not shell variables. Then start both tunnels and leave them running. Each tunnel reconnects automatically if its connection to the shared cluster drops:
 
 ```bash
-az network bastion tunnel \
-  --name "$BASTION_NAME" \
-  --resource-group "$RESOURCE_GROUP" \
-  --target-resource-id "/subscriptions/${AZURE_SUBSCRIPTION}/resourceGroups/${RESOURCE_GROUP}/providers/Microsoft.Compute/virtualMachines/${K3S_VM}" \
-  --resource-port 6443 \
-  --port 16443
+tunnel() {
+  echo "$BASHPID" >"/tmp/tunnel-$2.pid"
+  while true; do
+    kubectl --kubeconfig "$SHARED_KUBECONFIG" -n "$1" port-forward "svc/$2" "$3:443"
+    echo "Tunnel to $2 closed; reconnecting..." >&2
+    sleep 2
+  done
+}
+tunnel "$AZURE_SITE_NAMESPACE" azure 16443 &
+tunnel "$EDGE_SITE_NAMESPACE" edge 17443
 ```
 
-Keep both terminals open in the same Codespace. No Codespaces port forwarding is needed: `kubectl` connects to the tunnel on `127.0.0.1:16443` inside the Codespace. Do not make this Kubernetes API port public. If the Codespace stops, reinitialize variables and restart the tunnel before continuing.
+Keep both terminals open in the same Codespace. No Codespaces port forwarding is needed: `kubectl` connects to `127.0.0.1` inside the Codespace. If the Codespace stops, reinitialize variables and restart the tunnels before continuing.
 
-Return to the first terminal and validate K3s:
+Return to the first terminal and validate both sites:
 
 ```bash
-export KUBECONFIG="$K3S_KUBECONFIG"
-kubectl config use-context "$K3S_CONTEXT"
-kubectl get --raw='/readyz'
-kubectl wait --for=condition=Ready nodes --all --timeout=10m
-
-az vm show \
-  --resource-group "$RESOURCE_GROUP" \
-  --name "$K3S_VM" \
-  --show-details \
-  --query publicIps \
-  --output tsv
+for ctx in site-azure site-edge; do
+  kubectl --context "$ctx" get --raw='/readyz'; echo " $ctx"
+  kubectl --context "$ctx" get namespaces
+done
 ```
 
-✅ The readiness endpoint returns `ok`, the node is `Ready`, and the final command returns an empty value because the VM has no public IP.
+✅ Both readiness endpoints return `ok`, and each site lists only its own namespaces. Neither site can see the other, nor any other participant.
 
 ## Task 2: Install federated Radius control planes (20 minutes)
 
 🔑 **A federated control plane keeps each site operationally independent. Shared source control can promote the same application model without introducing a runtime dependency between sites.**
 
-### Install Radius on K3s
+### Install Radius on the edge site
 
 ```bash
-export KUBECONFIG="$K3S_KUBECONFIG"
-kubectl config use-context "$K3S_CONTEXT"
+kubectl config use-context site-edge
 
-rad install kubernetes --kubecontext "$K3S_CONTEXT"
+rad install kubernetes --kubecontext site-edge
 rad workspace create kubernetes ws-local-prod \
-  --context "$K3S_CONTEXT" \
+  --context site-edge \
   --force
 rad workspace switch ws-local-prod
 rad group show rg-trading >/dev/null 2>&1 || rad group create rg-trading
@@ -180,15 +162,14 @@ kubectl wait --for=condition=Available deployments --all \
   --timeout=10m
 ```
 
-### Install Radius on AKS
+### Install Radius on the Azure site
 
 ```bash
-unset KUBECONFIG
-kubectl config use-context aks-sovereign-lab
+kubectl config use-context site-azure
 
-rad install kubernetes --kubecontext aks-sovereign-lab
+rad install kubernetes --kubecontext site-azure
 rad workspace create kubernetes ws-azure-prod \
-  --context aks-sovereign-lab \
+  --context site-azure \
   --force
 rad workspace switch ws-azure-prod
 rad group show rg-trading >/dev/null 2>&1 || rad group create rg-trading
@@ -203,8 +184,10 @@ kubectl wait --for=condition=Available deployments --all \
   --timeout=10m
 ```
 
-💡 **This challenge does not register an Azure provider with Radius. The portable application uses Kubernetes compute only. Later Adaptive Apps challenges can add workload identity and recipes for Azure-managed capabilities without changing the application boundary.**
+> [!TIP]
+> If `kubectl wait` times out or `rad install` was interrupted (for example by a dropped tunnel), `rad` reports `Found existing Radius installation` on the next attempt and skips the incomplete parts. Check that both tunnels answer, then run `rad install kubernetes --kubecontext <site> --reinstall` for that site.
 
+💡 **This challenge does not register an Azure provider with Radius. The portable application uses Kubernetes compute only. Later Adaptive Apps challenges can add workload identity and recipes for Azure-managed capabilities without changing the application boundary.**
 ## Task 3: Create one portable application model (10 minutes)
 
 💥 **Create a Radius Bicep file that contains no AKS cluster name, VM address, namespace, or cloud-specific resource.**
@@ -275,16 +258,15 @@ Review the file and identify the portability boundary:
 
 ## Task 4: Deploy the unchanged model twice (15 minutes)
 
-### Deploy to K3s
+### Deploy to the edge site
 
 ```bash
-export KUBECONFIG="$K3S_KUBECONFIG"
-kubectl config use-context "$K3S_CONTEXT"
+kubectl config use-context site-edge
 rad workspace switch ws-local-prod
 rad group switch rg-trading
 rad env switch env-local-prod
 
-test "$(kubectl config current-context)" = "$K3S_CONTEXT"
+test "$(kubectl config current-context)" = 'site-edge'
 rad deploy sovereign-web.bicep \
   --workspace ws-local-prod \
   --group rg-trading \
@@ -303,16 +285,15 @@ rad resource expose Applications.Core/containers web \
   --remote-port 80
 ```
 
-### Deploy the same file to AKS
+### Deploy the same file to the Azure site
 
 ```bash
-unset KUBECONFIG
-kubectl config use-context aks-sovereign-lab
+kubectl config use-context site-azure
 rad workspace switch ws-azure-prod
 rad group switch rg-trading
 rad env switch env-azure-prod
 
-test "$(kubectl config current-context)" = 'aks-sovereign-lab'
+test "$(kubectl config current-context)" = 'site-azure'
 rad deploy sovereign-web.bicep \
   --workspace ws-azure-prod \
   --group rg-trading \
@@ -322,7 +303,7 @@ rad app graph --application sovereign-web
 rad resource list --application sovereign-web
 ```
 
-Expose the AKS application, then open forwarded port **8080** from the Codespaces **Ports** tab as above (or <http://localhost:8080> on a local workstation):
+Expose the Azure site application, then open forwarded port **8080** from the Codespaces **Ports** tab as above (or <http://localhost:8080> on a local workstation):
 
 ```bash
 rad resource expose Applications.Core/containers web \
@@ -336,29 +317,38 @@ rad resource expose Applications.Core/containers web \
 
 ## Task 5: Validate site independence (5 minutes)
 
-Stop the AKS exposure, switch back to K3s, and inspect its application without selecting or contacting the AKS Radius control plane:
+Stop the Azure site exposure, switch back to the edge site, and inspect its application without selecting or contacting the Azure site's Radius control plane:
 
 ```bash
-export KUBECONFIG="$K3S_KUBECONFIG"
-kubectl config use-context "$K3S_CONTEXT"
+kubectl config use-context site-edge
 rad workspace switch ws-local-prod
 rad app graph --application sovereign-web
 kubectl get pods --all-namespaces --selector radapp.io/application=sovereign-web
 ```
 
-🔑 **The two applications have the same name and model but independent state. A loss of AKS or connectivity to Azure does not remove the K3s control plane or its running application. Data synchronization, configuration promotion, and disconnected software distribution remain separate architecture decisions.**
+Now cut the Azure site off by stopping only its tunnel, then repeat the commands above:
+
+```bash
+kill "$(cat /tmp/tunnel-azure.pid)"; pkill -f 'port-forward svc/azure 16443:443'
+kubectl --context site-azure get --raw='/readyz' --request-timeout=5s || echo 'Azure site unreachable'
+```
+
+ The edge site still answers, and its application keeps running: nothing on the edge depends on the Azure control plane. To reconnect the Azure site afterwards, run `tunnel "$AZURE_SITE_NAMESPACE" azure 16443 &` in the second terminal.
+
+🔑 **The two applications have the same name and model but independent state. A loss of the Azure site or of connectivity to Azure does not remove the edge control plane or its running application. Data synchronization, configuration promotion, and disconnected software distribution remain separate architecture decisions.**
 
 ## Validation
 
 You have completed the challenge when:
 
-* Both clusters are healthy and the K3s VM has no public IP.
+* Both site APIs are healthy through their local tunnels, and neither site can see the other.
 * Both `radius-system` installations are healthy.
 * The workspace target matches the Kubernetes context before every deployment.
 * `sovereign-web.bicep` remains unchanged.
 * Both Radius control planes show an independent `sovereign-web` graph.
 * Each deployment displays the NGINX page through local port forwarding.
+* The edge site keeps answering while the Azure site's tunnel is stopped.
 * You can explain why federated control planes improve site autonomy and where Radius recipes fit when managed and local capability implementations differ.
 
-> [!WARNING]
-> Delete the lab resource group promptly after the workshop. AKS nodes, the K3s VM, NAT Gateway, and Azure Bastion accrue hourly charges.
+> [!NOTE]
+> Your two virtual clusters run on the shared event cluster and are removed with it after the event. Nothing in your own resource group accrues charges for this challenge.

@@ -19,6 +19,9 @@
 (() => {
   const params = new URLSearchParams(location.search);
   if (params.has('print-pdf') || params.has('export')) return;
+  // Reveal's speaker view (S) loads the deck in preview iframes with ?receiver; the "upcoming" preview sits
+  // one step ahead. Syncing from those previews drives the audience forward in a loop, so they stay silent.
+  if (params.has('receiver')) return;
   const role = params.has('presenter') ? 'presenter' : 'audience';
   const NS = 'wow-deck';
   const data = (window.DeckData && DeckData.get()) || { slides: [] };

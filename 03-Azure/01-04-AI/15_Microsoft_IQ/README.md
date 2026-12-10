@@ -102,16 +102,16 @@ The hack runs on story time. The clock on the wall says 02:10 at the start and 0
 
 | # | Clock | Challenge | IQ / product | Time |
 |---|---|---|---|---|
-| 1 | 02:10 | [Set up the lab and read the story](challenges/challenge-01.md) | Setup, read the Strandvik world | 55 min |
-| 2 | 02:13 | [Open your first agent to another company (A2A)](challenges/challenge-02.md) | Foundry Agent Service, A2A, agent identity, guardrails | 45 min |
-| 3 | 03:10 | [Answer from business data (Fabric IQ)](challenges/challenge-03.md) | Fabric IQ: lakehouse, ontology, data agent | 75 min |
-| 4 | 03:41 | [Answer from policies and contracts (Foundry IQ)](challenges/challenge-04.md) | Foundry IQ: knowledge base (stretch: knowledge graph) | 60 min |
-| 5 | 03:52 | [Work with what people wrote (Work IQ)](challenges/challenge-05.md) | Work IQ (emulator) | 60 min |
-| 6 | 04:10 | [Let the agents work together](challenges/challenge-06.md) | Web IQ, A2A orchestration | 75 min |
-| 7 | 07:30 | [Approve, evaluate and trace](challenges/challenge-07.md) | Evaluations, tracing, cost, the 02:13 replay | 45 min |
+| 1 | 02:10 | [Set up the lab and read the story](challenges/challenge-01.md) | Setup, read the Strandvik world | 45 min |
+| 2 | 02:13 | [Open your first agent to another company (A2A)](challenges/challenge-02.md) | Foundry Agent Service, A2A, agent identity, guardrails | 30 min |
+| 3 | 03:10 | [Answer from business data (Fabric IQ)](challenges/challenge-03.md) | Fabric IQ: lakehouse, ontology, data agent | 45 min |
+| 4 | 03:41 | [Answer from policies and contracts (Foundry IQ)](challenges/challenge-04.md) | Foundry IQ: knowledge base (stretch: knowledge graph) | 30 min |
+| 5 | 03:52 | [Work with what people wrote (Work IQ)](challenges/challenge-05.md) | Work IQ (emulator) | 30 min |
+| 6 | 04:10 | [Let the agents work together](challenges/challenge-06.md) | Web IQ, A2A orchestration | 55 min |
+| 7 | 07:30 | [Approve, evaluate and trace](challenges/challenge-07.md) | Evaluations, tracing, cost, the 02:13 replay | 30 min |
 | | | [Finish: Review your solution](challenges/finish.md) | The John Blund test, all five layers | 15 min |
 
-That is about **7 hours** of hacking. With a welcome, breaks and lunch, plan a full day (for example 09:00 to 17:25, see the [coach guide](walkthrough/README.md#timing-plan)).
+That is about **4.5 hours** of hacking for one person per lab, the usual setup; a team takes about the same. With a welcome, breaks and lunch, plan a day from 09:00 to about 14:50 (see the [coach guide](walkthrough/README.md#timing-plan)).
 
 Every challenge has the same shape: a story beat, a **goal**, a **business task**, a **builder task**, constraints, success criteria a coach can check, and hints that reveal a little more each time you open one.
 

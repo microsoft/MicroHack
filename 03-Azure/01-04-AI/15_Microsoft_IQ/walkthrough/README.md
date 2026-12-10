@@ -24,26 +24,27 @@ Teams are Strandvik's agent team. The lab pre-builds Kolvo's side (Maria's agent
 
 ## Timing plan
 
-About 7 hours of challenges. A full day with breaks, from 09:00 to 17:25:
+About 4.5 hours of challenges, timed for one person per lab, the usual setup. Teams are welcome and take about the same time. A day with breaks runs from 09:00 to about 14:50:
 
 | Time | Block | Length | Story clock | Coach focus |
 |---|---|---|---|---|
 | 09:00 | Welcome, the story so far (read the 02:10 and 02:13 beats from Johan Wallquist's keynote), form teams | 15 min | | Mix business and builder profiles in each team. People working alone are welcome too. |
-| 09:15 | [Challenge 1](../challenges/challenge-01.md): Set up the lab and read the story | 55 min | 02:10 | Everyone is in all three portals with the lab user and has opened Cloud Shell once. Fabric workspace exists. Every team member reads the Strandvik documents. |
-| 10:10 | [Challenge 2](../challenges/challenge-02.md): Open your first agent to another company (A2A) | 45 min | 02:13 | Make every team run the board **before** the fix. Watch the 3 to 5 minute role wait. |
-| 10:55 | Break | 10 min | | Check every lab's board shows Strandvik answering. |
-| 11:05 | [Challenge 3](../challenges/challenge-03.md): Answer from business data (Fabric IQ) | 75 min | 03:10 | Ontology tenant setting: decide on the fallback in the first 10 minutes. |
-| 12:20 | Lunch | 40 min | | Capacities stay on. |
-| 13:00 | [Challenge 4](../challenges/challenge-04.md): Answer from policies and contracts (Foundry IQ) | 60 min | 03:41 | Run the vote on Sam's note. "A note is a reason to ask." |
-| 14:00 | [Challenge 5](../challenges/challenge-05.md): Work with what people wrote (Work IQ) | 60 min | 03:52 | Play Sam for teams without a spare person, or point them at auto-Sam. |
-| 15:00 | Break | 10 min | | |
-| 15:10 | [Challenge 6](../challenges/challenge-06.md): Let the agents work together | 75 min | 04:10 | A2A one tool at a time. Fabric over A2A fallback if needed. |
-| 16:25 | [Challenge 7](../challenges/challenge-07.md): Approve, evaluate and trace | 45 min | 07:30 | Start the safety gate evaluation early (about 5 minutes). Then the 02:13 replay on the projector. |
-| 17:10 | [Finish](../challenges/finish.md): Review your solution | 15 min | Thu 06:00 | Score the five questions with each team. |
+| 09:15 | [Challenge 1](../challenges/challenge-01.md): Set up the lab and read the story | 45 min | 02:10 | Everyone is in all three portals with the lab user and has opened Cloud Shell once. Fabric workspace exists. Every team member reads the Strandvik documents. |
+| 10:00 | [Challenge 2](../challenges/challenge-02.md): Open your first agent to another company (A2A) | 30 min | 02:13 | Make every team run the board **before** the fix. Watch the 3 to 5 minute role wait. |
+| 10:30 | Break | 10 min | | Check every lab's board shows Strandvik answering. |
+| 10:40 | [Challenge 3](../challenges/challenge-03.md): Answer from business data (Fabric IQ) | 45 min | 03:10 | Ontology tenant setting: decide on the fallback in the first 10 minutes. |
+| 11:25 | [Challenge 4](../challenges/challenge-04.md): Answer from policies and contracts (Foundry IQ) | 30 min | 03:41 | Run the vote on Sam's note. "A note is a reason to ask." |
+| 11:55 | Lunch | 35 min | | Capacities stay on. |
+| 12:30 | [Challenge 5](../challenges/challenge-05.md): Work with what people wrote (Work IQ) | 30 min | 03:52 | Play Sam for teams without a spare person, or point them at auto-Sam. |
+| 13:00 | [Challenge 6](../challenges/challenge-06.md): Let the agents work together | 55 min | 04:10 | A2A one tool at a time. Fabric over A2A fallback if needed. |
+| 13:55 | Break | 10 min | | |
+| 14:05 | [Challenge 7](../challenges/challenge-07.md): Approve, evaluate and trace | 30 min | 07:30 | Start the safety gate evaluation early (about 5 minutes). Then the 02:13 replay on the projector. |
+| 14:35 | [Finish](../challenges/finish.md): Review your solution | 15 min | Thu 06:00 | Score the five questions with each team. |
 
+How these times were set: on 8 December 2026 a coach who knew the answers ran the whole hack alone on a fresh lab in about 2 hours of challenge work (Challenge 1 took 28 minutes, Challenges 2 to 5 took 10 to 21 minutes each, Challenge 6 about 20 minutes once a troubleshooting detour is left out). The plan allows roughly twice that for a first-time participant, plus the role and evaluation waits. Challenge 6 is where most people get stuck, so it keeps the most time.
 Short on time? Drop the stretch goals (knowledge graph in challenge 4, real handover in challenge 7), and in challenge 6 let teams orchestrate two specialists instead of three.
 
-**Book the platform event long enough.** The lab user and resource group are deleted the moment the event ends, mid-challenge if need be. The lab deploy takes 25 to 35 minutes, so start the event at least 45 minutes before the welcome and end it at least an hour after the finish. For the day above that is 08:15 to 18:30. A 5-hour event ends during challenge 5. For a dry run or a recorded walkthrough, book 10 hours.
+**Book the platform event long enough.** The lab user and resource group are deleted the moment the event ends, mid-challenge if need be. The lab deploy takes 25 to 35 minutes, so start the event at least 45 minutes before the welcome and end it at least an hour after the finish. For the day above that is 08:15 to 16:00. A 5-hour event (08:15 to 13:15) ends during challenge 6. For a dry run or a recorded walkthrough, book 8 hours.
 
 ## Before the day
 

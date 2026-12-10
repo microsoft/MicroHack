@@ -81,7 +81,7 @@ Posting needs a viewer session, that is a valid lab persona key. Random visitors
 
 ### Story clock and story controls
 
-Live posts in the Kolvo thread are stamped with a **story clock**, not the real time of day. Until the first live write in the Kolvo thread (an agent post or a viewer post) the story time is the seed's "now", Tuesday 03:45. The first live write starts the clock, and from then on real time runs (a lab day is about 7 hours, so 03:52, 04:10 and so on come out roughly right). Labs deployed well ahead of the hack are not affected, because the clock does not start with the app.
+Live posts in the Kolvo thread are stamped with a **story clock**, not the real time of day. Until the first live write in the Kolvo thread (an agent post or a viewer post) the story time is the seed's "now", Tuesday 03:45. The first live write starts the clock, and from then on real time runs (a lab day is about 5 hours, so 03:52, 04:10 and so on come out roughly right). Labs deployed well ahead of the hack are not affected, because the clock does not start with the app.
 
 Participants control the story themselves. In the viewer, signed in with a lab persona key (Alex's `WorkIQKey` or Sam's `WorkIQKeySam`), select **Story** in the top navigation (`https://<host>/viewer/story`; the old `/viewer/coach` URL still works). No admin key is needed when you are signed in. Each lab has its own emulator, so the controls only affect that team's story. The page has two controls:
 

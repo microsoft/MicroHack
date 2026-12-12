@@ -140,19 +140,7 @@ Set-AzContext -SubscriptionId '<subscription-id>'
 
 ### Check quota and availability
 
-**PowerShell 7** - example for one participant using confidential v6 nodes in Sweden Central:
-
-```powershell
-& './resources/manual-setup/subscription-preparations/2-vcpu-quotas.ps1' `
-    -Region 'swedencentral' `
-    -NumberOfLabUsers 1 `
-    -ConfidentialVmGeneration v6
-```
-
-The script prompts for subscription selection; press Enter to use the current Azure PowerShell subscription. Match the region and confidential generation to your intended deployment (`v5` for `Standard_DC2as_v5`, `v6` for `Standard_DC2as_v6`). Review [the script](subscription-preparations/2-vcpu-quotas.ps1) before using its optional `-SubmitQuotaRequests` switch; the example above does not submit increase requests.
-
-The participant calculation does not cover LocalBox's additional Esv5/Esv6 quota, upgrade surge headroom, or Challenge 4's ACI capacity. Check those separately. Confirm regional SKU availability and AKS support using the [regional guidance](../../Readme.md#general-prerequisites); the example region and size below are not a capacity guarantee.
-
+There is no separate quota script any more. The shared-platform deployment below starts with a **compute preflight**: for each candidate region it checks every size in [`compute-candidates.json`](../../labautomation/compute-candidates.json) against the subscription's SKU restrictions and family quota, prints why each candidate was skipped (`not offered`, `restricted`, `quota short`, `region rejected`), and only then deploys. If no region fits the current quota it requests an increase once and reports the result. LocalBox's additional Esv5/Esv6 quota and Challenge 4's ACI capacity are checked separately.
 ### Optional multi-user preparation
 
 For an individual lab, skip [multi-user RBAC](subscription-preparations/3-rbac.ps1) and [participant resource-group creation](subscription-preparations/4-resource-groups.ps1). For a workshop, review their Graph permissions, subscription selection, group and resource-group settings before running them. Do not give students subscription Owner just to operate LocalBox.
@@ -164,69 +152,37 @@ Get-Help './resources/manual-setup/subscription-preparations/3-rbac.ps1' -Detail
 Get-Help './resources/manual-setup/subscription-preparations/4-resource-groups.ps1' -Detailed
 ```
 
-## Deploy participant infrastructure
+## Deploy the shared Challenge 5/7 platform
 
-The [Sovereign lab Bicep template](../../labautomation/sovereign-lab.bicep) provisions the shared Challenge 5/7 AKS cluster with two system and two Ubuntu confidential nodes, K3s VM, Bastion and networking. It does **not** deploy LocalBox. No standalone CVM password or attestation provider is required.
+[`deploy-shared-platform.ps1`](shared-platform/deploy-shared-platform.ps1) runs the same automation as the hosted Console path: one AKS cluster for the event with an AMD SEV-SNP confidential pool, the organizer-owned attestation agent and, for every participant, three namespaces (`lab-<id>`, `lab-<id>-azure`, `lab-<id>-edge`) with Azure RBAC, Pod Security baseline, quotas, network isolation and two virtual clusters. It does **not** deploy LocalBox and creates no per-participant VMs.
 
-Choose **one** of the following shell alternatives. Both use Azure CLI and its managed Bicep installation. Replace the example region and confidential size with your validated selection, and choose a stable, unique `nameSuffix` of 6-12 characters for each participant. Reuse those values when updating an existing lab.
+Requirements: Az PowerShell **and** Azure CLI signed in to the **same** subscription, with Owner (or Contributor plus User Access Administrator). The script calls `az aks command invoke` for in-cluster setup, so you do not need `kubectl`, `kubelogin` or Helm locally.
+
+Collect the Microsoft Entra object ID of every participant, one per line, for example with `az ad user show --id <upn> --query id -o tsv`. Then, starting in `01_Sovereign_Cloud`:
+
+**PowerShell 7:**
+
+```powershell
+& './resources/manual-setup/shared-platform/deploy-shared-platform.ps1' `
+    -ParticipantObjectIds (Get-Content './participants.txt') `
+    -PreferredLocation 'swedencentral', 'spaincentral'
+```
+
+**Bash** - launch the PowerShell script:
+
+```bash
+pwsh -File ./resources/manual-setup/shared-platform/deploy-shared-platform.ps1 \
+  -ParticipantObjectIds $(paste -sd, participants.txt) \
+  -PreferredLocation swedencentral,spaincentral
+```
+
+Expect 15 to 25 minutes: the preflight report, about 10 to 15 minutes for the cluster, then a few minutes per batch of ten participants. The script ends with the cluster name, its resource group and one row per participant with their three namespaces; give each participant their row, the cluster name and the resource group ID. Rerun it to add participants or to converge after a failure; it never relocates the cluster or changes its VM sizes.
 
 If you have already completed Challenge 1, restore its exercise assignments to **DoNotEnforce** before deployment. Do not change unrelated or organizer-managed policies.
 
-### Bash
+Challenge 4 provisions its own ACI/ACR comparison in North Europe. See [regional findings, quotas and migration guidance](../../Readme.md#compute-for-challenges-5-and-7-one-shared-cluster) before an event.
 
-Starting directory: `01_Sovereign_Cloud`. Return from PowerShell with `exit` first if needed.
-
-```bash
-az group create \
-  --name rg-sovereign-lab \
-  --location swedencentral
-
-az deployment group create \
-  --name sovereign-lab \
-  --resource-group rg-sovereign-lab \
-  --template-file ./labautomation/sovereign-lab.bicep \
-  --parameters \
-    location=swedencentral \
-    nameSuffix=coach01 \
-    confidentialVmSize=Standard_DC2as_v6
-```
-
-### PowerShell 7
-
-Starting directory: `01_Sovereign_Cloud`. Azure CLI must be signed in even if `Get-AzContext` shows an authenticated PowerShell session.
-
-```powershell
-az group create `
-    --name rg-sovereign-lab `
-    --location swedencentral
-
-az deployment group create `
-    --name sovereign-lab `
-    --resource-group rg-sovereign-lab `
-    --template-file './labautomation/sovereign-lab.bicep' `
-    --parameters `
-        location=swedencentral `
-        nameSuffix=coach01 `
-        confidentialVmSize=Standard_DC2as_v6
-```
-
-In either shell, Azure CLI prompts for the required secure `adminPassword` parameter. Enter a strong K3s VM administrator password at that prompt rather than putting it in the command, source control or shell history. Keep it in an approved password manager for later access.
-
-Wait for the deployment result. The resource group's `Succeeded` state confirms only group creation, not completion of the lab deployment.
-
-**Bash or PowerShell 7** - inspect the deployment state and retrieve its outputs:
-
-```bash
-az deployment group show --resource-group rg-sovereign-lab --name sovereign-lab --query properties.provisioningState --output tsv
-az deployment group show --resource-group rg-sovereign-lab --name sovereign-lab --query properties.outputs --output json
-```
-
-Retain the successful deployment name and outputs for health testing; provide `aksClusterName` and `confidentialNodePoolName` to participants. Deployment success does not replace the live health checks.
-
-Challenge 4 provisions its own ACI/ACR comparison in North Europe. Challenge 5 consumes the shared cluster in its actual region; its cleanup deletes only applications. See [regional findings, quotas and migration guidance](../../Readme.md#general-prerequisites) before using an existing lab.
-
-For organizers reproducing the full Console workflow locally, follow the [template's local testing instructions](../../../../../99-MicroHack-Template/labautomation/README.md#local-testing), including its helper container and shared preparation before per-lab deployment. The Console hooks are not general standalone deployment scripts.
-
+For organizers reproducing the full Console workflow locally, follow the [template's local testing instructions](../../../../../99-MicroHack-Template/labautomation/README.md#local-testing), including its helper container and shared preparation before per-lab deployment.
 ## Deploy and prepare LocalBox
 
 LocalBox is the separate environment for Challenge 6. Confirm its additional **32 Esv5/Esv6 vCPU** quota and cost before running the [manual entry point](localbox/deploy-localbox.ps1). The script estimates **4-6 hours** for initial deployment; nested provisioning and the [post-provisioning preparation](../localbox/readme.md#preparation-time) must also finish. Start at least 24 hours before an event and verify readiness rather than relying on elapsed time.
@@ -269,9 +225,9 @@ Verify scoped participant access and approved Defender for Servers settings usin
 | `Get-AzSubscription` is not recognized | Enter `pwsh`, then install the required Az modules in that environment. Azure CLI installation alone does not provide PowerShell cmdlets. |
 | Interactive authentication is unsupported | Run `Connect-AzAccount -UseDeviceAuthentication` before the preparation scripts. For Azure CLI, use `az login --use-device-code`. |
 | No Azure context or subscriptions | Sign in to the correct tool, account and tenant. Verify the selected subscription and permissions; CLI and PowerShell contexts are independent. |
-| Running `sovereign-lab.bicep` directly fails | Use `az deployment group create --template-file ...` as shown above; Bicep is not an executable script. |
 | Bicep is not installed for Azure CLI | Run `az bicep install`, then verify with `az bicep version`. |
-| Deployment reports quota, SKU or regional availability errors | Review quota and supported sizes for the exact region and confidential generation. Do not blindly retry or assume a different region is permitted. |
+| The shared platform reports that no candidate fits | Read the preflight table: `restricted` needs a subscription access request, `quota short` a quota request, `region rejected` another region. Add approved regions with `-PreferredLocation` or sizes to `compute-candidates.json`, then rerun. |
+| `In-cluster command failed` | Usually Kubernetes RBAC propagation for the deploying identity; the script retries. If it persists, confirm the identity has Azure Kubernetes Service RBAC Cluster Admin on the shared cluster and rerun. |
 | Deployment is denied by policy | Read the denied resource and assignment details. Restore only your Challenge 1 exercise assignments to `DoNotEnforce` if needed; do not disable organization policies. |
 | LocalBox cannot find the Azure Local resource-provider service principal | Verify the correct tenant and appropriate directory-read access. Subscription Owner does not automatically grant Entra directory permissions. |
 

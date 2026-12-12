@@ -1,0 +1,75 @@
+# Participant attestation UI for Challenge 5 (unprivileged).
+# It runs on a confidential node (nodeSelector + toleration) and asks the organizer-owned agent on
+# the same node (cc-system/cc-attest-agent, internalTrafficPolicy: Local) for a fresh MAA token.
+# No privileged mode, hostPath or host devices: the namespace enforces Pod Security baseline.
+# Deploy-VotingAppCC.ps1 creates the cc-attest-app ConfigMap (app.py, index.html) beside it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cc-attest
+  labels: { app: cc-attest }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: cc-attest } }
+  template:
+    metadata:
+      labels: { app: cc-attest }
+    spec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        workload: confidential
+      tolerations:
+      - { key: workload, operator: Equal, value: confidential, effect: NoSchedule }
+      containers:
+      - name: cc-attest
+        image: docker.io/library/python:3.11-slim
+        securityContext:
+          allowPrivilegeEscalation: false
+        env:
+        - name: POD_NAME
+          valueFrom: { fieldRef: { fieldPath: metadata.name } }
+        - name: NODE_NAME
+          valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+        - name: ATTEST_AGENT_URL
+          value: http://cc-attest-agent.cc-system.svc.cluster.local
+        ports:
+        - containerPort: 80
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -e
+          pip install --no-cache-dir flask >/dev/null
+          mkdir -p /app/templates
+          cp /etc/attest-app/app.py     /app/app.py
+          cp /etc/attest-app/index.html /app/templates/index.html
+          cd /app
+          exec python /app/app.py
+        volumeMounts:
+        - { name: app, mountPath: /etc/attest-app }
+        startupProbe:
+          httpGet: { path: /healthz, port: 80 }
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          failureThreshold: 60
+        readinessProbe:
+          httpGet: { path: /healthz, port: 80 }
+          periodSeconds: 10
+          failureThreshold: 6
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits: { cpu: 500m, memory: 256Mi }
+      volumes:
+      - name: app
+        configMap:
+          name: cc-attest-app
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cc-attest
+spec:
+  type: LoadBalancer
+  selector: { app: cc-attest }
+  ports:
+  - port: 80
+    targetPort: 80

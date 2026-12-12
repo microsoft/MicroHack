@@ -277,7 +277,7 @@ If container creation or upload fails, distinguish these causes before retrying:
 | Policy rejects the networking change | Confirm your Challenge 1 assignments are non-enforcing; ask the organizer about inherited policy. Do not remove it. |
 
 - In the Azure portal, search for **Log Analytics workspaces** in the top center search bar and navigate to the workspace which resides in your resource group.
-- Click on **Logs** and close any welcome/introduction-notifications. If Logs opens as a chat-style **Agent** view, turn the **Agent** toggle off first. Then switch from **Simple mode** to **KQL mode** and run the following queries:
+- Click on **Logs** and close the welcome dialog and the **Queries hub** if they open. If a callout offers **Analyze with Agent**, select **Use Query**; if Logs opens as a chat-style **Agent** view, turn the **Agent** toggle off. Then switch the **Simple mode** drop-down to **KQL mode** and run the following queries. If Logs reports **Failed to retrieve schema** or a query never returns, your network is blocking the Log Analytics query API; use the CLI alternative below from the Codespace instead.
 
 ```kusto
 StorageBlobLogs

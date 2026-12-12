@@ -44,30 +44,36 @@ foreach ($participant in $participants) {
 $groupCredentials = @(Get-LocalBoxConsoleGroupCredential)
 $localBoxAutomationPackage = New-LocalBoxAutomationPackage
 
-$azureLocalResourceProviderAppId = '1412d89f-b8a8-4111-b4fd-e82905cbd85d'
-Update-MhhToken | Out-Null
-$azureLocalResourceProviderObjectIds = @(
-    & az ad sp list `
-        --filter "appId eq '$azureLocalResourceProviderAppId'" `
-        --query '[].id' `
-        --output tsv `
-        --only-show-errors
-)
-if($LASTEXITCODE -ne 0) {
-    throw 'Unable to query Microsoft Graph for the Microsoft.AzureStackHCI service principal.'
-}
-$azureLocalResourceProviderObjectIds = @($azureLocalResourceProviderObjectIds | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-if($azureLocalResourceProviderObjectIds.Count -ne 1) {
-    throw "Expected exactly one Microsoft.AzureStackHCI service principal, found $($azureLocalResourceProviderObjectIds.Count)."
-}
-Write-Host "Resolved Microsoft.AzureStackHCI service-principal object ID: $($azureLocalResourceProviderObjectIds[0])" -ForegroundColor Green
-
+# Register providers first: registering Microsoft.AzureStackHCI is what creates its service principal
+# in a tenant that has never used Azure Local, so the lookup below must not run before it.
 Write-Host "Preparing subscription $SubscriptionId for the event-wide LocalBox..."
 & (Join-Path $PSScriptRoot 'resource-providers.ps1')
 
 if (-not $?) {
     throw "Resource provider registration failed for subscription $SubscriptionId."
 }
+
+$azureLocalResourceProviderAppId = '1412d89f-b8a8-4111-b4fd-e82905cbd85d'
+for ($attempt = 1; $attempt -le 30; $attempt++) {
+    Update-MhhToken | Out-Null
+    $azureLocalResourceProviderObjectIds = @(
+        & az ad sp list `
+            --filter "appId eq '$azureLocalResourceProviderAppId'" `
+            --query '[].id' `
+            --output tsv `
+            --only-show-errors
+    )
+    if($LASTEXITCODE -ne 0) {
+        throw 'Unable to query Microsoft Graph for the Microsoft.AzureStackHCI service principal.'
+    }
+    $azureLocalResourceProviderObjectIds = @($azureLocalResourceProviderObjectIds | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if($azureLocalResourceProviderObjectIds.Count -gt 0) { break }
+    Start-Sleep -Seconds 10
+}
+if($azureLocalResourceProviderObjectIds.Count -ne 1) {
+    throw "Expected exactly one Microsoft.AzureStackHCI service principal, found $($azureLocalResourceProviderObjectIds.Count)."
+}
+Write-Host "Resolved Microsoft.AzureStackHCI service-principal object ID: $($azureLocalResourceProviderObjectIds[0])" -ForegroundColor Green
 
 $defaults = Get-Content (Join-Path $PSScriptRoot 'lab-defaults.json') -Raw | ConvertFrom-Json
 if($PreferredLocation.Count -eq 0) {

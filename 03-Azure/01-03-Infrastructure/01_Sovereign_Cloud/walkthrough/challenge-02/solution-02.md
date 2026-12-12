@@ -279,7 +279,7 @@ az keyvault key show --vault-name "$KEYVAULT_NAME" --name cmk-storage-rsa-4096 \
   --query key.kid -o tsv
 ```
 
-In the workspace's **Logs** pane, switch to **KQL mode** and run the following, replacing the vault-name placeholder. If Logs opens as a chat-style **Agent** view, turn the **Agent** toggle off first, then switch from **Simple mode** to **KQL mode**:
+In the workspace's **Logs** pane, switch to **KQL mode** and run the following, replacing the vault-name placeholder. Close the welcome dialog and the **Queries hub** if they open. If a callout offers **Analyze with Agent**, select **Use Query**; if Logs opens as a chat-style **Agent** view, turn the **Agent** toggle off. Then switch the **Simple mode** drop-down to **KQL mode**:
 
 ```kusto
 AzureDiagnostics

@@ -194,6 +194,10 @@ retry 3 az bicep install \
   --version "$BICEP_VERSION" \
   --target-platform "$BICEP_PLATFORM"
 
+# Preview extensions used by walkthrough CLI alternatives (az monitor log-analytics query) must not stop
+# a participant's terminal at an interactive install prompt.
+az config set extension.use_dynamic_install=yes_without_prompt extension.dynamic_install_allow_preview=true --only-show-errors
+
 echo "Installed tool versions:"
 MISSING_TOOLING=0
 for cmd in az kubectl kubelogin helm rad bicep node npm npx rustc cargo git jq yq pwsh ssh tar docker; do

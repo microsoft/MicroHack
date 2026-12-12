@@ -101,7 +101,13 @@ if ($Deploy) {
 Write-Host "Using shared AKS cluster '$aksName' in '$($cluster.location)' (subscription $subsID), namespace $namespace."
 foreach ($tool in @('kubectl', 'kubelogin')) {
   if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-    throw "$tool is required. Use the Sovereign Cloud Codespace or run 'az aks install-cli'."
+    # The Codespace installs tools into ~/.local/bin; a shell started before setup finished may not have it on PATH yet.
+    $localBin = Join-Path $HOME '.local/bin'
+    if (Test-Path (Join-Path $localBin $tool)) {
+      $env:PATH = "$localBin$([IO.Path]::PathSeparator)$env:PATH"
+    } else {
+      throw "$tool is required. In the Codespace, setup may still be running: wait until the creation log shows 'Installed tool versions', then open a new terminal. Elsewhere, run 'az aks install-cli'."
+    }
   }
 }
 try {

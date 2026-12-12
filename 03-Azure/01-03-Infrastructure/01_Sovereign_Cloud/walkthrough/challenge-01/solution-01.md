@@ -1056,6 +1056,8 @@ az policy remediation create \
 
 ### Step 5: Monitor Remediation Progress
 
+⏱️ **Expect 15 to 30 minutes.** With `ReEvaluateCompliance` the task first re-scans the resource group and stays **Evaluating** for most of that time before it moves to **Succeeded**; a live run took about 20 minutes. Start the task before a break or continue with the next task, then come back to verify the tag.
+
 **Using Azure Portal:** Open **Policy > Remediation > Remediation tasks**, select your task, and inspect its status and deployments. When it succeeds, open your test account's **Tags** blade and verify `DataClassification=Sovereign`. A task with zero remediated resources does not prove the tag was added; read the resource tags.
 
 **Using Azure CLI:**

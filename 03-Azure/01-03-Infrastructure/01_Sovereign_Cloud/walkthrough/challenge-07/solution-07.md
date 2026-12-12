@@ -187,6 +187,14 @@ kubectl wait --for=condition=Available deployments --all \
 > [!TIP]
 > If `kubectl wait` times out or `rad install` was interrupted (for example by a dropped tunnel), `rad` reports `Found existing Radius installation` on the next attempt and skips the incomplete parts. Check that both tunnels answer, then run `rad install kubernetes --kubecontext <site> --reinstall` for that site.
 
+#### Troubleshooting Radius on a site
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `rad install` ends with the Helm release `radius` in status `failed`, and no `contour` pods exist in `radius-system` | The Radius control plane (`ucp`) became ready later than the installer waited, which happens on the shared platform's virtual clusters. | Check both tunnels, then `rad install kubernetes --kubecontext <site> --reinstall`. |
+| `rad group create` fails with `'' is not a valid resource id` | Same incomplete install: the CLI cannot reach the `ucp` API. | Fix the install first (row above); then rerun the `rad group create` line. |
+| `--reinstall` does not help; `kubectl --context <site> get apiservice v1alpha3.api.ucp.dev` shows `MissingEndpoints` although the `ucp` pod is `Running` | The `ucp` Service has no endpoints because the virtual cluster's pod sync conflicted (`object has been modified` in its logs). | `kubectl --context <site> -n radius-system rollout restart deployment/ucp`, wait for it with `kubectl --context <site> -n radius-system rollout status deployment/ucp`, then `rad install kubernetes --kubecontext <site> --reinstall`. If it persists, ask the facilitator. |
+
 💡 **This challenge does not register an Azure provider with Radius. The portable application uses Kubernetes compute only. Later Adaptive Apps challenges can add workload identity and recipes for Azure-managed capabilities without changing the application boundary.**
 ## Task 3: Create one portable application model (10 minutes)
 

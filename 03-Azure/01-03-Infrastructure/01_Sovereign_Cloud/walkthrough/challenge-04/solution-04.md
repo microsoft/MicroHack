@@ -489,6 +489,17 @@ pane fails because the SEV-SNP device is absent:
 This negative control matters: identical application code cannot produce the
 hardware report on a non-confidential host.
 
+> **Coach note: which attestation provider signs the token?** The ACI demo
+> sends its evidence to the Microsoft shared provider in **East US**
+> (`sharedeus.eus.attest.azure.net`, the `MAA_ENDPOINT` value in the ARM
+> templates), even when the containers run in North Europe. Check the token's
+> `iss` claim to see it. Challenge 5 on AKS resolves the regional shared provider
+> from IMDS instead (for example `sharedneu.neu.attest.azure.net`). For a
+> sovereignty discussion this is a useful question to ask teams: attestation
+> evidence leaves the region unless you pin a regional or dedicated provider.
+> In production, set `MAA_ENDPOINT` to the shared provider of your region or to
+> your own attestation provider, and verify `iss` when you validate the token.
+
 ## Troubleshooting
 
 | Message | Cause | Fix |

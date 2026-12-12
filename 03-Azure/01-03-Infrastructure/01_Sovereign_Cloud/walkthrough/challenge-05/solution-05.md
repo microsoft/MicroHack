@@ -162,6 +162,21 @@ kubectl --context $context -n $env:LAB_NAMESPACE auth can-i create deployments  
 
 The script prints both public URLs.
 
+> [!TIP]
+> If your browser refuses the plain-HTTP public IPs (managed Edge or Chrome
+> can show `ERR_BLOCKED_BY_CLIENT` or an HTTPS-only warning), forward the
+> services through the Codespace instead. Run each command in its own terminal
+> and leave it running:
+>
+> ```powershell
+> kubectl --context $context -n $env:LAB_NAMESPACE port-forward service/azure-vote-front 8080:80
+> kubectl --context $context -n $env:LAB_NAMESPACE port-forward service/cc-attest 8081:80
+> ```
+>
+> Then open the **Ports** tab and use the forwarded HTTPS address for 8080
+> (voting app) and 8081 (attestation UI). The attestation result is the same:
+> the request still runs on your pod on the confidential node.
+
 1. Open the Azure Voting App and submit several votes.
 2. Open the attestation UI and select **Attest**.
 3. Confirm the MAA token reports `sevsnpvm` and `azure-compliant-cvm`.
@@ -192,7 +207,8 @@ token signature, issuer, nonce, and required claims before releasing data.
 | --- | --- | --- |
 | Expected a ready Ubuntu AMD SEV-SNP user pool | Provisioning is incomplete. | Ask the facilitator. Do not create another cluster. |
 | `You cannot deploy into namespace ...` | `LAB_NAMESPACE` is not your Challenge 5 namespace, or the facilitator has not finished the shared platform. | Copy the value from the dashboard again; otherwise ask the facilitator to rerun the setup. |
-| `kubelogin is required` / `exec: "kubelogin": executable file not found` | Running outside the Codespace. | `az aks install-cli`, then reopen the terminal. |
+| `kubelogin is required` / `exec: "kubelogin": executable file not found` | Running outside the Codespace, or the Codespace setup was still running when the terminal opened. | In the Codespace, wait for the creation log to show `Installed tool versions`, then open a new terminal. Elsewhere, `az aks install-cli`, then reopen the terminal. |
+| Browser shows `ERR_BLOCKED_BY_CLIENT` or refuses the `http://` public IP | Managed browser policy blocks plain HTTP to IP addresses. | Use the `kubectl port-forward` tip in Task 4 and the Codespace's forwarded HTTPS address. |
 | `Attestation agent returned HTTP ...` in the UI | The node's agent is restarting or not ready. | Wait a minute and select **Attest** again; if it persists, ask the facilitator to check `cc-system`. |
 | `ModuleNotFoundError: No module named 'msrestazure'` in a Python traceback during `az aks create` | A stale `aks-preview` CLI extension is intercepting `az aks` commands. This challenge does not need it. | `az extension remove --name aks-preview`, verify with `az aks list -o table`, then re-run. |
 | `Azure CLI is not signed in. Run az login.` | No Azure CLI session. | `az login`, then `az account set --subscription <sub-id>`. |

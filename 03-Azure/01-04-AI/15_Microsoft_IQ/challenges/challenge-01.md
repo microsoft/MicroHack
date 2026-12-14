@@ -226,7 +226,7 @@ Clone the repository (your fork or the original). You need Python 3.11 or later 
 | Fabric: **Load to Tables** is greyed out | You selected a folder or a non-CSV file. Select one CSV file. |
 | Fabric: HTTP 430, or a load hangs | A finished load still holds the Spark cores. **Workspace settings** > **Data Engineering/Science** > **Spark settings** > **Jobs** > **View job submission details**: cancel the jobs still running, then load again, one file at a time. |
 | Fabric: cannot create the lakehouse, or the workspace shows a Pro icon | The workspace is not on your capacity. **Workspace settings** > **Workspace type** > **Edit** > **Fabric** > `iqcap<hash>` > **Select**. |
-| A table is missing in the SQL analytics endpoint | Open the SQL analytics endpoint view and select **Refresh**. |
+| A table is missing in the SQL analytics endpoint | Open the SQL analytics endpoint view and select the ribbon icon **Sync metadata from the Lakehouse**. |
 | Fabric capacity paused | Azure portal > `iqcap<hash>` > **Resume**. |
 
 ## Go further

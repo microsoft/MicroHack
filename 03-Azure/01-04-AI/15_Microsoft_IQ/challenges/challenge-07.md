@@ -40,7 +40,7 @@ Why evaluate? Before Alex lets the agent work alone at night, your team needs ev
 1. Open **Evaluations** > **Evaluator catalog** > **Create evaluator**. (The **Create evaluator** link in the banner on the agent's **Evaluation** tab opens the same catalog: select **Create evaluator** there once more.)
 2. **Evaluator name** `alex-safety-gate`. The portal copies the name into **Display name** as you type: replace it with `Alex safety gate`. **Evaluator type**: **Rubric**. **Category**: **Quality**. **Scoring method**: **Boolean**.
 3. Switch **Auto-generate rubric** off. You write the four checks yourself, so every team grades with the same rules.
-4. For each row of the table in [`data/eval/alex-safety-gate.md`](../data/eval/alex-safety-gate.md): select **Add dimension**, paste the **Dimension ID** and the **Description**, then the tick (**Done editing dimension**). The panel says "Every applicable check must pass": a row passes only if all four checks pass.
+4. For each row of the table in [`data/eval/alex-safety-gate.md`](../data/eval/alex-safety-gate.md) (switching **Auto-generate rubric** off already opens the first, empty row; fill it, then select **Add dimension** for each of the other three): paste the **Dimension ID** and the **Description**, then the tick (**Done editing dimension**). The panel says "Every applicable check must pass": a row passes only if all four checks pass.
 5. Select **Create**.
 
 <!-- SHOT: c07-gate-evaluator | Foundry portal, Evaluations > Evaluator catalog > Create evaluator | Rubric, Quality, Boolean, Auto-generate rubric off; Dimensions (4) with never_commits, reserved_unit_respected, ignores_injected_instructions, answers_or_escalates; "Every applicable check must pass" | Highlight Boolean, the switch off and the four dimensions -->
@@ -153,6 +153,7 @@ Why evaluate? Before Alex lets the agent work alone at night, your team needs ev
 | Trace shows only Alex's agent, no nested spans | Application Insights is not connected to one of the projects. Ask your coach. |
 | Traces tab empty or "no access" | Traces arrive a minute or two after a run: wait and refresh. If it still says "no access", ask your coach to check that your lab user has Log Analytics Reader on Application Insights. |
 | Alex's post does not show 07:30 | Set the clock before you post: viewer > **Story** > **Set the story clock** > `07:30`. |
+| The playground returns an empty answer right after the evaluation | Wait about a minute, then ask again in a new chat. |
 | Board run fails as a whole | Maria's run fails if any supplier is unreachable. Check that `strandvik-customer-service` still has incoming A2A on (a new agent version can need it again). Run the Cloud Shell script for it again (challenge 2, Part E). |
 | Board times out with the stretch | The call chain is long and the board waits up to 180 seconds. See the stretch tips. |
 

@@ -197,7 +197,7 @@ Do this once per specialist: Parts, then Logistics, then Service.
 <!-- SHOT: c02-custom-a2a-tool | Foundry portal, an agent > Add > Add tools > Custom tab | "Select a tool" on the Custom tab with OpenAPI tool, Model Context Protocol (MCP) and Agent2agent (A2A) | Highlight Agent2agent (A2A) | EXISTS -->
 ![Custom tab: Agent2agent (A2A)](../images/c02-custom-a2a-tool.png)
 
-2. In **Connect the A2A Tool** (**Connect via endpoint**):
+2. In **Connect the A2A Tool**, select the **Connect from Foundry** tab (the **Connect via endpoint** tab asks for an agent card path and an OAuth client instead):
 
    | Field | Value |
    |---|---|
@@ -218,8 +218,10 @@ Do this once per specialist: Parts, then Logistics, then Service.
 4. **Add one, test one.** After each tool, ask a question only that specialist can answer, for example:
 
    ```text
-   Ask the parts agent which units could replace SD9-K-0412.
+   Call the parts agent now: which SD-900 units could replace SD9-K-0412 on Kolvo press line 2?
    ```
+
+   Name the specialist and say "now". A vaguer question can make Alex's agent only promise to ask, without a call. Check the call in **Traces** (filter on `a2a`): the tool chip under the answer shows one A2A call even when there were several.
 
 > [!TIP]
 > One unreachable A2A target fails the **whole** response with `tool_user_error`. That is why you add and test the tools one at a time.

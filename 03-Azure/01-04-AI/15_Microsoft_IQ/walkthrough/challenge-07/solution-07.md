@@ -105,6 +105,8 @@ Ask the room "Which of the three is your company today?" Most are the repair sho
 | Board times out with the stretch | Chain Maria > customer service > Alex > three specialists exceeds 180 seconds | Prepare the proposal earlier and only fetch it, or call fewer specialists |
 | Test posts in the Kolvo thread | Evaluation rows called Work IQ | Work IQ viewer > **Story** > **Reset the Kolvo thread** |
 | Alex's post shows the wrong time | The story clock runs in real time | Work IQ viewer > **Story** > **Set the story clock** > `07:30`, then post again |
+| Playground returns an empty answer right after the evaluation | The deployment is still busy after the evaluation burst | Wait about a minute and start a new chat |
+| Coach cannot log out of the platform after approving challenge 7 | The "Congratulations!" pop-up is still open | Close the pop-up, then **Logout** |
 
 ## Checks for the coach
 

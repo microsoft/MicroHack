@@ -211,7 +211,7 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
 |---|---|
 | Fabric items do not open, or the data agent never answers | The Fabric capacity is paused. Ask the coach to resume it |
 | No **Data agent** in the workspace **+ New item** list | Expected. Create the data agent from the lakehouse ribbon: **Add to data agent** > **New data agent** |
-| Data agent "cannot find table" | Open the lakehouse SQL analytics endpoint and **Refresh** its metadata |
+| Data agent "cannot find table" | Open the lakehouse SQL analytics endpoint and select the ribbon icon **Sync metadata from the Lakehouse** |
 | Data agent lists SD9-R-0733 as "available" | Check the reservation rule in the agent instructions and import the example queries |
 | Data agent lists SD7-R-0388 | Check the `required_model` rule |
 | Fabric IQ tool not in **Configured** | Refresh the Foundry page. The data agent must be published (Part D) |

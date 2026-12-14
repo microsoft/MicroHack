@@ -29,7 +29,7 @@ The door has three locks. The **Azure role** decides who may knock. The **instru
 ### Part B: Create the agent (12 min)
 
 1. Foundry portal > project **strandvik** > **Build** > **Agents** > **New agent** > **Build an agent**.
-2. **Agent name**: `strandvik-customer-service` (exactly: Kolvo's connection `strandvik-a2a` already points at this name). Interaction mode: **Text**. Leave **Use the Microsoft Copilot harness** unticked. Select **Create agent and open playground**. If the portal returns to the agent list instead, open the agent from the list.
+2. **Agent name**: replace the suggested random name with `strandvik-customer-service` (exactly: Kolvo's connection `strandvik-a2a` already points at this name). Interaction mode: **Text**. Leave **Use the Microsoft Copilot harness** unticked. Select **Create agent and open playground**. If the portal returns to the agent list instead, open the agent from the list.
 
 <!-- SHOT: c02-create-agent-dialog | Foundry portal, strandvik project > Agents > New agent > Build an agent | The "Create an agent" dialog with the name strandvik-customer-service | Highlight the name and the create button -->
 ![Create an agent](../images/c02-create-agent-dialog.png)

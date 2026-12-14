@@ -26,7 +26,8 @@ The seven documents are plain text, so Minimal is enough. **Standard** fails in 
 ### Knowledge base as a tool
 
 - The embedding model list is read when the page loads: reload if `text-embedding-3-large` is missing.
-- The chat completions model is optional; in testing the dropdown only showed "Browse more models". Retrieval works without it.
+- The chat completions model is optional. In the latest run the dropdown listed the lab's deployments (pick `gpt-5.4-mini`); earlier it only showed "Browse more models". Retrieval works without it.
+- Citation chips under an answer can point at the wrong document, and opening one fails with `PublicAccessNotPermitted` (the storage account has no public access). Check citations in **Traces** (the `knowledge_base_retrieve` tool call and the answer's document ids) instead.
 - The agent calls the knowledge base as an MCP tool named `kb-strandvik-policies-...`. Remove the default **Web search** tool, or answers drift to the web.
 - The "search the knowledge base before every answer" line makes the tool call reliable.
 

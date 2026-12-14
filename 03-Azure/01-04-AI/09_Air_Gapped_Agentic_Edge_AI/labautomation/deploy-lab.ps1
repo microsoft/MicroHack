@@ -132,6 +132,90 @@ if ($sizesByRegion.Count -eq 0) {
     throw "No preferred region ($($regionsToTry -join ', ')) offers one of $($vmSizeCandidates -join ', ') with 16 free vCPUs of quota."
 }
 
+# The participant creates the Arc connected cluster, Device Registry and Azure IoT Operations resources in one
+# control-plane region. Azure IoT Operations supports Arc-enabled clusters only in some regions, see
+# https://learn.microsoft.com/azure/iot-operations/overview-support#supported-regions. These are the European ones,
+# in order of preference. Some subscriptions are refused new resources in a region (RequestDisallowedByAzure),
+# so each candidate gets a read-only preflight validation of a connected cluster. Nothing is created.
+$arcLocationCandidates = @('westeurope', 'northeurope', 'germanywestcentral')
+
+function Test-LabArcLocation {
+    param(
+        [Parameter(Mandatory = $true)][string]$Location,
+        [Parameter(Mandatory = $true)][string]$ResourceGroupName
+    )
+    $template = @{
+        '$schema'      = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#'
+        contentVersion = '1.0.0.0'
+        resources      = @(
+            @{
+                type       = 'Microsoft.Kubernetes/connectedClusters'
+                apiVersion = '2024-01-01'
+                name       = 'edgeai-arc-region-probe'
+                location   = $Location
+                identity   = @{ type = 'SystemAssigned' }
+                properties = @{ agentPublicKeyCertificate = '' }
+            }
+        )
+    }
+    $validation = @(Test-AzResourceGroupDeployment -ResourceGroupName $ResourceGroupName -TemplateObject $template -ErrorAction Stop)
+    if ($validation.Count -eq 0) { return $true }
+    $details = $validation | ConvertTo-Json -Depth 10 -Compress
+    if ($details -match 'RequestDisallowedByAzure|RequestDisallowedByPolicy|LocationNotAvailableForResourceType') {
+        Write-Warning "[$Location] Arc connected clusters are refused in this subscription: $($validation[0].Message)"
+        return $false
+    }
+    # Any other validation message (for example about the dummy agent certificate) does not block the region.
+    return $true
+}
+
+function Get-LabProviderLocations {
+    param([string]$Namespace, [string]$ResourceType)
+    $type = (Get-AzResourceProvider -ProviderNamespace $Namespace -ErrorAction Stop).ResourceTypes |
+        Where-Object { $_.ResourceTypeName -eq $ResourceType } | Select-Object -First 1
+    return @($type.Locations | ForEach-Object { ($_ -replace '\s', '').ToLowerInvariant() })
+}
+
+# A rerun keeps the region of a connected cluster the participant already created.
+$existingArcCluster = Get-AzResource -ResourceGroupName $effectiveResourceGroup -ResourceType 'Microsoft.Kubernetes/connectedClusters' -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+$arcControlPlaneLocation = $null
+if ($existingArcCluster) {
+    $arcControlPlaneLocation = $existingArcCluster.Location
+}
+else {
+    Update-MhhToken | Out-Null
+    try {
+        $arcRegions = Get-LabProviderLocations -Namespace 'Microsoft.Kubernetes' -ResourceType 'connectedClusters'
+        $aioRegions = Get-LabProviderLocations -Namespace 'Microsoft.IoTOperations' -ResourceType 'instances'
+    }
+    catch {
+        Write-Warning "Could not read the Arc and IoT Operations provider regions. $($_.Exception.Message)"
+        $arcRegions = @(); $aioRegions = @()
+    }
+    foreach ($candidate in $arcLocationCandidates) {
+        if ($arcRegions.Count -gt 0 -and $candidate -notin $arcRegions) { Write-Warning "[$candidate] Microsoft.Kubernetes/connectedClusters is not offered."; continue }
+        if ($aioRegions.Count -gt 0 -and $candidate -notin $aioRegions) { Write-Warning "[$candidate] Microsoft.IoTOperations/instances is not offered."; continue }
+        try {
+            if (Test-LabArcLocation -Location $candidate -ResourceGroupName $effectiveResourceGroup) {
+                $arcControlPlaneLocation = $candidate
+                break
+            }
+        }
+        catch {
+            # The probe is best effort. If it cannot run, keep the preferred region.
+            Write-Warning "[$candidate] Arc region preflight failed to run, using it anyway. $($_.Exception.Message)"
+            $arcControlPlaneLocation = $candidate
+            break
+        }
+    }
+    if (-not $arcControlPlaneLocation) {
+        Write-Warning "Every Arc control-plane candidate ($($arcLocationCandidates -join ', ')) was refused. Using $($arcLocationCandidates[0]); the participant must pick another supported region."
+        $arcControlPlaneLocation = $arcLocationCandidates[0]
+    }
+}
+Write-Host "Arc and Azure IoT Operations control-plane region: $arcControlPlaneLocation"
+
 # Round 1 deploys the first usable size of every region, with region fallback. If every region fails
 # (for example AllocationFailed), the next round tries the next usable size in each region.
 $deploymentResult = $null
@@ -157,6 +241,7 @@ for ($round = 0; $null -eq $deploymentResult; $round++) {
                 deployBastion       = $true
                 participantObjectId = $participantObjectId
                 vmSizeByLocation    = $vmSizeByLocation
+                arcControlPlaneLocation = $arcControlPlaneLocation
             }
     }
     catch {
@@ -178,7 +263,7 @@ $vmPortalUrl = "https://portal.azure.com/#@$tenantId/resource/subscriptions/$Sub
 @{ 'HackboxCredential' = @{ name = 'AzurePortalEdgeVmUrl'; value = $vmPortalUrl; note = 'Direct link to connect to your Edge Host VM via Azure Bastion' } }
 @{ 'HackboxCredential' = @{ name = 'EdgeHostAdminUsername'; value = $adminUsername; note = 'SSH / Bastion username for the Edge Host VM' } }
 @{ 'HackboxCredential' = @{ name = 'EdgeHostAdminPassword'; value = $adminPassword; note = 'SSH / Bastion password for the Edge Host VM' } }
-@{ 'HackboxCredential' = @{ name = 'ArcClusterName'; value = $outputs.arcClusterSuggestedName; note = 'Suggested name when onboarding K3s to Azure Arc in Challenge 1' } }
-@{ 'HackboxCredential' = @{ name = 'ArcControlPlaneLocation'; value = 'westeurope'; note = 'Supported region for Azure Arc, Device Registry, and Azure IoT Operations control-plane resources' } }
+@{ 'HackboxCredential' = @{ name = 'ArcClusterName'; value = $outputs.arcClusterSuggestedName; note = 'Name to use for CLUSTER_NAME when onboarding K3s to Azure Arc in Challenge 1' } }
+@{ 'HackboxCredential' = @{ name = 'ArcControlPlaneLocation'; value = $arcControlPlaneLocation; note = 'Region to use for ARC_LOCATION: the Arc cluster, Device Registry and Azure IoT Operations resources. Checked for this subscription at deploy time.' } }
 @{ 'HackboxCredential' = @{ name = 'SchemaStorageAccount'; value = $outputs.schemaStorageAccountName; note = 'HNS-enabled Storage Account for Azure IoT Operations Schema Registry' } }
 @{ 'HackboxCredential' = @{ name = 'EdgeManagedIdentityClientId'; value = $outputs.userAssignedIdentityClientId; note = 'Client ID of the User-Assigned Managed Identity attached to the Edge Host VM' } }

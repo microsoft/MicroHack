@@ -19,13 +19,13 @@ Instead, you will use **Azure IoT Operations (AIO)** as the unified edge data pl
 
 ## ✅ Tasks
 
-1. **Create the Schema Registry, Device Registry Namespace & Initialize AIO.** *(~7 min)*
-   - Create an **Azure IoT Operations Schema Registry** (`az iot ops schema registry create`) in `$ARC_LOCATION` (`westeurope`) backed by your HNS-enabled Storage Account (`$SCHEMA_STORAGE_ACCOUNT`).
-   - Create an **Azure Device Registry Namespace** (`az iot ops ns create`) in `$ARC_LOCATION` (`westeurope`).
+1. **Create the Schema Registry, Device Registry Namespace & Initialize AIO.** *(~10 min; `az iot ops init` alone takes about 7)*
+   - Create an **Azure IoT Operations Schema Registry** (`az iot ops schema registry create`) in `$ARC_LOCATION` (`ArcControlPlaneLocation` from your dashboard) backed by your HNS-enabled Storage Account (`$SCHEMA_STORAGE_ACCOUNT`).
+   - Create an **Azure Device Registry Namespace** (`az iot ops ns create`) in `$ARC_LOCATION`.
    - Run `az iot ops init` on your cluster to install the foundational `cert-manager` (`microsoft.certmanagement`) and `azure-secret-store` Arc extensions.
 
-2. **Deploy the Azure IoT Operations Instance.** *(~8 min)*
-   - Run `az iot ops create` in `$ARC_LOCATION` (`westeurope`) referencing both `--sr-resource-id` and `--ns-resource-id`, using the `Low` memory profile (`1` frontend replica, `1` backend partition) so plenty of CPU/RAM remains available for Foundry Local in Challenge 03.
+2. **Deploy the Azure IoT Operations Instance.** *(~20 to 25 min; `az iot ops create` took about 21 minutes in a live run, so run it inside `tmux`)*
+   - Run `az iot ops create` in `$ARC_LOCATION` referencing both `--sr-resource-id` and `--ns-resource-id`, using the `Low` memory profile (`1` frontend replica, `1` backend partition) so plenty of CPU/RAM remains available for Foundry Local in Challenge 03.
    - Confirm that all pods in the `azure-iot-operations` namespace (`aio-broker-*`, `aio-dataflow-*`, `adr-schema-registry-*`) reach `Running`.
 
 3. **Configure the Internal MQTT `BrokerListener` & Anomaly `Dataflow`.** *(~2 min)*
@@ -40,7 +40,7 @@ Instead, you will use **Azure IoT Operations (AIO)** as the unified edge data pl
 
 | Parameter / Resource | Value / Hint | Why It Matters |
 | :--- | :--- | :--- |
-| **Schema Registry & Device Registry Region** | `--location westeurope` (`$ARC_LOCATION`) | Must match the `location` of your Azure Arc `connectedClusters` resource from Challenge 01 to avoid `HostResourceRegionMismatch`. |
+| **Schema Registry & Device Registry Region** | `--location "$ARC_LOCATION"` (`ArcControlPlaneLocation`) | Must match the `location` of your Azure Arc `connectedClusters` resource from Challenge 01 to avoid `HostResourceRegionMismatch`. |
 | **Device Registry Namespace (`--ns-resource-id`)** | `az iot ops ns create` | Required alongside `--sr-resource-id` by `az iot ops create` (`v1.4+`). |
 | **MQTT Broker Memory Profile** | `--broker-mem-profile Low` (1 frontend, 1 backend partition) | Leaves ample CPU and memory headroom on the 16-vCPU/64-GiB node for Foundry Local and `Phi-4-mini` in Challenge 03. |
 | **AIO `BrokerListener` Service Type** | `serviceType: NodePort` (`port: 1883`, `nodePort: 31883`) | The `default` listener already claims `serviceType: ClusterIp`. Using `NodePort` creates `aio-broker-internal.azure-iot-operations.svc.cluster.local:1883` internally AND exposes `127.0.0.1:31883` on the host for quick `mosquitto_sub` verification. |

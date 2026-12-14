@@ -46,9 +46,9 @@ the talk. [`deck/js/data.js`](deck/js/data.js) lists each value with its source 
 - Sheet 6: the transfer manifest is assembled from `model-deployment-cpu.yaml`, `edge-agent-deployment.yaml`,
   `inject-critical-fault.yaml`, `resources/infra/cloud-init-k3s.yaml`, `local-sop-configmap.yaml` and
   challenge 3. The manifest itself is a way of reading those files, not a file in the hack.
-- Sheet 7: the 177-model catalog, the 5.15 GB download and its 6 to 7 minutes from challenge 3 and
-  solution 3 (challenge 3 also quotes 5.38 GB); the store reference from `img/bastion-challenge-03-storing.png`.
-  The positions of the dots are illustrative.
+- Sheet 7: the 338-model catalog (extension 2.261102.2), the `spec.model.assetId` reference, the 5.15 GB download and
+  the about 13 minutes to a ready model from challenge 3 and solution 3 (challenge 3 also quotes 5.38 GB); the store reference from
+  `img/bastion-challenge-03-storing.png`. The dots are illustrative: 177 of them, so the grid fits the sheet.
 - Sheet 8: the decoded token and the 54 + 29 token completion from `img/bastion-challenge-04-sat-and-inference.png`.
 - Sheet 10: the readings from `img/bastion-challenge-02-aio-anomaly.png` (ticks 330 to 336) and
   `img/bastion-challenge-05-cut-the-cord.png` (ticks 357 to 360); the filter from `aio-anomaly-dataflow.yaml`;

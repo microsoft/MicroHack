@@ -31,7 +31,7 @@ the entire **sense → filter → reason → actuate** loop continues to operate
    - Apply [`resources/manifests/04-airgap-policy/inject-critical-fault.yaml`](../resources/manifests/04-airgap-policy/inject-critical-fault.yaml) to launch the `inject-critical-bearing-fault` Kubernetes Job, publishing a `CRITICAL_THERMAL_RUNAWAY_BEARING_SEIZURE` event (`bearingTempC: 114.6`, `vibrationMmPerSec: 15.2`, `coolantFlowLpm: 1.4`) to `factory/line1/telemetry`.
 
 4. **Verify Autonomous Emergency PLC Interlock Execution.** *(~2 min)*
-   - Inspect the logs of `autonomous-edge-agent` and `manufacturing-telemetry-simulator` to confirm that `Phi-4-mini` evaluates the fault against **SOP-CNC-042** and issues `trigger_safety_interlock` (`spindle_rpm_delta_pct: -60`, `interlock_mode: "SAFE_HOLD"`), reducing the PLC spindle speed by 60% (`4200 RPM` → `1680 RPM`).
+   - Inspect the logs of `autonomous-edge-agent` and `manufacturing-telemetry-simulator` to confirm that `Phi-4-mini` evaluates the fault against **SOP-CNC-042** and issues `trigger_safety_interlock` (`spindle_rpm_delta_pct: -60`, `interlock_mode: "SAFE_HOLD"`), reducing the PLC spindle speed by 60% (`4200 RPM` → `1680 RPM`). On CPU the interlock lands about 8 to 10 seconds after the fault, almost all of it model inference time.
 
 ## 📊 Key Parameters & Technical Reference
 

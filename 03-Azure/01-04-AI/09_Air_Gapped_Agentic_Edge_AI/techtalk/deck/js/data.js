@@ -30,8 +30,8 @@ window.TALK = {
 
   // solution-03.md and challenge-03.md. Challenge 3 also quotes 5.38 GB for the same download.
   model: {
-    catalog: 177, alias: 'phi-4-mini', id: 'Phi-4-mini-instruct-generic-cpu:5', sizeGB: 5.15, sizeAltGB: 5.38,
-    cacheMin: '6 to 7', compute: 'cpu', runtime: 'onnx-genai',
+    catalog: 338, catalogDots: 177, alias: 'phi-4-mini', id: 'Phi-4-mini-instruct-generic-cpu:5', sizeGB: 5.15, sizeAltGB: 5.38,
+    cacheMin: '13', compute: 'cpu', runtime: 'onnx-genai',
     store: 'model-store.foundry-local-operator.svc.cluster.local:8443',
     storeRef: 'models/foundry-local/phi-4-mini/cpu-onnx:5',   // img/bastion-challenge-03-storing.png
   },

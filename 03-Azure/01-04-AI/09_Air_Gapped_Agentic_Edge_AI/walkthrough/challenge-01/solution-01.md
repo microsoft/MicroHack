@@ -23,6 +23,15 @@
 
 ![Connecting to the Ubuntu 24.04 Edge Host VM via Azure Bastion](../../img/bastion-edge-host-login.png)
 
+> [!TIP]
+> **Keep your shell alive.** Bastion web sessions can drop during long `az` commands, and every reconnect starts a new shell. Start `tmux` right after you sign in. After a reconnect, run the same command again to get your running shell back:
+>
+> ```bash
+> tmux new -A -s lab
+> ```
+>
+> Paste into the Bastion terminal with **Ctrl+Shift+V**. Allow clipboard access when the browser asks.
+
 ---
 
 ## Step 2: Verify Kernel Limits, K3s, and CLI Tooling
@@ -56,11 +65,13 @@ helm version --short
 az version
 ```
 
-Clone the repository and navigate to this MicroHack folder:
+Clone only this MicroHack folder and change into it. A full clone of the repository is about 1.5 GB and takes a few minutes; a shallow, sparse clone takes seconds:
 
 ```bash
-git clone https://github.com/microsoft/MicroHack.git ~/MicroHack
-cd ~/MicroHack/03-Azure/01-04-AI/09_Air_Gapped_Agentic_Edge_AI
+git clone --depth 1 --filter=blob:none --sparse https://github.com/microsoft/MicroHack.git ~/MicroHack
+cd ~/MicroHack
+git sparse-checkout set 03-Azure/01-04-AI/09_Air_Gapped_Agentic_Edge_AI
+cd 03-Azure/01-04-AI/09_Air_Gapped_Agentic_Edge_AI
 ```
 
 ---
@@ -78,15 +89,18 @@ az login --use-device-code
 # az login --identity --client-id "$UAMI_CLIENT_ID"
 ```
 
-Next, create and source `~/edge-env.sh`. This block automatically queries the Azure Instance Metadata Service (`169.254.169.254`) on the Edge Host VM to discover your `SUBSCRIPTION_ID`, `RESOURCE_GROUP`, and `VM_LOCATION`—**no manual placeholder editing required**:
+Next, create and source `~/edge-env.sh`. This block queries the Azure Instance Metadata Service (`169.254.169.254`) on the Edge Host VM to discover your `SUBSCRIPTION_ID`, `RESOURCE_GROUP`, and `VM_LOCATION`. It reads `ARC_LOCATION` from the `ArcControlPlaneLocation` VM tag that the lab automation sets, and builds `CLUSTER_NAME` from the VM name, which shares its suffix with `ArcClusterName`. **No manual placeholder editing is required:**
 
 ```bash
 cat << 'EOF' > ~/edge-env.sh
-export SUBSCRIPTION_ID=$(curl -s -H Metadata:true "http://169.254.169.254/metadata/instance/compute/subscriptionId?api-version=2021-02-01&format=text")
-export RESOURCE_GROUP=$(curl -s -H Metadata:true "http://169.254.169.254/metadata/instance/compute/resourceGroupName?api-version=2021-02-01&format=text")
-export VM_LOCATION=$(curl -s -H Metadata:true "http://169.254.169.254/metadata/instance/compute/location?api-version=2021-02-01&format=text")
-export ARC_LOCATION="westeurope"
-export CLUSTER_NAME="edgeai-arck8s-$(echo -n "$RESOURCE_GROUP" | md5sum | cut -c1-6)"
+IMDS="http://169.254.169.254/metadata/instance/compute"
+export SUBSCRIPTION_ID=$(curl -s -H Metadata:true "$IMDS/subscriptionId?api-version=2021-02-01&format=text")
+export RESOURCE_GROUP=$(curl -s -H Metadata:true "$IMDS/resourceGroupName?api-version=2021-02-01&format=text")
+export VM_LOCATION=$(curl -s -H Metadata:true "$IMDS/location?api-version=2021-02-01&format=text")
+VM_NAME=$(curl -s -H Metadata:true "$IMDS/name?api-version=2021-02-01&format=text")
+ARC_LOCATION_TAG=$(curl -s -H Metadata:true "$IMDS/tagsList?api-version=2021-02-01" | jq -r '.[] | select(.name=="ArcControlPlaneLocation") | .value' 2>/dev/null)
+export ARC_LOCATION="${ARC_LOCATION_TAG:-westeurope}"
+export CLUSTER_NAME="${VM_NAME/-host-/-arck8s-}"
 export SCHEMA_STORAGE_ACCOUNT=$(az storage account list -g "$RESOURCE_GROUP" --query "[0].name" -o tsv)
 export KUBECONFIG=~/.kube/config
 EOF
@@ -96,8 +110,10 @@ az account set --subscription "$SUBSCRIPTION_ID"
 echo "Subscription: $SUBSCRIPTION_ID | RG: $RESOURCE_GROUP | VM Location: $VM_LOCATION | Arc/AIO Location: $ARC_LOCATION | Cluster: $CLUSTER_NAME | Storage: $SCHEMA_STORAGE_ACCOUNT"
 ```
 
-> **Why is `ARC_LOCATION` set to `westeurope`?**
-> Even when your Edge Host VM runs in `swedencentral` or another lab region (chosen for VM size availability), **Azure Device Registry** and **Azure IoT Operations** require an officially supported AIO control-plane region (`westeurope`, `northeurope`, `germanywestcentral`, `uksouth`, `eastus`, `eastus2`, `westus2`, `westus3`, `centralus`). Setting `ARC_LOCATION="westeurope"` ensures your `ConnectedCluster`, `CustomLocation`, `SchemaRegistry`, `DeviceRegistry Namespace`, and `IoTOperations` instance all share the same supported region.
+Check that `Cluster` matches `ArcClusterName` and `Arc/AIO Location` matches `ArcControlPlaneLocation` on your lab dashboard. If one differs, edit `~/edge-env.sh` and set the dashboard value. Every later challenge starts with `source ~/edge-env.sh`, and the walkthroughs append new variables to the same file, so a new shell after a Bastion reconnect has everything it needs.
+
+> **How is `ARC_LOCATION` chosen?**
+> Even when your Edge Host VM runs in `swedencentral` or another lab region (chosen for VM size availability), **Azure Device Registry** and **Azure IoT Operations** need a [region that Azure IoT Operations supports](https://learn.microsoft.com/azure/iot-operations/overview-support#supported-regions) (`westeurope`, `northeurope`, `germanywestcentral`, `eastus`, `eastus2`, `westus`, `westus2`, `westus3`, `southcentralus`). The lab automation tries `westeurope`, `northeurope` and `germanywestcentral` in that order and keeps the first one your subscription accepts. Your `ConnectedCluster`, `CustomLocation`, `SchemaRegistry`, `DeviceRegistry Namespace`, and `IoTOperations` instance must all share this region.
 
 If resource providers have not yet been registered in your subscription, run the helper script:
 
@@ -122,16 +138,22 @@ az connectedk8s connect \
   --disable-auto-upgrade
 ```
 
-Enable **Custom Locations** on the cluster using the Microsoft Entra Object ID of the `Microsoft.ExtendedLocation` service principal (or use `CustomLocationsRpObjectId` from your lab credentials dashboard if your account does not have Microsoft Graph directory-read permissions):
+Enable **Custom Locations** on the cluster using the Microsoft Entra Object ID of the `Microsoft.ExtendedLocation` service principal. The `az ad sp show` lookup needs Microsoft Graph read access, which your user account normally has. The VM's managed identity does not have it, so the lookup returns nothing when you signed in with Option B. In that case use `CustomLocationsRpObjectId` from your lab dashboard, or ask your coach for the value (it is the same for everyone in the tenant):
 
 ```bash
-CUSTOM_LOCATION_RP_OID=$(az ad sp show --id bc313c14-388c-4e7d-a58e-70017303ee3b --query id -o tsv 2>/dev/null || echo "<CustomLocationsRpObjectId-from-dashboard>")
+CUSTOM_LOCATION_RP_OID=$(az ad sp show --id bc313c14-388c-4e7d-a58e-70017303ee3b --query id -o tsv 2>/dev/null)
+# If the lookup is empty, set the value from your dashboard instead:
+# CUSTOM_LOCATION_RP_OID="<CustomLocationsRpObjectId>"
 
-az connectedk8s enable-features \
-  --name "$CLUSTER_NAME" \
-  --resource-group "$RESOURCE_GROUP" \
-  --custom-locations-oid "$CUSTOM_LOCATION_RP_OID" \
-  --features cluster-connect custom-locations
+if [ -n "$CUSTOM_LOCATION_RP_OID" ]; then
+  az connectedk8s enable-features \
+    --name "$CLUSTER_NAME" \
+    --resource-group "$RESOURCE_GROUP" \
+    --custom-locations-oid "$CUSTOM_LOCATION_RP_OID" \
+    --features cluster-connect custom-locations
+else
+  echo "CUSTOM_LOCATION_RP_OID is empty. Set it as shown above, then run this block again."
+fi
 ```
 
 ---
@@ -158,6 +180,16 @@ kubectl get pods -n azure-arc
 
 **Common stumbles:** `Unable to fetch the Custom Location OID` warning during `az connectedk8s enable-features` (harmless when `--custom-locations-oid` is explicitly supplied) · `kubectl` permission denied (ensure `export KUBECONFIG=~/.kube/config` is set).
 
+### Troubleshooting
+
+| Symptom | Cause | Resolution |
+| :--- | :--- | :--- |
+| `az connectedk8s connect` fails with `RequestDisallowedByAzure` | The region does not accept new resources of this type for your subscription. | Set `ARC_LOCATION` in `~/edge-env.sh` to the next supported region (`northeurope`, then `germanywestcentral`), run `source ~/edge-env.sh`, and connect again. If a cluster resource was half created, remove it first with `az connectedk8s delete --name "$CLUSTER_NAME" --resource-group "$RESOURCE_GROUP" --yes`. Use the same region in Challenge 02. |
+| `az ad sp show` returns nothing | You signed in with the managed identity, which cannot read Microsoft Graph. | Use `CustomLocationsRpObjectId` from your dashboard, or sign in with `az login --use-device-code` and run the lookup again. |
+| `CLUSTER_NAME` differs from `ArcClusterName` on the dashboard | The VM was not deployed by the lab automation, or the name was edited. | Edit `~/edge-env.sh` and set `CLUSTER_NAME` to the dashboard value. |
+| The Bastion terminal closed during a long command | Bastion web sessions drop after idle periods or network blips. | Reconnect, run `tmux new -A -s lab` to get your shell back, then `source ~/edge-env.sh`. |
+| Paste does nothing in the Bastion terminal | The browser blocks clipboard access. | Use **Ctrl+Shift+V** and allow clipboard access for the Azure portal. |
+
 ---
 
 ## Grounding Questions — Suggested Answers
@@ -168,7 +200,7 @@ Kubernetes operators, Istio sidecars, OpenTelemetry collectors, and Azure IoT Op
 **2. What is the role of an Azure Arc Custom Location (`Microsoft.ExtendedLocation/customLocations`), and how does it allow Azure Resource Manager (ARM) to deploy resources onto an on-premises Kubernetes cluster?**
 A Custom Location maps an Azure Resource Manager target scope onto a specific Kubernetes namespace and set of Arc cluster extensions. When you create an Azure resource targeting that Custom Location, the `resource-sync-agent` pod inside `azure-arc` translates the ARM resource into Kubernetes Custom Resources (CRs) on the local cluster.
 
-**3. Why can the Edge Host VM reside in `swedencentral` (or another lab region) while the Azure Arc `connectedCluster` resource is registered in `westeurope`?**
+**3. Why can the Edge Host VM reside in `swedencentral` (or another lab region) while the Azure Arc `connectedCluster` resource is registered in `$ARC_LOCATION` (for example `westeurope`)?**
 An Azure Arc `connectedCluster` is a metadata projection of an edge Kubernetes cluster that could physically sit in any factory worldwide. Its Azure region only determines which regional Azure Arc and Azure IoT Operations control-plane endpoints manage its ARM metadata.
 
 [Back to Challenge 01](../../challenges/challenge-01.md) | [Next Solution →](../challenge-02/solution-02.md)

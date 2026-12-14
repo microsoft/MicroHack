@@ -105,10 +105,9 @@ echo "[E2E - Challenge 03] Installing Gateway API, Istio, updating cert-manager,
 kubectl apply --server-side --force-conflicts -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.4.0/standard-install.yaml
 kubectl apply --server-side --force-conflicts -f https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v1.5.0/manifests.yaml
 
-helm repo add istio https://istio-release.storage.googleapis.com/charts
-helm repo update
-helm upgrade --install istio-base istio/base -n istio-system --create-namespace --wait
-helm upgrade --install istiod istio/istiod -n istio-system --set pilot.env.ENABLE_GATEWAY_API_INFERENCE_EXTENSION=true --wait
+ISTIO_VERSION="${ISTIO_VERSION:-1.30.9}"
+helm upgrade --install istio-base oci://gcr.io/istio-release/charts/base --version "$ISTIO_VERSION" -n istio-system --create-namespace --wait
+helm upgrade --install istiod oci://gcr.io/istio-release/charts/istiod --version "$ISTIO_VERSION" -n istio-system --set pilot.env.ENABLE_GATEWAY_API_INFERENCE_EXTENSION=true --wait
 
 az k8s-extension update \
   --cluster-name "$CLUSTER_NAME" \
@@ -131,6 +130,8 @@ az k8s-extension create \
   --release-namespace "foundry-local-operator" \
   --cluster-type connectedClusters \
   --release-train stable \
+  --version "${FOUNDRY_LOCAL_EXTENSION_VERSION:-2.261102.2}" \
+  --auto-upgrade-minor-version false \
   --config entraAuth.enabled=false \
   --config satAuth.enabled=true \
   --config satAuth.audience="foundry-local" \

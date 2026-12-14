@@ -49,9 +49,16 @@ foreach ($provider in $requiredProviders) {
 }
 
 # Resolve the tenant-specific Object ID of the Microsoft.ExtendedLocation resource provider
-# (AppId: bc313c14-388c-4e7d-a58e-70017303ee3b) so participants who lack Microsoft Graph
-# directory-read permissions can still pass --custom-locations-oid in Challenge 01.
-$customLocationsSp = Get-AzADServicePrincipal -ApplicationId 'bc313c14-388c-4e7d-a58e-70017303ee3b' -ErrorAction SilentlyContinue
+# (AppId: bc313c14-388c-4e7d-a58e-70017303ee3b) so participants can pass --custom-locations-oid in Challenge 01.
+# This needs Microsoft Graph read access. A platform-run lab has none, so the credential is then skipped
+# and Challenge 01 tells participants to resolve the value with their own sign-in.
+$customLocationsSp = $null
+try {
+    $customLocationsSp = Get-AzADServicePrincipal -ApplicationId 'bc313c14-388c-4e7d-a58e-70017303ee3b' -ErrorAction Stop
+}
+catch {
+    Write-Warning "Could not read the Microsoft.ExtendedLocation service principal from Microsoft Graph, so CustomLocationsRpObjectId is not emitted. $($_.Exception.Message)"
+}
 if ($customLocationsSp -and $customLocationsSp.Id) {
     @{ 'HackboxCredential' = @{
         name  = 'CustomLocationsRpObjectId'

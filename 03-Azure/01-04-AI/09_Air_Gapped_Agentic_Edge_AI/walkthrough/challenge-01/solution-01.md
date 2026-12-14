@@ -97,7 +97,7 @@ echo "Subscription: $SUBSCRIPTION_ID | RG: $RESOURCE_GROUP | VM Location: $VM_LO
 ```
 
 > **Why is `ARC_LOCATION` set to `westeurope`?**
-> Even when your Edge Host VM runs in `swedencentral` (for `Standard_D16s_v5` SKU availability), **Azure Device Registry** and **Azure IoT Operations** require an officially supported AIO control-plane region (`westeurope`, `northeurope`, `germanywestcentral`, `uksouth`, `eastus`, `eastus2`, `westus2`, `westus3`, `centralus`). Setting `ARC_LOCATION="westeurope"` ensures your `ConnectedCluster`, `CustomLocation`, `SchemaRegistry`, `DeviceRegistry Namespace`, and `IoTOperations` instance all share the same supported region.
+> Even when your Edge Host VM runs in `swedencentral` or another lab region (chosen for VM size availability), **Azure Device Registry** and **Azure IoT Operations** require an officially supported AIO control-plane region (`westeurope`, `northeurope`, `germanywestcentral`, `uksouth`, `eastus`, `eastus2`, `westus2`, `westus3`, `centralus`). Setting `ARC_LOCATION="westeurope"` ensures your `ConnectedCluster`, `CustomLocation`, `SchemaRegistry`, `DeviceRegistry Namespace`, and `IoTOperations` instance all share the same supported region.
 
 If resource providers have not yet been registered in your subscription, run the helper script:
 
@@ -168,7 +168,7 @@ Kubernetes operators, Istio sidecars, OpenTelemetry collectors, and Azure IoT Op
 **2. What is the role of an Azure Arc Custom Location (`Microsoft.ExtendedLocation/customLocations`), and how does it allow Azure Resource Manager (ARM) to deploy resources onto an on-premises Kubernetes cluster?**
 A Custom Location maps an Azure Resource Manager target scope onto a specific Kubernetes namespace and set of Arc cluster extensions. When you create an Azure resource targeting that Custom Location, the `resource-sync-agent` pod inside `azure-arc` translates the ARM resource into Kubernetes Custom Resources (CRs) on the local cluster.
 
-**3. Why can the Edge Host VM reside in `swedencentral` while the Azure Arc `connectedCluster` resource is registered in `westeurope`?**
+**3. Why can the Edge Host VM reside in `swedencentral` (or another lab region) while the Azure Arc `connectedCluster` resource is registered in `westeurope`?**
 An Azure Arc `connectedCluster` is a metadata projection of an edge Kubernetes cluster that could physically sit in any factory worldwide. Its Azure region only determines which regional Azure Arc and Azure IoT Operations control-plane endpoints manage its ARM metadata.
 
 [Back to Challenge 01](../../challenges/challenge-01.md) | [Next Solution →](../challenge-02/solution-02.md)

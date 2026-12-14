@@ -29,56 +29,172 @@ foreach ($userId in $AllowedEntraUserIds) {
         throw "Invalid participant Entra object ID: $userId"
     }
 }
-if ($PreferredLocation.Count -gt 1) {
-    throw 'Choose one approved Azure region. This lab does not silently fall back across regions.'
+
+# Regions in priority order. The platform passes the list from lab-defaults.json; a direct run falls back to that file.
+$labDefaults = Get-Content (Join-Path $scriptPath 'lab-defaults.json') -Raw | ConvertFrom-Json
+$candidateRegions = @($PreferredLocation | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+if ($candidateRegions.Count -eq 0) {
+    $candidateRegions = @($labDefaults.preferredLocation -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
 }
-$location = if ($PreferredLocation.Count -eq 1) { $PreferredLocation[0].Trim() } else { 'uksouth' }
-if ([string]::IsNullOrWhiteSpace($location)) {
-    throw 'PreferredLocation must not be blank.'
-}
+$labsPerSubscription = [Math]::Max(1, [int]$labDefaults.labsPerSubscription)
+
+# The Copilot harness (preview) has no ARM API that lists its regions, so the lab region must be in the documented
+# list (Learn, December 2026). This only filters the preferred regions.
+# https://learn.microsoft.com/azure/foundry/agents/concepts/limits-quotas-regions#microsoft-copilot-harness-preview
+$harnessRegions = @('australiaeast', 'brazilsouth', 'canadacentral', 'canadaeast', 'centralus', 'eastus', 'francecentral',
+    'germanywestcentral', 'italynorth', 'japaneast', 'koreacentral', 'northcentralus', 'norwayeast', 'polandcentral',
+    'southeastasia', 'southindia', 'spaincentral', 'swedencentral', 'uksouth', 'westeurope', 'westus', 'westus3')
+
 $identityParts = @($SubscriptionId) + @($AllowedEntraUserIds | Sort-Object -Unique)
 if ($DeploymentType -eq 'subscription') {
+    # Invoke-MhhDeploymentWithRegionFallback creates the group in the region it chooses.
     $groupSuffix = Get-MhhStableHash $identityParts -Length 24
     $ResourceGroupName = "frontier-$groupSuffix"
-    $existingGroup = Get-AzResourceGroup | Where-Object ResourceGroupName -EQ $ResourceGroupName
-    if (-not $existingGroup) {
-        New-AzResourceGroup -Name $ResourceGroupName -Location $location | Out-Null
-    }
 } elseif ([string]::IsNullOrWhiteSpace($ResourceGroupName)) {
     throw 'ResourceGroupName is required for resource-group deployment modes.'
-}
-$group = Get-AzResourceGroup -Name $ResourceGroupName
-if ($group.Location -ne $location) {
-    throw "Existing resource group is in '$($group.Location)', not approved region '$location'. No resources were moved or deleted."
 }
 $suffix = Get-MhhStableHash (@($SubscriptionId, $ResourceGroupName) + $identityParts) -Length 12
 # One ERP API key per lab, stable across re-runs so the Foundry connection and the app keep matching.
 # New-MhhStablePassword is keyed by the platform, so the key cannot be worked out from the lab's IDs.
 # It is a training credential for fictional data; it is passed as a secure parameter and never output.
 $erpApiKey = 'erp-' + (New-MhhStablePassword -Purpose 'erp-api-key' -Length 32)
-$template = Join-Path $labRoot 'infra\main.bicep'
-$result = New-AzResourceGroupDeployment `
-    -Name "frontier-$suffix" `
-    -ResourceGroupName $ResourceGroupName `
-    -TemplateFile $template `
-    -TemplateParameterObject @{
-        resourceSuffix = $suffix
-        participantObjectIds = @($AllowedEntraUserIds | Sort-Object -Unique)
-        erpApiKey = $erpApiKey
-    }
-if ($result.ProvisioningState -ne 'Succeeded') {
-    throw "Frontier Operations foundation deployment did not succeed: $($result.ProvisioningState)"
+
+# The platform supplies Update-MhhToken; a local run without it skips the refresh.
+function Update-LabToken {
+    if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
 }
 
-# ARM returns output names in camelCase and Outputs is case-sensitive; a PowerShell hashtable is not.
+function Get-ArmJson([string]$Path) {
+    $resp = Invoke-AzRestMethod -Method GET -Path $Path
+    if ($resp.StatusCode -eq 200) { return $resp.Content | ConvertFrom-Json }
+    return $null
+}
+
+# Model capacity in thousands of tokens per minute. Target is what a lab gets when quota allows. Minimum is the least
+# the challenges still work with; a region with less free quota is skipped. At 50K, gpt-5.4 hit the rate limit on
+# one partner in Challenge 7.
+$modelSku = 'GlobalStandard'
+$modelPlan = @(
+    @{ Deployment = 'gpt-5.4-mini'; Model = 'gpt-5.4-mini'; Version = '2026-03-17'; Parameter = 'chatCapacity';    Target = 200; Minimum = 100 }
+    @{ Deployment = 'gpt-5.4';      Model = 'gpt-5.4';      Version = '2026-03-05'; Parameter = 'compareCapacity'; Target = 150; Minimum = 100 }
+)
+$cogApi = '2025-06-01'
+$foundryName = "aifrontier$suffix"
+$groupPath = "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName"
+$accountPath = "$groupPath/providers/Microsoft.CognitiveServices/accounts/$foundryName"
+
+# Quota is shared by every lab in the subscription. Each lab takes at most its fair share of what is still free, so
+# the labs not deployed yet still fit: capacity = min(target, floor(free / labsLeft)).
+$otherLabs = @(Get-AzResource -ResourceType 'Microsoft.CognitiveServices/accounts' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like 'aifrontier*' -and $_.Name -ne $foundryName })
+$labsLeft = [Math]::Max(1, $labsPerSubscription - $otherLabs.Count)
+
+# On a rerun this lab's own deployments already count as used. Add them back, and never shrink a working deployment.
+$existingAccount = Get-ArmJson "${accountPath}?api-version=$cogApi"
+$existingRegion = if ($existingAccount) { ([string]$existingAccount.location).ToLower().Replace(' ', '') } else { $null }
+$ownCapacity = @{}
+if ($existingAccount) {
+    foreach ($d in @((Get-ArmJson "$accountPath/deployments?api-version=$cogApi").value)) {
+        if ($d) { $ownCapacity[$d.name] = [int]$d.sku.capacity }
+    }
+}
+
+# Playwright Workspaces (Browser Automation, Challenge 5) are offered in fewer regions than Foundry, so the browser
+# workspace may sit in another preferred region. An existing workspace keeps its region.
+$playwrightRegions = @((Get-AzResourceProvider -ProviderNamespace 'Microsoft.LoadTestService').ResourceTypes |
+    Where-Object { $_.ResourceTypeName -eq 'playwrightWorkspaces' } | ForEach-Object { $_.Locations } |
+    ForEach-Object { $_.ToLower().Replace(' ', '') })
+$existingBrowser = Get-ArmJson "$groupPath/providers/Microsoft.LoadTestService/playwrightWorkspaces/pw-frontier-${suffix}?api-version=2025-09-01"
+function Get-BrowserRegion([string]$Region) {
+    if ($existingBrowser) { return ([string]$existingBrowser.location).ToLower().Replace(' ', '') }
+    if ($Region -in $playwrightRegions) { return $Region }
+    return $candidateRegions | Where-Object { $_ -in $playwrightRegions } | Select-Object -First 1
+}
+
+# Returns the model capacities for this region, or a string with the reason the region cannot host the lab.
+function Test-LabRegion {
+    param([string]$Region)
+    if ($Region -notin $harnessRegions) { return 'the Copilot harness is not offered there' }
+    if (-not (Get-BrowserRegion $Region)) { return "no preferred region offers Playwright Workspaces ($($playwrightRegions -join ', '))" }
+    $catalog = Get-ArmJson "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$Region/models?api-version=$cogApi"
+    $usages = Get-ArmJson "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$Region/usages?api-version=$cogApi"
+    if (-not $catalog -or -not $usages) { return 'the model catalog or quota could not be read' }
+    $capacities = @{}
+    foreach ($m in $modelPlan) {
+        $offered = $catalog.value | Where-Object { $_.kind -eq 'AIServices' -and $_.model.name -eq $m.Model -and $_.model.version -eq $m.Version -and
+            @($_.model.skus | Where-Object { $_.name -eq $modelSku }).Count -gt 0 }
+        if (-not $offered) { return "$($m.Model) $($m.Version) is not offered as $modelSku" }
+        $quota = "OpenAI.$modelSku.$($m.Model)"
+        $usage = $usages.value | Where-Object { $_.name.value -eq $quota } | Select-Object -First 1
+        if (-not $usage) { return "no '$quota' quota is listed" }
+        $own = if ($Region -eq $existingRegion) { [int]$ownCapacity[$m.Deployment] } else { 0 }
+        $free = [int]$usage.limit - [int]$usage.currentValue + $own
+        $capacity = [Math]::Min($m.Target, [Math]::Max([Math]::Floor($free / $labsLeft), $own))
+        if ($capacity -lt $m.Minimum) { return "'$quota' has $($free)K TPM free for $labsLeft lab(s), below the $($m.Minimum)K this lab needs" }
+        $capacities[$m.Parameter] = [int]$capacity
+    }
+    return $capacities
+}
+
+# Keep the regions that pass. The region of this lab or its resource group goes first, so a rerun updates the lab
+# where it is instead of moving it.
+$regionPlans = [ordered]@{}
+foreach ($region in $candidateRegions) {
+    $plan = Test-LabRegion -Region $region
+    if ($plan -is [string]) { Write-Warning "Skipping region '${region}' for the lab: $plan."; continue }
+    $regionPlans[$region] = $plan
+}
+if ($regionPlans.Count -eq 0) {
+    throw "None of the preferred regions ($($candidateRegions -join ', ')) can host this lab (Copilot harness, Playwright Workspaces and model quota). Lower labsPerSubscription or request quota."
+}
+$rgRegion = $existingRegion
+if (-not $rgRegion) { $rgRegion = (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue).Location }
+$regionsToTry = @($regionPlans.Keys | Where-Object { $_ -eq $rgRegion }) + @($regionPlans.Keys | Where-Object { $_ -ne $rgRegion })
+
+# One helper call per region, with the capacities sized for that region. A region the helper gives up on
+# (RegionFallbackExhausted) moves on to the next one; any other error stops the deployment.
+$deployment = $null
+foreach ($region in $regionsToTry) {
+    $capacities = $regionPlans[$region]
+    $browserRegion = Get-BrowserRegion $region
+    Write-Host "[INFO]  Deploying in '$region' (browser workspace in '$browserRegion') with chat $($capacities.chatCapacity)K and comparison $($capacities.compareCapacity)K TPM."
+    Update-LabToken
+    try {
+        $deployment = Invoke-MhhDeploymentWithRegionFallback `
+            -PreferredLocations      @($region) `
+            -ResourceGroupName       $ResourceGroupName `
+            -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
+            -TemplateFile            (Join-Path $labRoot 'infra\main.bicep') `
+            -TemplateParameterObject @{
+                resourceSuffix       = $suffix
+                participantObjectIds = @($AllowedEntraUserIds | Sort-Object -Unique)
+                erpApiKey            = $erpApiKey
+                browserLocation      = $browserRegion
+                chatCapacity         = $capacities.chatCapacity
+                compareCapacity      = $capacities.compareCapacity
+            } `
+            -DeploymentNamePrefix    'frontier'
+        break
+    } catch {
+        if ($_.Exception.Message -notlike 'RegionFallbackExhausted*' -or $region -eq $regionsToTry[-1]) { throw }
+        Write-Warning "Region '$region' failed, trying the next one: $($_.Exception.Message)"
+        # The helper replaced the resource group, so the old browser workspace is gone.
+        $existingBrowser = $null
+    }
+}
+
+# Copy into a PowerShell hashtable, whose keys are case-insensitive: ARM returns output names in camelCase.
 $outputs = @{}
-foreach ($key in $result.Outputs.Keys) {
-    $outputs[$key] = [string]$result.Outputs[$key].Value
+foreach ($key in $deployment.Outputs.Keys) {
+    $value = $deployment.Outputs[$key]
+    if ($null -ne $value -and $value.PSObject.Properties['Value']) { $value = $value.Value }
+    $outputs[$key] = [string]$value
 }
 
 # Publish the back-office app (Azure Functions Flex Consumption): the ERP API and partner portal, its Functions
 # entry point and every industry pack. Basic auth is disabled, so the zip goes to Kudu with an Entra token
 # (requires Contributor or Website Contributor on the app). No remote build: the app uses only the standard library.
+# A rerun publishes the same package again, which replaces the code in place.
 $package = Join-Path ([IO.Path]::GetTempPath()) ("ops-" + [guid]::NewGuid().ToString('N'))
 try {
     New-Item -ItemType Directory -Path $package | Out-Null
@@ -91,12 +207,13 @@ try {
     }
     $zip = "$package.zip"
     Compress-Archive -Path (Join-Path $package '*') -DestinationPath $zip -Force
-    $token = Get-AzAccessToken -ResourceUrl 'https://management.azure.com/'
-    $plainToken = if ($token.Token -is [securestring]) { [Net.NetworkCredential]::new('', $token.Token).Password } else { $token.Token }
     # No build step: the app uses only the standard library, and the Flex Python worker provides azure.functions.
     $scm = "https://$($outputs['BackOfficeAppName']).scm.azurewebsites.net/api/publish?RemoteBuild=false"
     $published = $false
     for ($attempt = 1; $attempt -le 5 -and -not $published; $attempt++) {
+        Update-LabToken
+        $token = Get-AzAccessToken -ResourceUrl 'https://management.azure.com/'
+        $plainToken = if ($token.Token -is [securestring]) { [Net.NetworkCredential]::new('', $token.Token).Password } else { $token.Token }
         try {
             Invoke-WebRequest -Method Post -Uri $scm -InFile $zip -ContentType 'application/zip' -TimeoutSec 600 `
                 -Headers @{ Authorization = "Bearer $plainToken" } -UseBasicParsing | Out-Null
@@ -113,6 +230,7 @@ try {
 
 $healthy = $false
 for ($check = 0; $check -lt 24 -and -not $healthy; $check++) {
+    Update-LabToken
     try {
         $health = Invoke-RestMethod -Uri "$($outputs['BackOfficeUrl'])/health" -TimeoutSec 30
         $healthy = $health.status -eq 'ok' -and $health.packs.Count -eq 5
@@ -126,7 +244,7 @@ if (-not $healthy) {
 }
 
 @{ HackboxCredential = @{ name = 'ResourceGroupName'; value = $ResourceGroupName; note = 'Your lab resource group' } }
-@{ HackboxCredential = @{ name = 'EffectiveLocation'; value = $location; note = 'Azure region of your lab resources' } }
+@{ HackboxCredential = @{ name = 'EffectiveLocation'; value = $deployment.LocationUsed; note = 'Azure region of your lab resources' } }
 foreach ($name in @('FoundryProjectEndpoint', 'FoundryAccountName', 'FoundryProjectResourceId', 'ModelDeploymentName', 'CompareModelDeploymentName', 'StorageAccountName', 'BackOfficeUrl', 'PlaywrightWorkspaceName', 'BrowserConnectionName', 'ErpConnectionName', 'ApplicationInsightsName')) {
     if ([string]::IsNullOrWhiteSpace($outputs[$name])) {
         throw "Required template output missing: $name"

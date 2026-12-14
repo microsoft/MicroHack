@@ -90,7 +90,7 @@ if (-not (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyCont
     -DeploymentType 'resourcegroup' `
     -SubscriptionId $SubscriptionId `
     -ResourceGroupName $ResourceGroupName `
-    -PreferredLocation @($Location, "westeurope", "norwayeast") `
+    -PreferredLocation @($Location, "norwayeast", "francecentral") `
     -AllowedEntraUserIds $AllowedEntraUserIds `
     -FabricSkuName $FabricSkuName `
     -ModelName $ModelName -ModelVersion $ModelVersion `

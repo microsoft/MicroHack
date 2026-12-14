@@ -26,7 +26,8 @@ no local install, and they never run these scripts. Several labs share one subsc
 
 - Parameters: `DeploymentType`, `SubscriptionId`, `ResourceGroupName`, `PreferredLocation`,
   `AllowedEntraUserIds` (from the platform) plus `FabricSkuName` (default `F4`),
-  `ChatModelCapacity` (200), `GraphModelCapacity` (100), `EmbeddingModelCapacity` (50).
+  `ChatModelCapacity` (200), `GraphModelCapacity` (100), `EmbeddingModelCapacity` (50). The
+  capacities are targets: see [Capacity and scale](#capacity-and-scale).
 - The platform pre-sets the Az context and pre-creates the resource group. The scripts never
   call `Connect-AzAccount`, `Set-AzContext`, `az login` or `az account set`.
 - Helper files are found through `$PSScriptRoot`.
@@ -75,8 +76,9 @@ token audience `https://ai.azure.com`) and ARM:
 
 Incoming A2A is enabled with `PATCH /agents/<name>` (`agent_card` plus
 `agent_endpoint.protocol_configuration` `responses` and `a2a`). The script is idempotent: an
-unchanged agent is left alone, a changed definition becomes a new version, connections and
-role assignments use stable names.
+unchanged agent is left alone, a changed definition becomes a new version, and incoming A2A,
+connections and the role assignment are read first and only written when missing or different
+(stable names).
 
 ## Outputs
 
@@ -163,7 +165,8 @@ identity replicates (`PrincipalNotFound`).
 `preferredLocation` is `swedencentral, francecentral, switzerlandnorth`. On a fresh run the
 script picks the first region where Search offers new **Basic** services with the **semantic
 ranker**, the Search Basic quota is not used up, and all three models have enough
-GlobalStandard quota. If a create still fails with a quota or capacity error, it removes what
+GlobalStandard quota for at least their minimum capacity (see
+[Capacity and scale](#capacity-and-scale)). If a create still fails with a quota or capacity error, it removes what
 it created there (and purges the soft-deleted Foundry account) and tries the next region. A
 re-run stays in the region where the lab already lives. Fabric tries the lab region first.
 
@@ -179,7 +182,7 @@ re-run stays in the region where the lab already lives. Fabric tries the lab reg
 | Fabric capacity or workspace cannot be created | Logged as `[WARN]`; the rest of the lab works and the Fabric outputs are omitted |
 | Emulator settings | The Kolvo settings (`KOLVO_PROJECT_ENDPOINT`, `MARIA_AGENT_NAME=maria-procurement`, `WORKIQ_SEED=strandvik`, `WORKIQ_AUTO_SAM=false`) are passed as parameters and merged into the app settings again afterwards |
 | Long runs outlive the platform credential | `Update-MhhToken` between phases and in poll loops |
-| Re-runs | Every step is check-before-create; keys come from `New-MhhStablePassword`, so a re-run keeps them |
+| Re-runs | Every step is check-before-create, including the seeding steps: Application Insights connections, blob settings, the Kolvo agents, A2A and connections, and the Work IQ emulator (its app is not updated and its package not re-published when nothing changed, so a re-run keeps its in-memory story). Keys come from `New-MhhStablePassword`, so a re-run keeps them |
 
 ## How to re-run
 
@@ -227,7 +230,38 @@ Codespaces hours every month), or uses a local clone.
 | Fabric capacity quota, 64 to 512 CU | F4 = 4 CU | 16 to 128 |
 | **Azure AI Search Basic services, 12 (some subscriptions 16)** | 1 | **12** |
 
-Search Basic and the two chat models bind at 10 to 12 labs. The chat models were raised to 200K and 100K because 100K was rate limited during rubric generation and evaluations; if a region has less quota, the deploy moves on to the next preferred region.
+Search Basic and the two chat models bind at 10 to 12 labs. The chat models were raised to 200K and 100K because 100K was rate limited during rubric generation and evaluations; if a region has less quota, each lab takes a fair share down to half of that, and below that the deploy moves on to the next preferred region.
+
+## Capacity and scale
+
+Per lab footprint:
+
+| Scarce item | Per lab (target, minimum) | At `labsPerSubscription = 10` |
+|-------------|---------------------------|-------------------------------|
+| gpt-5.4-mini GlobalStandard | 200K TPM, at least 100K | 2,000K TPM |
+| gpt-5.6-luna GlobalStandard | 100K TPM, at least 50K | 1,000K TPM |
+| text-embedding-3-large GlobalStandard | 50K TPM, at least 25K | 500K TPM |
+| Fabric capacity | F4 (4 CU) | 40 CU |
+| Azure AI Search Basic | 1 service | 10 services |
+| Functions Flex Consumption | 1 always-ready 2 GB instance | 10 instances |
+| VMs | none | none |
+
+How the model capacity is sized: just before each model deployment, the script reads the
+region's `usages` API (`OpenAI.GlobalStandard.<model>`) and deploys
+`min(target, max(floor(free / labsLeft), minimum))`, where `labsLeft` is `labsPerSubscription`
+minus the labs that already have a Foundry account in the subscription. The minimum is half the
+target. If even the minimum does not fit, the region is skipped (fresh run) or the deploy
+fails with a clear message (re-run in a region that is locked by existing resources). A lab
+that was deployed at a smaller capacity keeps it on a re-run.
+
+When quota runs out:
+
+- **Models:** smaller capacity first (down to the minimum), then the next preferred region.
+- **Search Basic:** the next preferred region.
+- **Fabric:** the lab region first, then the other preferred regions. If none works, the lab
+  is handed over without Fabric and a coach creates the capacity by hand.
+
+Designed for 10 labs per subscription; not load-tested with 10 labs deploying in parallel.
 
 ## Cost estimate (per lab per hack day, pay as you go)
 

@@ -77,6 +77,28 @@ cent; Microsoft-Decision-1.1 is $0.042–0.050 per million input tokens and char
 | Publishing without basic auth | The console is published to Kudu's `/api/publish` with an **Entra token**; no publishing credentials are enabled. |
 | MCAPS policies disabling public network access | The resource group is tagged `SecurityControl = Ignore` and the script verifies `publicNetworkAccess = Enabled`. Local auth stays disabled. |
 | Re-runs after a partial failure | Every step is idempotent; the access code is kept across re-runs. |
+| Long runs outlive the platform credential | `Update-MhhToken` (through a wrapper that is a no-op in local runs) between phases and in every wait loop. |
+
+## Capacity and scale
+
+Per lab footprint (one region, the first preferred region that fits):
+
+| Scarce item | Per lab | At `labsPerSubscription = 8` |
+|-------------|---------|------------------------------|
+| Microsoft-Decision-1.1, DataZoneStandard | 500 units (500K TPM) | 4,000 of the default 4,500 |
+| gpt-6-luna, DataZoneStandard | 40 units (40K TPM) | 320 of the default 333 |
+| App Service plan B1 Linux | 1 plan, 1 core (Basic) | 8 plans, 8 Basic cores |
+| Storage account (Standard_LRS) | 1 | 8 |
+
+No VMs and no Fabric capacity. gpt-6-luna quota is the limit.
+
+- **Designed for** 8 labs per subscription; not load-tested with 8 labs deploying in parallel.
+- **When quota runs out:** step 1 reads the model catalog and the `usages` API of each preferred
+  region and skips a region whose free quota is below the lab's capacity. The capacity stays
+  fixed (attendees get it as `DecisionCapacity` and `LunaCapacity`, and the client paces itself
+  to it), so the lab moves to the next region instead of taking less. If no region fits, the
+  script stops before it creates anything, with a message to lower `labsPerSubscription` or
+  request more quota.
 
 > [!IMPORTANT]
 > The script packages the console from `../src` (relative to the script). It must run from a

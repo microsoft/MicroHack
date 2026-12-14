@@ -51,6 +51,9 @@
     gpt-5.6-luna GlobalStandard capacity in thousands of tokens per minute. Default 100 (the evaluation judge).
 .PARAMETER EmbeddingModelCapacity
     text-embedding-3-large GlobalStandard capacity in thousands of tokens per minute. Default 50.
+
+    The three model capacities are targets. When a region's free quota is short, a lab gets a
+    fair share of it, but at least half the target; below that the next region is tried.
 #>
 param(
     [Parameter(Mandatory=$true)]
@@ -98,10 +101,12 @@ $labTags = @{ SecurityControl = "Ignore"; microhack = "15_Microsoft_IQ" }
 $chatModel      = "gpt-5.4-mini"
 $graphModel     = "gpt-5.6-luna"
 $embeddingModel = "text-embedding-3-large"
+# Capacity is the target per lab. Where quota is short, a lab takes its fair share of the free
+# quota (see Get-LabModelCapacity) but never less than Minimum, half the target.
 $modelPlan = @(
-    [pscustomobject]@{ Name = $chatModel;      Capacity = $ChatModelCapacity }
-    [pscustomobject]@{ Name = $graphModel;     Capacity = $GraphModelCapacity }
-    [pscustomobject]@{ Name = $embeddingModel; Capacity = $EmbeddingModelCapacity }
+    [pscustomobject]@{ Name = $chatModel;      Capacity = $ChatModelCapacity;      Minimum = [Math]::Max(10, [int][Math]::Ceiling($ChatModelCapacity / 2)) }
+    [pscustomobject]@{ Name = $graphModel;     Capacity = $GraphModelCapacity;     Minimum = [Math]::Max(10, [int][Math]::Ceiling($GraphModelCapacity / 2)) }
+    [pscustomobject]@{ Name = $embeddingModel; Capacity = $EmbeddingModelCapacity; Minimum = [Math]::Max(10, [int][Math]::Ceiling($EmbeddingModelCapacity / 2)) }
 )
 
 # Foundry Project Manager carries a built-in condition that lets its holder assign
@@ -399,6 +404,7 @@ foreach ($ns in $requiredProviders) {
         $prov = Get-ArmJson -Path "/subscriptions/$SubscriptionId/providers/${ns}?api-version=2021-04-01"
         if ($prov.registrationState -eq 'Registered') { break }
         Start-Sleep -Seconds 10
+        Update-LabToken
     } while ((Get-Date) -lt $deadline)
     if ($prov.registrationState -ne 'Registered') {
         if ($ns -eq 'Microsoft.Fabric') {
@@ -440,6 +446,37 @@ try {
 }
 
 $locationModelVersions = @{}
+
+# Labs still to come in this subscription: labsPerSubscription minus the labs that already
+# have a Foundry account. Parallel runs see few accounts, so they share conservatively.
+$labsPerSubscription = 10
+$defaultsFile = Join-Path $PSScriptRoot 'lab-defaults.json'
+if (Test-Path $defaultsFile) {
+    try { $labsPerSubscription = [int](Get-Content $defaultsFile -Raw | ConvertFrom-Json).labsPerSubscription } catch { }
+    if ($labsPerSubscription -lt 1) { $labsPerSubscription = 10 }
+}
+$otherLabs = 0
+$subAccounts = Invoke-AzRestMethod -Method GET -Uri ("https://management.azure.com/subscriptions/$SubscriptionId/providers/" +
+    "Microsoft.CognitiveServices/accounts?api-version=$cogApi")
+if ($subAccounts.StatusCode -eq 200) {
+    $otherLabs = @(($subAccounts.Content | ConvertFrom-Json).value | Where-Object {
+        $_.kind -eq 'AIServices' -and $_.tags.microhack -eq '15_Microsoft_IQ' -and $_.name -ne $foundryAccountName }).Count
+}
+$labsLeft = [Math]::Max(1, $labsPerSubscription - $otherLabs)
+Write-Host "[INFO]  Model quota is shared by about $labsLeft lab(s) still to deploy in this subscription."
+
+# Capacity for one model in one region: the target, or a fair share of the free quota when
+# that is lower, with Minimum as the floor. Returns 0 when even the floor does not fit.
+function Get-LabModelCapacity {
+    param([Parameter(Mandatory=$true)]$Model, $Usages)
+    $usage = $Usages.value | Where-Object { $_.name.value -eq "OpenAI.GlobalStandard.$($Model.Name)" } | Select-Object -First 1
+    if (-not $usage) { return $Model.Capacity }
+    $free  = [int]$usage.limit - [int]$usage.currentValue
+    $share = [int][Math]::Floor($free / $labsLeft)
+    $capacity = [Math]::Min($Model.Capacity, [Math]::Max($share, $Model.Minimum))
+    if ($free -lt $capacity) { return 0 }
+    return $capacity
+}
 function Test-LabRegion {
     param([Parameter(Mandatory=$true)][string]$Region)
 
@@ -470,8 +507,8 @@ function Test-LabRegion {
         $usage = $usages.value | Where-Object { $_.name.value -eq "OpenAI.GlobalStandard.$($m.Name)" } | Select-Object -First 1
         if ($usage) {
             $free = [int]$usage.limit - [int]$usage.currentValue
-            if ($free -lt $m.Capacity) {
-                return "model '$($m.Name)' has only $free K TPM of GlobalStandard quota left (needs $($m.Capacity))"
+            if ((Get-LabModelCapacity -Model $m -Usages $usages) -eq 0) {
+                return "model '$($m.Name)' has only $free K TPM of GlobalStandard quota left (needs at least $($m.Minimum))"
             }
         }
     }
@@ -531,10 +568,11 @@ function Remove-FoundryAccountAndPurge {
     $deadline = (Get-Date).AddMinutes(5)
     while ((Get-Date) -lt $deadline -and @($projectIds.Values | Where-Object { Get-ArmJson -Path "${_}?api-version=$cogApi" }).Count -gt 0) {
         Start-Sleep -Seconds 10
+        Update-LabToken
     }
     Invoke-MhhArm -Method DELETE -Path "${accountId}?api-version=$cogApi" -AllowNotFound | Out-Null
     $deadline = (Get-Date).AddMinutes(5)
-    while ((Get-Date) -lt $deadline -and (Get-ArmJson -Path "${accountId}?api-version=$cogApi")) { Start-Sleep -Seconds 10 }
+    while ((Get-Date) -lt $deadline -and (Get-ArmJson -Path "${accountId}?api-version=$cogApi")) { Start-Sleep -Seconds 10; Update-LabToken }
     Invoke-MhhArm -Method DELETE -AllowNotFound `
         -Path "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$Region/resourceGroups/$effectiveRG/deletedAccounts/${foundryAccountName}?api-version=$cogApi" | Out-Null
     Start-Sleep -Seconds 20
@@ -641,7 +679,9 @@ function Initialize-FoundryStack {
     }
 
     # Model deployments, one at a time (the account serialises deployment operations).
+    # Capacity is sized from live quota just before each create, as parallel labs draw on it.
     foreach ($m in $modelPlan) {
+        Update-LabToken
         $depPath = "${accountId}/deployments/$($m.Name)?api-version=$cogApi"
         $existing = Get-ArmJson -Path $depPath
         if ($existing -and $existing.properties.provisioningState -eq 'Succeeded') {
@@ -649,14 +689,22 @@ function Initialize-FoundryStack {
             continue
         }
         $version = Resolve-ModelVersion -ModelName $m.Name -Region $Region
+        $usages = Get-ArmJson -Path "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$Region/usages?api-version=$cogApi"
+        $capacity = Get-LabModelCapacity -Model $m -Usages $usages
+        if ($capacity -eq 0) {
+            throw "IQ_REGION_RETRY: model '$($m.Name)' has less than $($m.Minimum)K TPM of GlobalStandard quota left in '$Region'."
+        }
+        if ($capacity -lt $m.Capacity) {
+            Write-Host "[WARN]  Quota is short in '$Region': deploying '$($m.Name)' at $($capacity)K TPM instead of $($m.Capacity)K."
+        }
         $depBody = @{
-            sku        = @{ name = "GlobalStandard"; capacity = $m.Capacity }
+            sku        = @{ name = "GlobalStandard"; capacity = $capacity }
             properties = @{
                 model                = @{ format = "OpenAI"; name = $m.Name; version = $version }
                 versionUpgradeOption = "OnceNewDefaultVersionAvailable"
             }
         } | ConvertTo-Json -Depth 6
-        Write-Host "[INFO]  Deploying model '$($m.Name)' version $version (GlobalStandard, $($m.Capacity)K TPM)..."
+        Write-Host "[INFO]  Deploying model '$($m.Name)' version $version (GlobalStandard, $($capacity)K TPM)..."
         $resp = $null
         for ($attempt = 1; $attempt -le 5; $attempt++) {
             $resp = Invoke-AzRestMethod -Method PUT -Uri "https://management.azure.com$depPath" -Payload $depBody
@@ -713,7 +761,7 @@ foreach ($region in $regionsToTry) {
             Write-Host "[INFO]  Removing the Search service created in '$region' before trying the next region..."
             Invoke-MhhArm -Method DELETE -Path "${searchId}?api-version=$searchApi" -AllowNotFound | Out-Null
             $deadline = (Get-Date).AddMinutes(10)
-            while ((Get-Date) -lt $deadline -and (Get-ArmJson -Path "${searchId}?api-version=$searchApi")) { Start-Sleep -Seconds 15 }
+            while ((Get-Date) -lt $deadline -and (Get-ArmJson -Path "${searchId}?api-version=$searchApi")) { Start-Sleep -Seconds 15; Update-LabToken }
         }
     }
 }
@@ -759,6 +807,11 @@ $appiConnBody = @{ properties = @{
 foreach ($pName in $projectIds.Keys) {
     $connName = "appinsights-$pName"
     $appiConnPath = "$($projectIds[$pName])/connections/${connName}?api-version=$cogApi"
+    $conn = Get-ArmJson -Path $appiConnPath
+    if ($conn -and [string]$conn.properties.target -eq $appiId) {
+        Write-Host "[OK]    Application Insights already connected to project '$pName' ('$connName')."
+        continue
+    }
     Invoke-MhhArm -Method PUT -Path $appiConnPath -Payload $appiConnBody | Out-Null
     if (-not (Get-ArmJson -Path $appiConnPath)) { throw "Connection '$connName' was not created in project '$pName'." }
     Write-Host "[OK]    Application Insights connected to project '$pName' ('$connName', agent tracing)."
@@ -827,8 +880,11 @@ $blobSvcBody = @{ properties = @{
     deleteRetentionPolicy = @{ enabled = $true; days = 7 }
     isVersioningEnabled   = $false
 } } | ConvertTo-Json -Depth 4
-Invoke-MhhArm -Method PUT -Path $blobSvcPath -Payload $blobSvcBody | Out-Null
 $blobSvc = Get-ArmJson -Path $blobSvcPath
+if (-not $blobSvc.properties.deleteRetentionPolicy.enabled -or $blobSvc.properties.isVersioningEnabled) {
+    Invoke-MhhArm -Method PUT -Path $blobSvcPath -Payload $blobSvcBody | Out-Null
+    $blobSvc = Get-ArmJson -Path $blobSvcPath
+}
 if (-not $blobSvc.properties.deleteRetentionPolicy.enabled -or $blobSvc.properties.isVersioningEnabled) {
     throw "Blob service settings did not apply (soft delete must be on, versioning off)."
 }
@@ -1001,6 +1057,7 @@ if ($adminUpns.Count -eq 0) {
                 Invoke-MhhArm -Method POST -Path "${fabricId}/resume?api-version=$fabricApi" -AllowStatus @(409) | Out-Null
             }
             Start-Sleep -Seconds 15
+            Update-LabToken
         } while ((Get-Date) -lt $deadline)
         if ($fabricReady) {
             Write-Host "[OK]    Fabric capacity '$fabricCapacityName' is Active."

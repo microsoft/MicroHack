@@ -10,7 +10,7 @@ Validate your cloud-simulated Edge Host environment, inspect the Linux kernel an
 
 Before deploying industrial telemetry brokers or local language models at a manufacturing site, platform engineers must establish a resilient, Arc-connected Kubernetes foundation. In production factories, this foundation runs on **AKS enabled by Azure Arc (`aksarc`) on Azure Local** hardware racks or **Ubuntu + K3s** edge nodes.
 
-In this challenge, you will connect to your isolated **Edge Host VM** (`Standard_D16s_v5` running Ubuntu 24.04 + single-node K3s), verify that kernel `inotify` and file-descriptor limits are tuned for high-throughput MQTT and AI model serving, and connect your Kubernetes cluster to Azure Arc.
+In this challenge, you will connect to your isolated **Edge Host VM** (16 vCPUs and 64 GiB RAM, usually `Standard_D16s_v5`, running Ubuntu 24.04 + single-node K3s), verify that kernel `inotify` and file-descriptor limits are tuned for high-throughput MQTT and AI model serving, and connect your Kubernetes cluster to Azure Arc.
 
 > [!IMPORTANT]
 > **Every subsequent challenge builds on this cluster registration.** Take time to verify that both `oidcIssuerProfile.enabled` and `custom-locations` are active before moving to Challenge 02.
@@ -43,7 +43,7 @@ In this challenge, you will connect to your isolated **Edge Host VM** (`Standard
 
 | Parameter / Concept | Value / Hint | Why It Matters |
 | :--- | :--- | :--- |
-| **Control-Plane Region (`ARC_LOCATION`)** | `westeurope` | While your Edge Host VM runs in `swedencentral` (for VM SKU capacity), **Azure Device Registry** and **Azure IoT Operations** require an AIO control-plane region (`westeurope`, `northeurope`, `eastus2`, `westus2`, `westus3`, `germanywestcentral`, `uksouth`). Your `connectedClusters` resource, `CustomLocation`, `SchemaRegistry`, and `IoTOperations` instance must all share this region. |
+| **Control-Plane Region (`ARC_LOCATION`)** | `westeurope` | While your Edge Host VM runs in your lab region (for example `swedencentral`, chosen for VM capacity), **Azure Device Registry** and **Azure IoT Operations** require an AIO control-plane region (`westeurope`, `northeurope`, `eastus2`, `westus2`, `westus3`, `germanywestcentral`, `uksouth`). Your `connectedClusters` resource, `CustomLocation`, `SchemaRegistry`, and `IoTOperations` instance must all share this region. |
 | **OIDC & Workload Identity** | `--enable-oidc-issuer --enable-workload-identity` | Required by Azure IoT Operations (`adr-schema-registry` and secret sync controller). |
 | **Custom Locations App ID** | `bc313c14-388c-4e7d-a58e-70017303ee3b` | Application ID of the first-party `Microsoft.ExtendedLocation` resource provider (`az ad sp show --id bc313c14-388c-4e7d-a58e-70017303ee3b --query id -o tsv`, or use `CustomLocationsRpObjectId` from your lab dashboard). |
 
@@ -53,7 +53,7 @@ Before moving to Challenge 02, consider these architectural questions (suggested
 
 1. **Why must `fs.inotify.max_user_watches` and `fs.inotify.max_user_instances` be raised on the Linux host before deploying Azure IoT Operations and Foundry Local?**
 2. **What is the role of an Azure Arc Custom Location (`Microsoft.ExtendedLocation/customLocations`), and how does it allow Azure Resource Manager (ARM) to deploy resources onto an on-premises Kubernetes cluster?**
-3. **Why can the Edge Host VM reside in `swedencentral` while the Azure Arc `connectedCluster` resource is registered in `westeurope`?**
+3. **Why can the Edge Host VM reside in `swedencentral` (or another lab region) while the Azure Arc `connectedCluster` resource is registered in `westeurope`?**
 
 ## ✅ Success Criteria
 

@@ -9,7 +9,7 @@ Microsoft 365 licence is needed, so `lab-defaults.json` sets `groups: []`.
 | Resource | Purpose |
 |---|---|
 | Foundry account `aif-<hash>` (`AIServices`, S0), keyless (`disableLocalAuth`), project `caldova` | The models the gateway imports with its managed identity |
-| Deployments, GlobalStandard: `gpt-5-mini` (100K TPM), `gpt-5.4-mini` (50K), `gpt-6.1-sol` (50K), `mistral-medium-3-5` (50K), `text-embedding-3-small` (50K) and `gpt-5-mini-tiny` (1K, deliberately tiny for the failover in challenge 3) | Challenges 1 to 7. All are sold directly by Azure: no Marketplace purchase |
+| Deployments, GlobalStandard, at most: `gpt-5-mini` (100K TPM), `gpt-5.4-mini` (50K), `gpt-6.1-sol` (50K), `mistral-medium-3-5` (50K), `text-embedding-3-small` (50K) and `gpt-5-mini-tiny` (1K, deliberately tiny for the failover in challenge 3) | Challenges 1 to 7. All are sold directly by Azure: no Marketplace purchase |
 | Optional `claude-haiku-5-5` and `claude-sonnet-5-5` | Only where the subscription can buy Azure Marketplace offers. Internal and sandbox subscriptions can't, so the step is skipped with a warning, and the hack uses Mistral as the second provider |
 | Container Apps environment and app `caldova-<hash>` (0.5 vCPU, 1 GiB, one replica) | **Caldova Ops**: the MCP server (`/mcp`) and REST API with OpenAPI (`/openapi.json`) for challenges 5 and 6. The stock image `mcr.microsoft.com/azurelinux/base/python:3.12` downloads [`src/services`](../src/services) from GitHub at start, so nothing is built |
 | Log Analytics `log-<hash>` and Application Insights `appi-<hash>` with OTLP ingestion | Container logs, and the gateway's telemetry in challenge 7 |
@@ -36,19 +36,35 @@ Microsoft 365 licence is needed, so `lab-defaults.json` sets `groups: []`.
 the hack deploys as GlobalStandard (checked in December 2026; East US, East US 2 and UK South do too). The participant
 creates the gateway in the region the dashboard shows.
 
-## Sizing, quota and cost
+## Capacity and scale
 
-Quota is per subscription and region. With the default GlobalStandard quotas in Sweden Central:
+Quota is per subscription and region. Per lab, at the target capacity, with the default GlobalStandard quotas in Sweden
+Central:
 
-| Model | Default quota (K TPM) | Per lab | 8 labs |
+| Model | Default quota (K TPM) | Per lab: target (minimum) | 8 labs at target |
 |---|---:|---:|---:|
-| gpt-5-mini (including the tiny deployment) | 2,000 | 101 | 808 |
-| gpt-5.4-mini | 2,000 | 50 | 400 |
-| gpt-6.1-sol | 1,000 | 50 | 400 |
-| mistral-medium-3-5 | 1,000 | 50 | 400 |
-| text-embedding-3-small | 2,000 | 50 | 400 |
+| gpt-5-mini (including the tiny deployment) | 2,000 | 101 (21) | 808 |
+| gpt-5.4-mini | 2,000 | 50 (10) | 400 |
+| gpt-6.1-sol | 1,000 | 50 (10) | 400 |
+| mistral-medium-3-5 | 1,000 | 50 (10) | 400 |
+| text-embedding-3-small | 2,000 | 50 (10) | 400 |
+| Optional Claude: claude-haiku-5-5, claude-sonnet-5-5 | 315, 500 (Sweden Central only) | 30 (10), 50 (10) | 240, 400 |
 
-`labsPerSubscription` is 8, which leaves headroom; quota allows more if your event subscriptions have it.
+Other scarce items per lab: one Container App with 0.5 vCPU (Container Apps cores quota, 4 vCPU for 8 labs), no
+virtual machines and no Fabric capacity. The gateway the participant creates in challenge 1 is their own resource.
+
+How quota is checked: before deploying, `deploy-lab.ps1` reads the Foundry model catalog and the `usages` API in every
+preferred region. Each model gets `min(target, floor(free / labsLeft))`, where `labsLeft` is `labsPerSubscription` minus
+the AI Gateway labs already in the subscription. A region that does not offer every model, or cannot give a model its
+minimum, is skipped, and the lab goes to the next region. A rerun adds the lab's own deployments back to the free quota
+and never shrinks them. Claude is sized the same way and skipped when its quota is below the minimum. If no region
+fits, the deployment stops with a clear message: lower `labsPerSubscription` or request quota.
+
+Scale: designed for 8 labs per subscription (`labsPerSubscription`), which uses about 40% of the default quota of
+each required model; not load-tested beyond a single lab per subscription. The 1K TPM tiny deployment never grows, because
+challenge 3 needs it to throttle.
+
+## Cost
 
 `estimatedDailyCostsUsd` is **3**, mostly fixed:
 
@@ -65,6 +81,7 @@ Quota is per subscription and region. With the default GlobalStandard quotas in 
 |---|---|
 | Unique global names | `suffix` is a stable hash of the **subscription and** the participant, so a lab user who gets labs in two subscriptions never collides |
 | Foundry deployments in parallel | One at a time (`@batchSize(1)`) |
+| Model quota | Sized from free quota per region before deploying; see [Capacity and scale](#capacity-and-scale) |
 | Claude needs Marketplace | A separate deployment that is allowed to fail, after the main one |
 | Policies that turn off public network access (MCAPS) | Resources are tagged `SecurityControl: Ignore` |
 | The Caldova Ops code source | `MH_AIGW_SOURCE_BASE_URL` points the container at a fork branch while testing. The default is `microsoft/MicroHack` `main` |

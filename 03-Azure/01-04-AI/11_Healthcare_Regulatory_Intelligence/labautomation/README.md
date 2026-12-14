@@ -9,8 +9,8 @@ This folder follows the [scaffolding prompt](../.github/prompts/scaffold-lab-aut
 | Resource | Purpose |
 |---|---|
 | Microsoft Foundry account and project `regulatory-intelligence` | Agents, traces and model deployments |
-| Chat model `gpt-5.4-mini` (version 2026-03-17, GlobalStandard, capacity 200) | Used by all four agents |
-| Embedding model `text-embedding-3-small` (GlobalStandard, capacity 30) | Used by Foundry IQ to index the lake |
+| Chat model `gpt-5.4-mini` (version 2026-03-17, GlobalStandard, capacity up to 200) | Used by all four agents |
+| Embedding model `text-embedding-3-small` (GlobalStandard, capacity up to 30) | Used by Foundry IQ to index the lake |
 | Storage account with private containers `lake-raw` and `regulatory-knowledge` | The regulatory lake. Shared keys and public blob access are disabled; access is by Entra ID only. Tagged `SecurityControl: Ignore` (parameter `storageTags`) so that tenant automation in managed subscriptions does not disable public network access, which Cloud Shell and the Search indexer need |
 | Azure AI Search (Basic, semantic ranker free plan) with a system-assigned identity | Foundry IQ knowledge base |
 | Log Analytics and Application Insights, connected to the project (connection `appinsights`) | Agent traces for the **Traces** tab, including the runs from the Challenge 6 agent chain |
@@ -31,24 +31,48 @@ Attendees create the knowledge base, the four agents and all data themselves dur
 
 ## Platform contract
 
-The default mode is `resourcegroup`. Only `subscription` mode creates a resource group, named with `Get-MhhStableHash -Length 24`. The script never signs in, switches subscription, deletes resources or silently changes region. One region is accepted (default `uksouth`); a quota or capacity failure is reported, not worked around.
+The default mode is `resourcegroup`. Only `subscription` mode names the resource group, with `Get-MhhStableHash -Length 24`. The script never signs in or switches subscription.
+
+The preferred regions are `uksouth`, `swedencentral`, `francecentral` and `switzerlandnorth`, in that order. `uksouth` stays first because the hack was tested there; nothing in the scenario needs UK data residency. Every listed region offers both models as GlobalStandard, Azure AI Search Basic with the semantic ranker and agentic retrieval (Foundry IQ), Storage and Application Insights (checked in December 2026). Before it deploys, the script checks each region and skips it, with a warning, when:
+
+- Azure AI Search cannot create a new Basic service there (the regional offerings API), the semantic ranker is missing, or the subscription's Search Basic quota is used up;
+- a model or version is not offered as GlobalStandard, or the free model quota is below the lab's minimum (see [Capacity and scale](#capacity-and-scale)).
+
+It then deploys with `Invoke-MhhDeploymentWithRegionFallback`, one region at a time, with the model capacity sized for that region. A capacity, quota or region error moves the lab to the next region (the helper recreates the resource group there and grants the attendee Owner again); any other error stops the deployment. `EffectiveLocation` shows the region the lab landed in.
+
+A rerun reuses the lab: the region of the existing Foundry account goes first, its model deployments count as this lab's own quota and are never shrunk, and resource names come from `Get-MhhStableHash`, so the template updates the same resources and role assignments.
 
 Dashboard outputs (not secrets): `ResourceGroupName`, `EffectiveLocation`, `FoundryProjectEndpoint`, `FoundryAccountName`, `ModelDeploymentName`, `EmbeddingDeploymentName`, `StorageAccountName`, `SearchServiceName`, `SearchEndpoint`, `ApplicationInsightsName`.
 
 [`shared-deploy-lab.ps1`](shared-deploy-lab.ps1) registers these resource providers once per subscription, before the labs start, and waits for them: Microsoft.CognitiveServices, Microsoft.Storage, Microsoft.Search, Microsoft.OperationalInsights and Microsoft.Insights. Participants own only their resource group and cannot register a provider. If a provider cannot be registered, the script prints the command for a subscription owner and lets the labs continue.
 
+## Capacity and scale
+
+Per lab:
+
+| Scarce item | Per lab | At 4 labs (`labsPerSubscription`) |
+|---|---|---|
+| `gpt-5.4-mini` GlobalStandard | 200K TPM target, 50K minimum | 800K TPM |
+| `text-embedding-3-small` GlobalStandard | 30K TPM target, 10K minimum | 120K TPM |
+| Azure AI Search Basic | 1 service | 4 services in the region |
+| VMs, vCPU, Fabric capacity | none | none |
+
+- **Model quota is shared by every lab in the subscription and region.** Each lab takes `min(target, floor(free / labsLeft))`, where `labsLeft` is `labsPerSubscription` minus the labs already deployed (Foundry accounts named `airegintel*`). So the labs that are not deployed yet still fit. When the share is below the minimum, the script skips that region and tries the next one. When no region fits, it stops with a message to lower `labsPerSubscription` or request quota.
+- **Soft-deleted Foundry accounts keep their model quota** until they are purged, so purge test accounts after a dry run: `az cognitiveservices account purge -l <location> -n <account> -g <resource group>`.
+- **Tested maximum.** Designed for 4 labs per subscription. Single-lab deployments were tested in `uksouth` in October 2026; the parallel 4-lab case and the fallback regions have not been load-tested yet.
+
 ## Capacity and cost
 
-- Confirm `gpt-5.4-mini`, `text-embedding-3-small` and Foundry IQ (agentic retrieval) availability and quota in the chosen region before the event. Model processing with GlobalStandard is not a data-residency guarantee.
-- **Azure AI Search capacity varies by region.** In October 2026 test deployments, `uksouth` worked; `swedencentral` failed with `InsufficientResourcesAvailable` for the search service only, and `westeurope` refused new Storage and Search services. Do one test deployment in the event subscription and region a few days before the event.
+- `gpt-5.4-mini`, `text-embedding-3-small` and Foundry IQ (agentic retrieval) were checked in every preferred region in December 2026, and the script checks model availability and quota again at deployment time. Model processing with GlobalStandard is not a data-residency guarantee.
+- **Azure AI Search capacity varies by region.** In October 2026 test deployments, `uksouth` worked; `swedencentral` failed with `InsufficientResourcesAvailable` for the search service only, and `westeurope` refused new Storage and Search services. The script now skips a region whose Search offerings say Basic is unavailable, and moves on to the next region when the deployment still fails for capacity. Do one test deployment in the event subscription a few days before the event.
 - Role assignments take a few minutes to apply. Give participants their lab at least 10 minutes after deployment, or the first monitor run may report a storage permission error.
 - `$8/day/lab` is a **planning estimate**, not a quote: Azure AI Search Basic is the largest fixed cost; token usage across about 60 agent calls is small. Codespaces used in Challenge 6 are billed by GitHub separately.
-- Four labs per subscription assumes the chat model quota allows 4 × 200K TPM; check before promising that density.
+- Four labs per subscription need 4 × 200K TPM of `gpt-5.4-mini` for the full target; with less quota each lab gets a smaller share (see [Capacity and scale](#capacity-and-scale)).
 - No Microsoft 365 licence is needed (`groups: []`).
 
 ## Testing the automation outside the platform
 
-[`dev/run-local.ps1`](../dev/run-local.ps1) runs `shared-deploy-lab.ps1` and `deploy-lab.ps1` the way the platform does: it supplies `Get-MhhStableHash`, creates the resource group, passes your Entra object ID and prints the dashboard values. Sign in with both `Connect-AzAccount` and `az login` to the same subscription, then run `./dev/run-local.ps1` from the lab folder (add `-Location <region>` to check another region). It needs the Bicep CLI; if only the Azure CLI's copy is installed, the wrapper uses it. Delete the resource group afterwards.
+[`dev/run-local.ps1`](../dev/run-local.ps1) runs `shared-deploy-lab.ps1` and `deploy-lab.ps1` the way the platform does: it supplies `Get-MhhStableHash` and a simple `Invoke-MhhDeploymentWithRegionFallback` (one region, never deletes a resource group), creates the resource group, passes your Entra object ID and prints the dashboard values. Sign in with both `Connect-AzAccount` and `az login` to the same subscription, then run `./dev/run-local.ps1` from the lab folder (add `-Location <region>` to check one region; the default is the list in `lab-defaults.json`). It needs the Bicep CLI; if only the Azure CLI's copy is installed, the wrapper uses it. Delete the resource group afterwards.
 
 ## Lifecycle
 

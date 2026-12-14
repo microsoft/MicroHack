@@ -8,8 +8,10 @@
     Provisions:
       - Azure AI Services account (AIServices kind — this is the Foundry account)
       - Azure AI Foundry project inside the account
-      - gpt-5.4-mini model deployment (capacity 200 GlobalStandard = 200K TPM)
-      - A per-attendee Fabric capacity (default F4; -FabricSkuName to override), with the attendee set as capacity admin
+      - gpt-5.4-mini model deployment (GlobalStandard, desired capacity 200 = 200K TPM,
+        sized down from live quota when the region is short)
+      - A per-attendee Fabric capacity (default F4; -FabricSkuName to override), with the attendee set as capacity admin,
+        in the first preferred region with enough Fabric CU quota
       - Application Insights (+ Log Analytics) connected to the project for agent tracing
     
     Each attendee gets their OWN Fabric capacity (no shared backend, no shared
@@ -58,7 +60,13 @@
     Deployment name shown to attendees. Use a different name for a fallback model.
 
 .PARAMETER ModelCapacity
-    GlobalStandard capacity units. TPM and RPM per unit depend on the model.
+    Desired GlobalStandard capacity units. TPM and RPM per unit depend on the model.
+    The script deploys min(ModelCapacity, free regional quota / labs still to deploy),
+    so it only goes lower when the region's quota is short.
+
+.PARAMETER ModelMinCapacity
+    Smallest capacity the lab still works with. A region that cannot give at least
+    this much is skipped and the next preferred region is tried.
 #>
 param(
     [Parameter(Mandatory=$true)]
@@ -87,14 +95,23 @@ param(
     [string]$ModelDeploymentName = "gpt-5.4-mini",
 
     [ValidateRange(1, 100000)]
-    [int]$ModelCapacity = 200
+    [int]$ModelCapacity = 200,
+
+    [ValidateRange(1, 100000)]
+    [int]$ModelMinCapacity = 50
 )
 
 $scriptPath = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $ErrorActionPreference = "Stop"
+if ($ModelMinCapacity -gt $ModelCapacity) { $ModelMinCapacity = $ModelCapacity }
+
+# The platform injects Update-MhhToken; dev/run-local.ps1 does not, so this no-ops locally.
+function Update-LabToken {
+    if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
+}
 
 # Resolve effective values — honour $PreferredLocation, fall back across the list
-$candidateRegions   = if ($PreferredLocation.Count -gt 0) { $PreferredLocation } else { @("swedencentral", "westeurope", "norwayeast") }
+$candidateRegions   = if ($PreferredLocation.Count -gt 0) { $PreferredLocation } else { @("swedencentral", "norwayeast", "francecentral") }
 $effectiveLocation  = $candidateRegions[0]
 $effectiveRG        = $ResourceGroupName
 
@@ -123,6 +140,64 @@ $modelDeployment    = $ModelDeploymentName
 # Per-attendee Fabric capacity name (lowercase alphanumeric, 3-63 chars).
 $fabricCapacityName = "invcap$stableHash"
 
+# labsPerSubscription from lab-defaults.json, used to share regional model quota fairly.
+$labsPerSubscription = 5
+$labDefaultsPath = Join-Path $scriptPath "lab-defaults.json"
+if (Test-Path $labDefaultsPath) {
+    $labDefaults = Get-Content $labDefaultsPath -Raw | ConvertFrom-Json
+    if ([int]$labDefaults.labsPerSubscription -gt 0) { $labsPerSubscription = [int]$labDefaults.labsPerSubscription }
+}
+
+# Model capacity this lab can take in a region, sized from live quota:
+#   capacity = min(ModelCapacity, floor(free / labsLeft))
+# labsLeft is this lab plus the labs of this subscription that have not deployed
+# the model in the region yet. Only labs with a Succeeded deployment count as done:
+# their capacity is already in currentValue. Parallel labs whose account exists but
+# whose model is not deployed yet still count as left, so early labs do not take
+# every free unit.
+# Returns @{ Capacity; Reason }. Capacity 0 means the model is not offered there.
+function Get-LabModelCapacity {
+    param([Parameter(Mandatory=$true)][string]$Region)
+
+    $base = "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$Region"
+    $catalog = Invoke-AzRestMethod -Method GET -Path "$base/models?api-version=2024-10-01"
+    if ($catalog.StatusCode -ne 200) {
+        return @{ Capacity = 0; Reason = "the model catalog could not be read (HTTP $($catalog.StatusCode))" }
+    }
+    $offered = @(($catalog.Content | ConvertFrom-Json).value | Where-Object {
+        $_.kind -eq "AIServices" -and $_.model.name -eq $ModelName -and
+        $_.model.version -eq $ModelVersion -and ($_.model.skus.name -contains "GlobalStandard")
+    })
+    if ($offered.Count -eq 0) {
+        return @{ Capacity = 0; Reason = "$ModelName $ModelVersion is not offered as GlobalStandard" }
+    }
+
+    $usages = Invoke-AzRestMethod -Method GET -Path "$base/usages?api-version=2024-10-01"
+    $usage = if ($usages.StatusCode -eq 200) {
+        ($usages.Content | ConvertFrom-Json).value |
+            Where-Object { $_.name.value -eq "OpenAI.GlobalStandard.$ModelName" } | Select-Object -First 1
+    }
+    if (-not $usage) {
+        Write-Warning "No GlobalStandard quota entry for '$ModelName' in '$Region'; requesting the desired capacity $ModelCapacity."
+        return @{ Capacity = $ModelCapacity; Reason = $null }
+    }
+
+    $free = [int]$usage.limit - [int]$usage.currentValue
+    $otherAccounts = @(Get-AzResource -ResourceType "Microsoft.CognitiveServices/accounts" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "inv-*" -and $_.Name -ne $foundryAccountName -and
+                       ($_.Location -replace ' ', '').ToLower() -eq $Region.ToLower() })
+    $otherLabs = 0
+    foreach ($other in $otherAccounts) {
+        $dep = Invoke-AzRestMethod -Method GET -Path "$($other.ResourceId)/deployments/${ModelDeploymentName}?api-version=2024-10-01"
+        if ($dep.StatusCode -eq 200 -and ($dep.Content | ConvertFrom-Json).properties.provisioningState -eq "Succeeded") { $otherLabs++ }
+    }
+    $labsLeft = [Math]::Max(1, $labsPerSubscription - $otherLabs)
+    $capacity = [int][Math]::Min($ModelCapacity, [Math]::Floor([Math]::Max(0, $free) / $labsLeft))
+    Write-Host "[INFO]  '$Region': $free of $($usage.limit) GlobalStandard units free for $ModelName, $labsLeft lab(s) left, sized to $capacity (desired $ModelCapacity)."
+    $reason = if ($capacity -lt $ModelMinCapacity) { "only $capacity units per lab are free (minimum $ModelMinCapacity)" } else { $null }
+    return @{ Capacity = $capacity; Reason = $reason }
+}
+
 Write-Host "[INFO]  Deploying Foundry account '$foundryAccountName' in '$effectiveRG'..."
 
 # ---------------------------------------------------------------------------
@@ -130,6 +205,7 @@ Write-Host "[INFO]  Deploying Foundry account '$foundryAccountName' in '$effecti
 # Kind must be 'AIServices' — 'AIFoundry' is not a valid kind.
 # customSubDomainName = account name → enables {name}.services.ai.azure.com endpoint
 # ---------------------------------------------------------------------------
+$plannedModelSizing = $null
 $existingAccount = Get-AzResource `
     -ResourceGroupName $effectiveRG `
     -ResourceType "Microsoft.CognitiveServices/accounts" `
@@ -141,7 +217,14 @@ if ($existingAccount) {
     Write-Host "[OK]    Foundry account already exists in '$effectiveLocation' — skipping."
 } else {
     $accountCreated = $false
+    # Sized once here, before the account exists, and reused at model deployment time.
     foreach ($region in $candidateRegions) {
+        Update-LabToken
+        $sizing = Get-LabModelCapacity -Region $region
+        if ($sizing.Reason) {
+            Write-Warning "Skipping region '$region': $($sizing.Reason)."
+            continue
+        }
         Write-Host "[INFO]  Attempting Foundry account in '$region'..."
         # A system-assigned identity is REQUIRED before a project can be created
         # ("To create projects, you must enable a managed identity on your resource").
@@ -189,21 +272,25 @@ if ($existingAccount) {
         $timeout = 300; $elapsed = 0; $acct = $null
         do {
             Start-Sleep -Seconds 10; $elapsed += 10
+            Update-LabToken
             $acct = Get-AzResource -ResourceGroupName $effectiveRG -ResourceType "Microsoft.CognitiveServices/accounts" -Name $foundryAccountName -ErrorAction SilentlyContinue
         } while (($acct.Properties.provisioningState -ne "Succeeded") -and ($elapsed -lt $timeout))
 
         if ($acct.Properties.provisioningState -eq "Succeeded") {
             $effectiveLocation = $region
             $accountCreated = $true
+            $plannedModelSizing = $sizing
             Write-Host "[OK]    Foundry account created in '$region'."
             break
         }
         Write-Warning "Provisioning did not succeed in '$region' within ${timeout}s — trying next region."
     }
     if (-not $accountCreated) {
-        throw "Could not create the Foundry account in any preferred region: $($candidateRegions -join ', ')"
+        throw "Could not create the Foundry account in any preferred region with at least $ModelMinCapacity units of $ModelName quota: $($candidateRegions -join ', ')"
     }
 }
+
+Update-LabToken
 
 # ---------------------------------------------------------------------------
 # Foundry project
@@ -233,6 +320,7 @@ $elapsed = 0
 do {
     Start-Sleep -Seconds 8
     $elapsed += 8
+    Update-LabToken
     $projectResponse = Invoke-AzRestMethod -Method GET -Path $projectUri -ErrorAction SilentlyContinue
     if ($projectResponse.StatusCode -eq 200) {
         $projectResource = $projectResponse.Content | ConvertFrom-Json
@@ -288,6 +376,11 @@ function Grant-FoundryUserRole {
             return
         } catch {
             $lastError = $_
+            # A parallel or earlier run may have created it between the check and the create.
+            if ("$_" -match 'Conflict|already exists|RoleAssignmentExists') {
+                Write-Host "[OK]    Foundry User already assigned to $PrincipalDescription."
+                return
+            }
             if ($attempt -lt 6) {
                 Start-Sleep -Seconds 10
             }
@@ -339,6 +432,7 @@ try {
     $aiConnString = $null
     for ($i = 0; $i -lt 6 -and -not $aiConnString; $i++) {
         Start-Sleep -Seconds 5
+        Update-LabToken
         $aiConnString = ((Invoke-AzRestMethod -Method GET -Path "$aiId`?api-version=2020-02-02").Content | ConvertFrom-Json).properties.ConnectionString
     }
     if (-not $aiConnString) { throw "Application Insights connection string not available yet." }
@@ -362,7 +456,7 @@ try {
 }
 
 # ---------------------------------------------------------------------------
-# gpt-5.4-mini model deployment (ACCOUNT-scoped, GlobalStandard capacity 200).
+# gpt-5.4-mini model deployment (ACCOUNT-scoped, GlobalStandard, desired capacity 200).
 # Matches the pro-code inventory hack: a low-cost GPT-5 model whose Foundry model
 # card confirms Functions/Tools + Structured Outputs, on GlobalStandard in EU
 # regions, with the longest support horizon among the low-cost models
@@ -374,10 +468,11 @@ try {
 # Fabric tool, set tool choice = required in the run settings (the challenge
 # instructions carry an "IMPORTANT - tool use" block for exactly this).
 #
-# Capacity 200 = 200K TPM per attendee. Keep labsPerSubscription x 200 <= the
-# region's GlobalStandard quota (~1,000). At 5 labs/subscription that is 5 x 200 =
-# 1,000, i.e. right at the ceiling - request a quota increase, or use one
-# subscription per attendee, if attendees hit rate limits.
+# Capacity is sized from live quota: the desired 200 (200K TPM) per attendee, or
+# min(200, free / labs still to deploy) when the region's GlobalStandard quota is
+# short, never below ModelMinCapacity (the region is skipped above in that case).
+# A re-run keeps the capacity of an existing deployment, so it never resizes a
+# lab that attendees are already using.
 # Model deployments are ACCOUNT-scoped (not project-scoped): the ARM path is
 # .../accounts/{account}/deployments/{deployment} - there is no /projects/ segment.
 # ---------------------------------------------------------------------------
@@ -419,6 +514,7 @@ function Ensure-LabModelDeployment {
     }
 
     for ($elapsed = 0; $elapsed -le $TimeoutSeconds; $elapsed += 5) {
+        Update-LabToken
         $response = Invoke-AzRestMethod -Method GET -Path $Uri
         if ($response.StatusCode -ne 200) {
             throw "Model deployment verification failed (HTTP $($response.StatusCode)): $($response.Content)"
@@ -441,7 +537,25 @@ function Ensure-LabModelDeployment {
     throw "Model deployment did not reach the requested Succeeded configuration within ${TimeoutSeconds}s. Last response: $($response.Content)"
 }
 
-Ensure-LabModelDeployment -Uri $deploymentUri -Name $ModelName -Version $ModelVersion -Capacity $ModelCapacity
+Update-LabToken
+$existingModel = Invoke-AzRestMethod -Method GET -Path $deploymentUri
+$existingModel = if ($existingModel.StatusCode -eq 200) { $existingModel.Content | ConvertFrom-Json }
+if ($existingModel -and $existingModel.properties.provisioningState -eq 'Succeeded' -and
+    $existingModel.properties.model.name -eq $ModelName -and [int]$existingModel.sku.capacity -gt 0) {
+    $modelCapacityToDeploy = [int]$existingModel.sku.capacity
+    Write-Host "[OK]    Re-using the existing deployment capacity $modelCapacityToDeploy."
+} else {
+    # A fresh run reuses the share computed before the account was created. Only a re-run
+    # with an existing account but no working deployment sizes again.
+    $sizing = if ($plannedModelSizing) { $plannedModelSizing } else { Get-LabModelCapacity -Region $effectiveLocation }
+    if ($sizing.Reason) {
+        throw "Cannot deploy $ModelName in '$effectiveLocation' (where this lab's Foundry account lives): $($sizing.Reason). Free quota in that region or request more, then re-run."
+    }
+    $modelCapacityToDeploy = $sizing.Capacity
+}
+
+Ensure-LabModelDeployment -Uri $deploymentUri -Name $ModelName -Version $ModelVersion -Capacity $modelCapacityToDeploy
+Update-LabToken
 
 # ---------------------------------------------------------------------------
 # Per-attendee Fabric capacity (ARM REST — no az CLI / Fabric extension needed).
@@ -477,49 +591,114 @@ if ($adminUpns.Count -eq 0) {
         Invoke-AzRestMethod -Method POST -Path "/subscriptions/$SubscriptionId/providers/Microsoft.Fabric/register?api-version=2021-04-01" | Out-Null
     }
 
-    $capExists = Get-AzResource -ResourceGroupName $effectiveRG -ResourceType "Microsoft.Fabric/capacities" -Name $fabricCapacityName -ErrorAction SilentlyContinue
-    if ($capExists) {
-        if ($capExists.Properties.provisioningState -ne 'Succeeded' -or $capExists.Properties.state -eq 'Paused') {
-            throw "Existing Fabric capacity is not ready. Resume it if paused and wait for Succeeded before re-running."
+    $fabricApi = "api-version=2023-11-01"
+    $capPath = "/subscriptions/$SubscriptionId/resourceGroups/$effectiveRG" +
+        "/providers/Microsoft.Fabric/capacities/$fabricCapacityName"
+    $capCu = [int]$FabricSkuName.Substring(1)
+
+    function Get-LabFabricCapacity {
+        $r = Invoke-AzRestMethod -Method GET -Path "${capPath}?$fabricApi"
+        if ($r.StatusCode -eq 200) { return ($r.Content | ConvertFrom-Json) }
+        return $null
+    }
+
+    # Polls until the capacity reaches Succeeded (and is not paused), fails, or times out.
+    function Wait-LabFabricCapacity {
+        param([int]$TimeoutSeconds = 300)
+        for ($elapsed = 0; $elapsed -le $TimeoutSeconds; $elapsed += 10) {
+            Update-LabToken
+            $c = Get-LabFabricCapacity
+            if ($c -and $c.properties.provisioningState -eq "Succeeded" -and
+                $c.properties.state -notin 'Paused', 'Pausing', 'Resuming', 'Suspended') { return $c }
+            if ($c -and $c.properties.provisioningState -in 'Failed', 'Canceled') { return $c }
+            if ($elapsed -lt $TimeoutSeconds) { Start-Sleep -Seconds 10 }
         }
-        $actualSku = $capExists.Sku.Name
+        return Get-LabFabricCapacity
+    }
+
+    # Deletes a capacity left in a failed state so it can be created again (possibly in another region).
+    function Remove-LabFabricCapacity {
+        Invoke-AzRestMethod -Method DELETE -Path "${capPath}?$fabricApi" | Out-Null
+        for ($elapsed = 0; $elapsed -lt 300; $elapsed += 10) {
+            Update-LabToken
+            if (-not (Get-LabFabricCapacity)) { return }
+            Start-Sleep -Seconds 10
+        }
+        throw "Failed Fabric capacity '$fabricCapacityName' could not be deleted within 300 seconds."
+    }
+
+    # Free Fabric CU quota in a region, or $null when the usages API cannot be read.
+    # locations/usages is served on 2023-11-01 (GA); 2025-01-15-preview is rejected
+    # with NoRegisteredProviderFound (checked against the provider manifest).
+    function Get-LabFabricFreeCu {
+        param([string]$Region)
+        $r = Invoke-AzRestMethod -Method GET -Path "/subscriptions/$SubscriptionId/providers/Microsoft.Fabric/locations/$Region/usages?$fabricApi"
+        if ($r.StatusCode -ne 200) { return $null }
+        $q = ($r.Content | ConvertFrom-Json).value | Where-Object { $_.name.value -eq "CapacityQuota" } | Select-Object -First 1
+        if (-not $q) { return $null }
+        return [int]$q.limit - [int]$q.currentValue
+    }
+
+    Update-LabToken
+    $capExisting = Get-LabFabricCapacity
+    if ($capExisting -and $capExisting.properties.provisioningState -in 'Failed', 'Canceled') {
+        Write-Warning "Existing Fabric capacity '$fabricCapacityName' is '$($capExisting.properties.provisioningState)'; deleting it and creating it again."
+        Remove-LabFabricCapacity
+        $capExisting = $null
+    }
+    if ($capExisting) {
+        # Attendees are told to pause the capacity when idle; a re-run resumes it.
+        if ($capExisting.properties.state -in 'Paused', 'Suspended') {
+            Write-Host "[INFO]  Fabric capacity '$fabricCapacityName' is paused; resuming it."
+            $resume = Invoke-AzRestMethod -Method POST -Path "$capPath/resume?$fabricApi"
+            if ($resume.StatusCode -ge 400) {
+                throw "Could not resume Fabric capacity '$fabricCapacityName' (HTTP $($resume.StatusCode)): $($resume.Content)"
+            }
+        }
+        $capExisting = Wait-LabFabricCapacity
+        if (-not $capExisting -or $capExisting.properties.provisioningState -ne 'Succeeded' -or
+            $capExisting.properties.state -in 'Paused', 'Suspended') {
+            throw "Existing Fabric capacity '$fabricCapacityName' did not become ready (provisioning '$($capExisting.properties.provisioningState)', state '$($capExisting.properties.state)'). Re-run once it is Active."
+        }
+        $actualSku = $capExisting.sku.name
         if (-not $actualSku) { throw "Could not determine the existing Fabric capacity SKU." }
         if ($actualSku -ne $FabricSkuName) {
             Write-Warning "Existing capacity uses $actualSku, not requested $FabricSkuName. It will not be resized automatically."
             $FabricSkuName = $actualSku
         }
-        $fabricCapacityRegion = $capExists.Location
+        $fabricCapacityRegion = ($capExisting.location -replace ' ', '').ToLower()
         Write-Host "[OK]    Fabric capacity '$fabricCapacityName' already exists in '$fabricCapacityRegion' — skipping."
     } else {
         foreach ($region in $candidateRegions) {
+            Update-LabToken
+            $freeCu = Get-LabFabricFreeCu -Region $region
+            if ($null -ne $freeCu -and $freeCu -lt $capCu) {
+                Write-Warning "Skipping Fabric in '$region': only $freeCu CU of Fabric capacity quota free ($FabricSkuName needs $capCu)."
+                continue
+            }
             Write-Host "[INFO]  Creating Fabric $FabricSkuName capacity '$fabricCapacityName' in '$region'..."
             $capBody = @{
                 location   = $region
                 sku        = @{ name = $FabricSkuName; tier = "Fabric" }
                 properties = @{ administration = @{ members = @($adminUpns) } }
             } | ConvertTo-Json -Depth 6
-            $capUri = "/subscriptions/$SubscriptionId/resourceGroups/$effectiveRG" +
-                "/providers/Microsoft.Fabric/capacities/$fabricCapacityName" +
-                "?api-version=2023-11-01"
-            $capResp = Invoke-AzRestMethod -Method PUT -Path $capUri -Payload $capBody
+            $capResp = Invoke-AzRestMethod -Method PUT -Path "${capPath}?$fabricApi" -Payload $capBody
             if ($capResp.StatusCode -ge 400) {
                 Write-Warning "Fabric capacity create in '$region' failed (HTTP $($capResp.StatusCode)): $($capResp.Content) — trying next region."
+                if (Get-LabFabricCapacity) { Remove-LabFabricCapacity }
                 continue
             }
-            $elapsed = 0; $cap = $null
-            do {
-                Start-Sleep -Seconds 10; $elapsed += 10
-                $cap = Get-AzResource -ResourceGroupName $effectiveRG -ResourceType "Microsoft.Fabric/capacities" -Name $fabricCapacityName -ErrorAction SilentlyContinue
-            } while (($cap.Properties.provisioningState -ne "Succeeded") -and ($elapsed -lt 180))
-            if ($cap.Properties.provisioningState -eq "Succeeded") {
+            $cap = Wait-LabFabricCapacity
+            if ($cap -and $cap.properties.provisioningState -eq "Succeeded") {
                 $fabricCapacityRegion = $region
                 Write-Host "[OK]    Fabric $FabricSkuName capacity '$fabricCapacityName' created in '$region'."
                 break
             }
-            Write-Warning "Fabric capacity provisioning did not succeed in '$region' — trying next region."
+            Write-Warning "Fabric capacity provisioning did not succeed in '$region' (state '$($cap.properties.provisioningState)'); removing it and trying next region."
+            if ($cap) { Remove-LabFabricCapacity }
         }
         if (-not $fabricCapacityRegion) {
-            throw "Could not create the required Fabric capacity in any preferred region. Check Fabric quota and deployment errors above."
+            throw "Could not create the required Fabric $FabricSkuName capacity in any preferred region ($($candidateRegions -join ', ')). Check Fabric CU quota and the errors above."
         }
     }
 }

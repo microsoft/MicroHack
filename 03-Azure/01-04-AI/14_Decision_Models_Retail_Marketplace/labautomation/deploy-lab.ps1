@@ -112,6 +112,12 @@ function Get-TokenObjectId([string]$Token) {
     return ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json).oid
 }
 
+# Refresh the platform credential between long phases and in every wait loop. The platform
+# supplies Update-MhhToken; a local run may not, so this is a no-op there.
+function Update-LabToken {
+    if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
+}
+
 $candidateRegions = if ($PreferredLocation.Count -gt 0) { $PreferredLocation } else { @("swedencentral", "westeurope", "germanywestcentral") }
 $effectiveRG      = $ResourceGroupName
 $stableHash       = (Get-MhhStableHash $AllowedEntraUserIds -Length 12).ToLower()
@@ -158,6 +164,7 @@ if ($existing.StatusCode -eq 200) {
 #    (MCAPS) subscriptions whose policies would otherwise disable public network access.
 #    Security is unchanged: local auth is disabled, so callers need an Entra token + a data role.
 # ---------------------------------------------------------------------------
+Update-LabToken
 $rgTagBody = @{ operation = "Merge"; properties = @{ tags = @{ SecurityControl = "Ignore" } } } | ConvertTo-Json -Depth 4
 Invoke-MhhArm -Method PATCH -Path "/subscriptions/$SubscriptionId/resourceGroups/$effectiveRG/providers/Microsoft.Resources/tags/default?api-version=2021-04-01" -Payload $rgTagBody | Out-Null
 
@@ -179,6 +186,7 @@ Invoke-MhhArm -Method PUT -Path "${accountBase}?api-version=$apiVersion" -Payloa
 $elapsed = 0
 do {
     Start-Sleep -Seconds 10; $elapsed += 10
+    Update-LabToken
     $acct = ((Invoke-MhhArm -Method GET -Path "${accountBase}?api-version=$apiVersion").Content | ConvertFrom-Json).properties
 } while ($acct.provisioningState -notin @("Succeeded", "Failed") -and $elapsed -lt 300)
 if ($acct.provisioningState -ne "Succeeded") { throw "Foundry resource '$accountName' is '$($acct.provisioningState)' after ${elapsed}s." }
@@ -188,6 +196,7 @@ Write-Host "[OK]    Foundry resource '$accountName' ready (keyless, public endpo
 # ---------------------------------------------------------------------------
 # 3. Foundry project (portal access to the deployments; optional logging of evaluations).
 # ---------------------------------------------------------------------------
+Update-LabToken
 $projectUri = "$accountBase/projects/${projectName}?api-version=$apiVersion"
 if ((Invoke-MhhArm -Method GET -Path $projectUri -AllowNotFound).StatusCode -ne 200) {
     $projectBody = @{ location = $effectiveLocation; identity = @{ type = "SystemAssigned" };
@@ -195,6 +204,7 @@ if ((Invoke-MhhArm -Method GET -Path $projectUri -AllowNotFound).StatusCode -ne 
     Invoke-MhhArm -Method PUT -Path $projectUri -Payload $projectBody | Out-Null
     $elapsed = 0
     do { Start-Sleep -Seconds 8; $elapsed += 8
+         Update-LabToken
          $r = Invoke-MhhArm -Method GET -Path $projectUri -AllowNotFound
     } while ($r.StatusCode -ne 200 -and $elapsed -lt 120)
     if ($r.StatusCode -ne 200) { throw "Foundry project '$projectName' did not become ready." }
@@ -206,6 +216,7 @@ Write-Host "[OK]    Foundry project '$projectName' ready."
 #    Re-runs repair a failed or wrongly sized deployment.
 # ---------------------------------------------------------------------------
 foreach ($m in $models) {
+    Update-LabToken
     $depUri = "$accountBase/deployments/$($m.deployment)?api-version=$apiVersion"
     $cur = Invoke-MhhArm -Method GET -Path $depUri -AllowNotFound
     $curObj = if ($cur.StatusCode -eq 200) { $cur.Content | ConvertFrom-Json } else { $null }
@@ -223,12 +234,13 @@ foreach ($m in $models) {
         $put = Invoke-AzRestMethod -Method PUT -Uri "https://management.azure.com$depUri" -Payload $depBody
         if ($put.StatusCode -ge 200 -and $put.StatusCode -lt 300) { break }
         # 409 = another operation on the account is still running; retry briefly.
-        if ($put.StatusCode -eq 409 -and $attempt -lt 12) { Start-Sleep -Seconds 15; continue }
+        if ($put.StatusCode -eq 409 -and $attempt -lt 12) { Start-Sleep -Seconds 15; Update-LabToken; continue }
         throw "Deployment '$($m.deployment)' ($($m.name) $skuName x$($m.capacity)) was rejected, HTTP $($put.StatusCode): $($put.Content)"
     }
     $elapsed = 0
     do {
         Start-Sleep -Seconds 10; $elapsed += 10
+        Update-LabToken
         $state = ((Invoke-MhhArm -Method GET -Path $depUri).Content | ConvertFrom-Json).properties.provisioningState
     } while ($state -notin @("Succeeded", "Failed", "Canceled") -and $elapsed -lt 600)
     if ($state -ne "Succeeded") { throw "Deployment '$($m.deployment)' is '$state' after ${elapsed}s." }
@@ -240,6 +252,7 @@ foreach ($m in $models) {
 #    "Azure AI User" (evaluations with a decision-model judge need it on the resource).
 #    The deployer also gets Cognitive Services User, only so step 6 can prove the lab works.
 # ---------------------------------------------------------------------------
+Update-LabToken
 $roles = @{
     "Cognitive Services User" = "a97b65f3-24c7-4388-baec-2e87135dc908"
     "Foundry User"            = "53ca6127-db72-4b80-b1b0-d745d6d5456d"
@@ -291,6 +304,7 @@ foreach ($p in $probes) {
     $deadline = (Get-Date).AddMinutes(12)
     $lastError = ""
     while ($true) {
+        Update-LabToken
         $token = Get-PlainToken "https://cognitiveservices.azure.com"
         $resp = Invoke-WebRequest -Method POST -Uri $p.url -Body $json -ContentType "application/json" `
             -Headers @{ Authorization = "Bearer $token" } -SkipHttpErrorCheck -TimeoutSec 60
@@ -319,6 +333,7 @@ Write-Host "[OK]    Models ready."
 #     .venv and .env) across breaks. Cloud Shell mounts the share with the account key, so
 #     shared-key access must stay on; Storage Account Contributor lets attendees select it.
 # ---------------------------------------------------------------------------
+Update-LabToken
 $storageName = "dmcs$stableHash"
 $storageBase = "/subscriptions/$SubscriptionId/resourceGroups/$effectiveRG/providers/Microsoft.Storage/storageAccounts/$storageName"
 $storageApi  = "2023-05-01"
@@ -334,6 +349,7 @@ Invoke-MhhArm -Method PUT -Path "${storageBase}?api-version=$storageApi" -Payloa
 $elapsed = 0
 do {
     Start-Sleep -Seconds 5; $elapsed += 5
+    Update-LabToken
     $sa = Invoke-MhhArm -Method GET -Path "${storageBase}?api-version=$storageApi" -AllowNotFound
     $saProps = if ($sa.StatusCode -eq 200) { ($sa.Content | ConvertFrom-Json).properties } else { $null }
 } while ((-not $saProps -or $saProps.provisioningState -ne "Succeeded") -and $elapsed -lt 180)
@@ -363,6 +379,7 @@ if ($cloudShellReady) {
 if (-not (Test-Path (Join-Path $appSource "ui/app.py"))) {
     throw "Console source not found at '$appSource'. The script must run from the hack folder (labautomation/ next to src/)."
 }
+Update-LabToken
 $webName  = "dmgate-$stableHash"
 $planBase = "/subscriptions/$SubscriptionId/resourceGroups/$effectiveRG/providers/Microsoft.Web/serverfarms/$webName-plan"
 $siteBase = "/subscriptions/$SubscriptionId/resourceGroups/$effectiveRG/providers/Microsoft.Web/sites/$webName"
@@ -424,6 +441,7 @@ foreach ($roleName in $roles.Keys) {
                 # A brand-new managed identity can take a moment to reach Entra ID.
                 if (++$attempt -ge 10) { throw }
                 Start-Sleep -Seconds 15
+                Update-LabToken
             }
         }
         Write-Host "[OK]    Granted '$roleName' to the web app's identity."
@@ -462,6 +480,7 @@ function Invoke-MhhWeb([hashtable]$Params) {
 
 $publish = $null
 for ($attempt = 1; $attempt -le 6; $attempt++) {
+    Update-LabToken
     $publish = Invoke-MhhWeb @{ Method = "POST"; Uri = "$scm/api/publish?type=zip&isAsync=true"; InFile = $zipPath
         ContentType = "application/zip"; Headers = @{ Authorization = "Bearer $(Get-PlainToken 'https://management.azure.com/')" }; TimeoutSec = 300 }
     if ($publish -and $publish.StatusCode -in @(200, 202)) { break }
@@ -474,11 +493,13 @@ Remove-Item $zipPath -Force
 $deadline = (Get-Date).AddMinutes(25)
 do {
     Start-Sleep -Seconds 20
+    Update-LabToken
     $dep = Invoke-MhhWeb @{ Uri = "$scm/api/deployments/latest"; Headers = @{ Authorization = "Bearer $(Get-PlainToken 'https://management.azure.com/')" }; TimeoutSec = 60 }
     $depState = if ($dep -and $dep.StatusCode -eq 200) { ($dep.Content | ConvertFrom-Json) } else { $null }
 } while ((-not $depState -or $depState.status -notin @(3, 4)) -and (Get-Date) -lt $deadline)
 if (-not $depState -or $depState.status -ne 4) { throw "Building the console did not succeed: $($dep.Content)" }
 # On a re-run the site is already running the previous build: restart it onto the new one.
+Update-LabToken
 Invoke-MhhArm -Method POST -Path "$siteBase/restart?api-version=$webApiVersion" | Out-Null
 Write-Host "[OK]    Console published."
 
@@ -491,6 +512,7 @@ do {
     $health = Invoke-MhhWeb @{ Uri = "$consoleUrl/api/health"; TimeoutSec = 120 }
     if ($health -and $health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).ok) { break }
     Start-Sleep -Seconds 20
+    Update-LabToken
 } while ((Get-Date) -lt $deadline)
 if (-not ($health -and $health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).ok)) {
     throw "The console did not become healthy: HTTP $($health.StatusCode) $($health.Content)"

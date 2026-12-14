@@ -1,4 +1,4 @@
-@description('Approved region. No automatic fallback is performed.')
+@description('Region for every resource. deploy-lab.ps1 chooses it from the preferred regions and creates the resource group there.')
 param location string = resourceGroup().location
 
 @minLength(12)
@@ -16,9 +16,11 @@ param embeddingDeploymentName string = 'text-embedding-3-small'
 @description('Review processing geography and model availability before approving deployment.')
 param modelSku string = 'GlobalStandard'
 
+@description('Chat model capacity in thousands of tokens per minute. deploy-lab.ps1 sizes it to the free quota.')
 @minValue(1)
 param chatCapacity int = 200
 
+@description('Embedding model capacity in thousands of tokens per minute. deploy-lab.ps1 sizes it to the free quota.')
 @minValue(1)
 param embeddingCapacity int = 30
 

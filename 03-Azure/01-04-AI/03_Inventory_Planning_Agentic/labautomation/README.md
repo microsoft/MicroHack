@@ -58,7 +58,7 @@ silently-empty lab — a "successful" run with no project, database, or data-pla
 |---------|---------------------------|
 | A control-plane call fails but returns a non-2xx status | Every ARM call goes through the `Invoke-MhhArm` helper, which **throws on any non-2xx** (with `-AllowNotFound` for existence probes) instead of printing a false `[OK] … created`. |
 | Cosmos database and container creates are long-running (`202 Accepted`) and can fail in the background, for example a container PUT issued while the database is still being created | Each database and container goes through `Confirm-MhhCosmosResource`, which waits until a GET shows the resource exists, re-issues the PUT if it doesn't appear, and throws after five attempts. A final gate lists the database's containers and fails provisioning if any of the seven is missing, so a lab is never published with a partial data store. |
-| Model deployment is accepted but fails or cannot get capacity | The script waits for `provisioningState = Succeeded`. Any failed or timed-out deployment fails the lab instead of returning a dashboard endpoint that does not work. |
+| Model deployment is accepted but fails or cannot get capacity | The capacity is sized from live quota first (see [Capacity and scale](#capacity-and-scale)). The script then waits for `provisioningState = Succeeded`. Any failed or timed-out deployment fails the lab instead of returning a dashboard endpoint that does not work. |
 | `Invoke-AzRestMethod -Path` can drop `?api-version` on some PUT/PATCH calls | The helper uses the full `-Uri https://management.azure.com…` form, which passes the api-version reliably. |
 | PowerShell 7 parses `"$var?api-version=…"` as a null-conditional and eats the value | All such URLs brace the variable — `"${var}?api-version=…"` — so the project, Cosmos, container, and role-assignment URLs stay well-formed. |
 | Foundry project creation requires a managed identity | The project body includes `identity = @{ type = "SystemAssigned" }`, and the script enables `allowProjectManagement` on the account and confirms it reads back before creating the project. |
@@ -69,6 +69,37 @@ Microsoft-internal (MCAPS) subscriptions, which apply the Cosmos public-access p
 described in the last row above. **The script handles this automatically — no manual
 tagging or portal step is required.** A normal (non-MCAPS) lab subscription simply
 ignores the extra tag.
+
+## Capacity and scale
+
+Per lab footprint:
+
+| Scarce item | Per lab | Per subscription at `labsPerSubscription: 8` |
+|---|---|---|
+| gpt-5.4-mini GlobalStandard quota | desired 100 units (100K TPM), minimum 30 | 800 units in the chosen region (240 at the minimum) |
+| Cosmos DB | 1 serverless account (no provisioned RU/s) | 8 accounts (default limit is 50 per subscription) |
+| Fabric, VMs / vCPU | none | none |
+
+How the script uses quota:
+
+- **Model.** Before creating the Foundry account in a region, the script reads the
+  CognitiveServices `usages` API (`OpenAI.GlobalStandard.gpt-5.4-mini`) and sizes the
+  deployment to `min(100, floor(free / labsLeft))`. `labsLeft` is this lab plus the
+  labs of the subscription that have not deployed the model in that region yet (labs still starting in parallel count as left). The share is computed once, before the account is created, and reused for the deployment. If that is
+  below the minimum (30), or the model is not offered there, the next preferred region
+  is tried. A deployment that already succeeded is reused as is on a re-run.
+- **Cosmos DB.** The account starts in the Foundry region. If a region rejects the
+  create (for example a "high demand" capacity error), the next preferred region is
+  tried. An existing account keeps its region.
+- **When all regions are short**, the lab fails with a clear message instead of
+  returning a dashboard that does not work. Free quota or request more, then re-run.
+
+Regions (`swedencentral, westeurope, norwayeast`) were checked for gpt-5.4-mini
+2026-03-17 on GlobalStandard and for Cosmos DB. Quota differs per subscription, so the
+script checks it at deploy time. The script calls `Update-MhhToken` in every wait loop
+and between phases (a no-op under `run-local.ps1`).
+
+Designed for 8 labs per subscription; not load-tested beyond 8 parallel labs.
 
 ## Local dry run
 

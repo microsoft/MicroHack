@@ -7,6 +7,8 @@ param userObjectId string
 param location string = resourceGroup().location
 @description('Raw GitHub folder with the Caldova Ops service code (src/services).')
 param sourceBaseUrl string
+@description('Capacity per deployment name, in thousands of tokens per minute, sized by deploy-lab.ps1 from free quota. Missing names keep the defaults in modules/foundry.bicep.')
+param modelCapacities object = {}
 
 var tags = { hack: 'ai-gateway', SecurityControl: 'Ignore' }
 
@@ -16,6 +18,7 @@ module foundry 'modules/foundry.bicep' = {
     suffix: suffix
     location: location
     userObjectId: userObjectId
+    capacities: modelCapacities
     tags: tags
   }
 }

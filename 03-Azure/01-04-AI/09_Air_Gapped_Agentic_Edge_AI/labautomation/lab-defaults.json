@@ -3,7 +3,7 @@
   "groups": [],
   "deploymentType": "resourcegroup-with-subscriptionowner",
   "labsPerSubscription": 4,
-  "preferredLocation": "swedencentral, westus3, westeurope",
+  "preferredLocation": "swedencentral, uksouth, germanywestcentral, westeurope",
   "estimatedDailyCostsUsd": 22.0,
   "estimatedSharedDeploymentDailyCostsUsd": 0.0
 }

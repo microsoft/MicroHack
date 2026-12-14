@@ -138,12 +138,12 @@ az connectedk8s connect \
   --disable-auto-upgrade
 ```
 
-Enable **Custom Locations** on the cluster using the Microsoft Entra Object ID of the `Microsoft.ExtendedLocation` service principal. The `az ad sp show` lookup needs Microsoft Graph read access, which your user account normally has. The VM's managed identity does not have it, so the lookup returns nothing when you signed in with Option B. In that case use `CustomLocationsRpObjectId` from your lab dashboard, or ask your coach for the value (it is the same for everyone in the tenant):
+Enable **Custom Locations** on the cluster using the Microsoft Entra Object ID of the `Microsoft.ExtendedLocation` service principal. The `az ad sp show` lookup needs Microsoft Graph read access, which your user account normally has. The VM's managed identity does not have it, so the lookup returns nothing when you signed in with Option B. In that case run the same `az ad sp show` command once in **Azure Cloud Shell** in the portal (it runs as your user) and paste the value here. It is the same for everyone in the tenant, so a coach can also share it:
 
 ```bash
 CUSTOM_LOCATION_RP_OID=$(az ad sp show --id bc313c14-388c-4e7d-a58e-70017303ee3b --query id -o tsv 2>/dev/null)
-# If the lookup is empty, set the value from your dashboard instead:
-# CUSTOM_LOCATION_RP_OID="<CustomLocationsRpObjectId>"
+# If the lookup is empty (managed identity), run the command in Azure Cloud Shell and paste the value:
+# CUSTOM_LOCATION_RP_OID="<object id from Cloud Shell>"
 
 if [ -n "$CUSTOM_LOCATION_RP_OID" ]; then
   az connectedk8s enable-features \
@@ -185,7 +185,7 @@ kubectl get pods -n azure-arc
 | Symptom | Cause | Resolution |
 | :--- | :--- | :--- |
 | `az connectedk8s connect` fails with `RequestDisallowedByAzure` | The region does not accept new resources of this type for your subscription. | Set `ARC_LOCATION` in `~/edge-env.sh` to the next supported region (`northeurope`, then `germanywestcentral`), run `source ~/edge-env.sh`, and connect again. If a cluster resource was half created, remove it first with `az connectedk8s delete --name "$CLUSTER_NAME" --resource-group "$RESOURCE_GROUP" --yes`. Use the same region in Challenge 02. |
-| `az ad sp show` returns nothing | You signed in with the managed identity, which cannot read Microsoft Graph. | Use `CustomLocationsRpObjectId` from your dashboard, or sign in with `az login --use-device-code` and run the lookup again. |
+| `az ad sp show` returns nothing | You signed in with the managed identity, which cannot read Microsoft Graph. | Run `az ad sp show --id bc313c14-388c-4e7d-a58e-70017303ee3b --query id -o tsv` in Azure Cloud Shell (your user) and paste the value, or sign in with `az login --use-device-code` and run the lookup again. |
 | `CLUSTER_NAME` differs from `ArcClusterName` on the dashboard | The VM was not deployed by the lab automation, or the name was edited. | Edit `~/edge-env.sh` and set `CLUSTER_NAME` to the dashboard value. |
 | The Bastion terminal closed during a long command | Bastion web sessions drop after idle periods or network blips. | Reconnect, run `tmux new -A -s lab` to get your shell back, then `source ~/edge-env.sh`. |
 | Paste does nothing in the Bastion terminal | The browser blocks clipboard access. | Use **Ctrl+Shift+V** and allow clipboard access for the Azure portal. |

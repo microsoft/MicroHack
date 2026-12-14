@@ -34,7 +34,7 @@ In this challenge, you will connect to your isolated **Edge Host VM** (16 vCPUs 
 
 4. **Onboard the K3s Cluster to Azure Arc & Enable Custom Locations.** *(~5 min)*
    - Connect your cluster to Azure Arc in `$ARC_LOCATION` using `az connectedk8s connect` with `--enable-oidc-issuer`, `--enable-workload-identity`, and `--disable-auto-upgrade`.
-   - Enable `cluster-connect` and `custom-locations` on your connected cluster using `az connectedk8s enable-features` and the `Microsoft.ExtendedLocation` Service Principal Object ID. Resolve it with `az ad sp show --id bc313c14-388c-4e7d-a58e-70017303ee3b` while signed in with your user account. Use `CustomLocationsRpObjectId` from your dashboard if it is shown there. The managed identity cannot read Microsoft Graph, so this lookup fails when you signed in with it.
+   - Enable `cluster-connect` and `custom-locations` on your connected cluster using `az connectedk8s enable-features` and the `Microsoft.ExtendedLocation` Service Principal Object ID. Resolve it with `az ad sp show --id bc313c14-388c-4e7d-a58e-70017303ee3b` while signed in with your user account. The managed identity cannot read Microsoft Graph, so if you signed in with it, run the lookup once in Azure Cloud Shell in the portal and use that value.
 
 > [!TIP]
 > **Why do we pass `--disable-auto-upgrade` when onboarding an industrial edge cluster?**
@@ -50,7 +50,7 @@ In this challenge, you will connect to your isolated **Edge Host VM** (16 vCPUs 
 | **Control-Plane Region (`ARC_LOCATION`)** | `ArcControlPlaneLocation` from your dashboard (usually `westeurope`) | While your Edge Host VM runs in your lab region (for example `swedencentral`, chosen for VM capacity), **Azure Device Registry** and **Azure IoT Operations** need a [supported region](https://learn.microsoft.com/azure/iot-operations/overview-support#supported-regions) (`westeurope`, `northeurope`, `germanywestcentral`, `eastus`, `eastus2`, `westus`, `westus2`, `westus3`, `southcentralus`). Your `connectedClusters` resource, `CustomLocation`, `SchemaRegistry`, and `IoTOperations` instance must all share this region. |
 | **Cluster Name (`CLUSTER_NAME`)** | `ArcClusterName` from your dashboard (`edgeai-arck8s-<suffix>`) | Uses the same suffix as your VM name, so every resource in the lab is easy to match. |
 | **OIDC & Workload Identity** | `--enable-oidc-issuer --enable-workload-identity` | Required by Azure IoT Operations (`adr-schema-registry` and secret sync controller). |
-| **Custom Locations App ID** | `bc313c14-388c-4e7d-a58e-70017303ee3b` | Application ID of the first-party `Microsoft.ExtendedLocation` resource provider. Get its tenant-specific object ID with `az ad sp show --id bc313c14-388c-4e7d-a58e-70017303ee3b --query id -o tsv` while signed in as your user, or use `CustomLocationsRpObjectId` from your lab dashboard when it is shown. |
+| **Custom Locations App ID** | `bc313c14-388c-4e7d-a58e-70017303ee3b` | Application ID of the first-party `Microsoft.ExtendedLocation` resource provider. Get its tenant-specific object ID with `az ad sp show --id bc313c14-388c-4e7d-a58e-70017303ee3b --query id -o tsv` while signed in as your user (or once in Azure Cloud Shell in the portal, if you signed in with the managed identity). |
 
 ## 🤔 Grounding & Architecture Questions
 

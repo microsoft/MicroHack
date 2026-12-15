@@ -2,7 +2,7 @@
 
 **[Back to Challenge 1](../../challenges/challenge-01.md)** - **[Home](../../README.md)** - [Next Solution](../challenge-02/solution-02.md)
 
-**Duration:** 55 minutes
+**Duration:** 45 minutes
 
 ## Goal
 

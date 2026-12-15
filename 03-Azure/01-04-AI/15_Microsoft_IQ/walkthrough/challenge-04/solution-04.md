@@ -2,7 +2,7 @@
 
 [Previous Solution](../challenge-03/solution-03.md) - **[Back to Challenge 4](../../challenges/challenge-04.md)** - **[Home](../../README.md)** - [Next Solution](../challenge-05/solution-05.md)
 
-**Clock: 03:41** · **Duration:** 60 minutes
+**Clock: 03:41** · **Duration:** 30 minutes
 
 ## Goal
 

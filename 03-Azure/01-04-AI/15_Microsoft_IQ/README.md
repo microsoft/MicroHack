@@ -103,15 +103,15 @@ The hack runs on story time. The clock on the wall says 02:10 at the start and 0
 | # | Clock | Challenge | IQ / product | Time |
 |---|---|---|---|---|
 | 1 | 02:10 | [Set up the lab and read the story](challenges/challenge-01.md) | Setup, read the Strandvik world | 45 min |
-| 2 | 02:13 | [Open your first agent to another company (A2A)](challenges/challenge-02.md) | Foundry Agent Service, A2A, agent identity, guardrails | 30 min |
+| 2 | 02:13 | [Open your first agent to another company (A2A)](challenges/challenge-02.md) | Foundry Agent Service, A2A, agent identity, guardrails | 40 min |
 | 3 | 03:10 | [Answer from business data (Fabric IQ)](challenges/challenge-03.md) | Fabric IQ: lakehouse, ontology, data agent | 45 min |
-| 4 | 03:41 | [Answer from policies and contracts (Foundry IQ)](challenges/challenge-04.md) | Foundry IQ: knowledge base (stretch: knowledge graph) | 30 min |
-| 5 | 03:52 | [Work with what people wrote (Work IQ)](challenges/challenge-05.md) | Work IQ (emulator) | 30 min |
-| 6 | 04:10 | [Let the agents work together](challenges/challenge-06.md) | Web IQ, A2A orchestration | 55 min |
-| 7 | 07:30 | [Approve, evaluate and trace](challenges/challenge-07.md) | Evaluations, tracing, cost, the 02:13 replay | 30 min |
+| 4 | 03:41 | [Answer from policies and contracts (Foundry IQ)](challenges/challenge-04.md) | Foundry IQ: knowledge base (stretch: knowledge graph) | 40 min |
+| 5 | 03:52 | [Work with what people wrote (Work IQ)](challenges/challenge-05.md) | Work IQ (emulator) | 45 min |
+| 6 | 04:10 | [Let the agents work together](challenges/challenge-06.md) | Web IQ, A2A orchestration | 65 min |
+| 7 | 07:30 | [Approve, evaluate and trace](challenges/challenge-07.md) | Evaluations, tracing, cost, the 02:13 replay | 40 min |
 | | | [Finish: Review your solution](challenges/finish.md) | The John Blund test, all five layers | 15 min |
 
-That is about **4.5 hours** of hacking for one person per lab, the usual setup; a team takes about the same. With a welcome, breaks and lunch, plan a day from 09:00 to about 14:50 (see the [coach guide](walkthrough/README.md#timing-plan)).
+That is about **5.5 hours** of hacking for a participant who is new to Microsoft IQ, Foundry and Fabric, one person per lab, the usual setup; a team takes about the same. With a welcome, breaks and lunch, plan a day from 09:00 to about 16:00 (see the [coach guide](walkthrough/README.md#timing-plan)).
 
 Every challenge has the same shape: a story beat, a **goal**, a **business task**, a **builder task**, constraints, success criteria a coach can check, and hints that reveal a little more each time you open one.
 
@@ -130,7 +130,7 @@ Working alone? Take each role in turn, and say which one you are in.
 - A lab from the MicroHack platform (your coach gives you the sign-in). Fabric gives the lab user a free Fabric licence on first sign-in; no Microsoft 365 licence is needed.
 - A modern browser. Three portals stay open all day: [Azure portal](https://portal.azure.com), [Foundry portal](https://ai.azure.com) (switch **New Foundry** on) and [Fabric portal](https://app.fabric.microsoft.com).
 - **Nothing to install, no Codespace.** One step in challenges 2, 6 and 7 runs a short script in **Azure Cloud Shell** (Azure portal top bar, the `>_` icon, **Bash**), which is in the browser and already signed in.
-- The hack data for the uploads in challenge 1: two direct downloads, [strandvik-documents.zip](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/downloads/strandvik-documents.zip) (7 documents) and [strandvik-lakehouse-csv.zip](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/downloads/strandvik-lakehouse-csv.zip) (14 CSVs). Unzip both before uploading. No repository download or clone needed.
+- The hack data for challenge 1: three direct downloads, [strandvik-documents.zip](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/downloads/strandvik-documents.zip) (7 documents), [strandvik-lakehouse-csv.zip](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/downloads/strandvik-lakehouse-csv.zip) (14 CSVs) and the Fabric notebook [load-lakehouse.ipynb](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/notebooks/fabric/load-lakehouse.ipynb) that loads the CSVs as tables. Unzip the two zips before uploading. No repository download or clone needed.
 - Optional, for developers who want to run the notebooks: a GitHub Codespace or a local clone. The hack does not provide Codespaces billing: **fork the repository to your own GitHub account** and create the Codespace on your fork, using your own account's Codespaces allowance (personal GitHub accounts include free Codespaces hours every month). Or clone it locally with Python, the Azure CLI and `az login`, then run `create-env.ps1` or `create-env.sh`. See [challenge 1](challenges/challenge-01.md#if-you-run-in-github-codespaces-optional).
 - Useful, not required: you have built one agent or one Power BI report before.
 
@@ -177,7 +177,7 @@ Your **lab dashboard** shows every name, endpoint and key you need (project link
 ├── walkthrough/         Coach guide, step-by-step solutions, scenario facts
 ├── data/                Lakehouse CSVs, documents, the two download zips, Work IQ seed, evaluation set, ontology
 ├── scripts/             enable-a2a.py, run in Azure Cloud Shell (challenges 2, 6, 7)
-├── notebooks/           Optional (Codespace or local): 00 load the world, 02 knowledge graph (stretch)
+├── notebooks/           fabric/load-lakehouse (imported into Fabric in challenge 1); optional (Codespace or local): 00 load the world, 02 knowledge graph (stretch)
 ├── labautomation/       Lab provisioning, Kolvo pre-build, Work IQ emulator and procurement board
 ├── techtalk/            Day-opener tech talk: 15 animated slides with a timed script, and its PDF
 ├── images/              Diagrams and screenshots

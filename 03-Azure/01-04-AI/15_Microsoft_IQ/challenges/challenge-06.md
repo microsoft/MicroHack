@@ -2,7 +2,7 @@
 
 [Previous Challenge](challenge-05.md) - **[Home](../README.md)** - [Next Challenge](challenge-07.md)
 
-**Clock: 04:10** · **Time:** 75 minutes · **Products:** Web IQ (web search), A2A orchestration, Foundry Agent Service
+**Clock: 04:10** · **Time:** 65 minutes · **Products:** Web IQ (web search), A2A orchestration, Foundry Agent Service
 
 ## Objective
 
@@ -31,9 +31,14 @@ Rules for tonight:
 - Prices and times come from Strandvik's data and documents. The web is for the real world: the route exists, the weather, a public holiday. If the web disagrees with LOG-03, LOG-03 wins.
 - Nothing is booked, ordered, released or committed by an agent.
 
+> [!TIP]
+> **Short on time?** Ask your coach whether to orchestrate two specialists instead of three: skip Part B, open and add only `strandvik-parts` and `strandvik-service` in Parts C and E, and in Part D change the `strandvik-logistics` line to "strandvik-service also answers routes, times and costs from LOG-03". The Service agent has LOG-03 in its knowledge base.
+
 ## Tasks
 
-### Part A: Decide the proposal and what only Alex may do (10 min)
+### Part A: Decide the proposal and what only Alex may do (5 min)
+
+Timebox this to 5 minutes.
 
 1. As a team, write the checklist of what the **proposal must contain**: unit, route and arrival, installation, backup, what happens to Poliden, risks, a one-line recommendation, sources, and the last line "Final confirmation from Alex by 07:30."
 2. Write the list of what **only Alex** may do: commit a date or price to Kolvo, approve bookings above 10,000 EUR, decide to reallocate a reserved unit (after its owner released it), and approve the plan. Maria approves Kolvo's order. No agent does any of these.
@@ -41,7 +46,7 @@ Rules for tonight:
 
 You will find these decisions in the instructions in Parts B and D. Compare, and adjust the text if your team decided differently.
 
-### Part B: Build the Logistics agent (15 min)
+### Part B: Build the Logistics agent (12 min)
 
 1. **Build** > **Agents** > create a new agent. **Name**: `strandvik-logistics`. **Model**: `gpt-5.4-mini`.
 2. Paste the **Instructions**:
@@ -87,27 +92,26 @@ You will find these decisions in the instructions in Parts B and D. Compare, and
 
    Check: TR-01 (Wednesday 09:00, 2,800 EUR, about 21 hours of margin) and TR-02 (Wednesday 19:00, 40,000 EUR, needs KAM approval, flight hold for 6 hours), citing LOG-03.
 
-### Part C: Open the three specialists to A2A (10 min)
+### Part C: Open the three specialists to A2A (8 min)
 
 The same lock as Maria's door in challenge 2: each target agent needs incoming A2A, and the **calling** agent (now `alex-agent`) needs **Foundry Agent Consumer** on it. The portals cannot grant a role to an agent identity yet, so the Cloud Shell script from challenge 2 does both.
 
-1. Open Cloud Shell: Azure portal (lab user) > top bar > the **Cloud Shell** icon (`>_`) > **Bash** (**No storage account required** is fine).
-2. Run the script three times, once per specialist. The caller is now `alex-agent` in the strandvik project. As in challenge 2, pass your lab's resource group from the lab dashboard (several labs share the subscription). The script has a default agent card for each specialist built in; replace `--description "<your text>"` with your team's card, or leave the option out to publish the default.
+1. Open Cloud Shell: Azure portal (lab user) > top bar > the **Cloud Shell** icon (`>_`) > **Bash** (**No storage account required** is fine). If Cloud Shell says your token or session has expired, or a command fails with "run az login": reload the Azure portal page (**F5**), then open a new Cloud Shell. Do not run `az login` inside it.
+2. Run the script three times, once per specialist. The caller is now `alex-agent` in the strandvik project. The script has a default agent card for each specialist built in, so these lines publish it; to publish your team's card instead, add `--description "<your text>"` to a line. As in challenge 2, add `--resource-group <your lab resource group>` only if the script reports "More than one lab found".
 
    ```bash
    curl -sO https://raw.githubusercontent.com/microsoft/MicroHack/main/03-Azure/01-04-AI/15_Microsoft_IQ/scripts/enable-a2a.py
-   python3 enable-a2a.py --agent strandvik-parts --caller strandvik/alex-agent --resource-group <your lab resource group> --scope agent --description "<your text>"
-   python3 enable-a2a.py --agent strandvik-logistics --caller strandvik/alex-agent --resource-group <your lab resource group> --scope agent --description "<your text>"
-   python3 enable-a2a.py --agent strandvik-service --caller strandvik/alex-agent --resource-group <your lab resource group> --scope agent --description "<your text>"
+   python3 enable-a2a.py --agent strandvik-parts --caller strandvik/alex-agent --scope agent
+   python3 enable-a2a.py --agent strandvik-logistics --caller strandvik/alex-agent --scope agent
+   python3 enable-a2a.py --agent strandvik-service --caller strandvik/alex-agent --scope agent
    ```
 
    | Option | What it means |
    |---|---|
    | `--agent` | The Strandvik specialist you open to A2A. |
    | `--caller project/agent` | The agent allowed to call it. Tonight `strandvik/alex-agent`. |
-   | `--resource-group` | Your lab's resource group, from the lab dashboard. Needed because several labs share one subscription. |
-   | `--description` | Your team's agent card text: what other agents read before they call. Without it the script publishes the hack's default card for that specialist. |
    | `--scope agent` or `project` | `agent` (the default) grants the role on this one specialist only: least privilege. `project` grants it on every agent in the strandvik project. |
+   | `--description` | Optional: your team's agent card text, what other agents read before they call. Without it the script publishes the hack's default card for that specialist. |
 
    In an ephemeral Cloud Shell session the file from challenge 2 is gone, so download it again. In a kept session the `curl` line replaces it.
 
@@ -188,16 +192,24 @@ Give times as weekday and clock time (for example Wednesday 09:00). Never write 
 Finish each request in the same turn: call the tools you need, then answer with what you found. Never end your answer with "I am checking now" or a similar promise.
 ```
 
-### Part E: Add the three A2A tools to `alex-agent` (15 min)
+### Part E: Warm up Fabric, then add the three A2A tools to `alex-agent` (15 min)
 
-Do this once per specialist: Parts, then Logistics, then Service.
+1. **Warm up the Fabric path first.** Open `strandvik-parts` in its own playground and ask the replacement question once:
 
-1. `alex-agent` > **Add** > **Add tools** > **Custom** > **Agent2agent (A2A)** > **Create**.
+   ```text
+   Which SD-900 units could replace SD9-K-0412 on Kolvo press line 2?
+   ```
+
+   Wait for the answer. After a break, the Parts agent's first Fabric call can take one to three minutes, and a call that slow makes Alex's first A2A call to Parts time out. Once Fabric has answered once, the next calls are faster.
+
+Then do steps 2 to 5 once per specialist: Parts, then Logistics, then Service.
+
+2. `alex-agent` > **Add** > **Add tools** > **Custom** > **Agent2agent (A2A)** > **Create**.
 
 <!-- SHOT: c02-custom-a2a-tool | Foundry portal, an agent > Add > Add tools > Custom tab | "Select a tool" on the Custom tab with OpenAPI tool, Model Context Protocol (MCP) and Agent2agent (A2A) | Highlight Agent2agent (A2A) | EXISTS -->
 ![Custom tab: Agent2agent (A2A)](../images/c02-custom-a2a-tool.png)
 
-2. In **Connect the A2A Tool**, select the **Connect from Foundry** tab (the **Connect via endpoint** tab asks for an agent card path and an OAuth client instead):
+3. In **Connect the A2A Tool**, select the **Connect from Foundry** tab (the **Connect via endpoint** tab asks for an agent card path and an OAuth client instead):
 
    | Field | Value |
    |---|---|
@@ -214,8 +226,8 @@ Do this once per specialist: Parts, then Logistics, then Service.
 > [!IMPORTANT]
 > **Why two different choices?** The Parts agent reads Fabric through its Fabric IQ tool, and Fabric needs a **person's** identity. With Microsoft Entra Agent Identity, Alex's agent calls as itself and the Fabric call fails with `tool_server_error`. OAuth Identity Passthrough passes on the signed-in user (the dialog says the current user needs Foundry Agent Consumer on the target project; lab users have it). Logistics and Service only use Foundry tools, so the agent's own identity and the Part C role are enough.
 
-3. **Connect**, then **Save** the agent. Foundry creates a connection (category RemoteA2A) in the project for you.
-4. **Add one, test one.** After each tool, ask a question only that specialist can answer, for example:
+4. **Connect**, then **Save** the agent. Foundry creates a connection (category RemoteA2A) in the project for you.
+5. **Add one, test one.** After each tool, ask a question only that specialist can answer, for example:
 
    ```text
    Call the parts agent now: which SD-900 units could replace SD9-K-0412 on Kolvo press line 2?
@@ -275,6 +287,8 @@ Start a **new chat** in the `alex-agent` playground. Keep Sam (a teammate in the
 | `tool_user_error` on every `alex-agent` run | One specialist is unreachable, or the role is younger than about 4 minutes. Remove A2A tools until it works, then add them back one at a time. Wait and retry. |
 | `tool_user_error` persists after waiting 6 minutes | A grant is missing for one specialist: often a line from Part C that never ran. Run `enable-a2a.py` again for **each** specialist, one at a time, and check that every run says `granted` or `already granted`. Then wait 6 minutes and start a new chat. |
 | Adding an A2A tool fails with "Connection name must be unique" | Removing a tool from the agent keeps its connection in the project, so the old name is taken. Use a new name, for example `strandvik-parts-a2a-2`. |
+| The first call to Parts from `alex-agent` times out, or fails while Logistics and Service work | Fabric was cold: its first call can take one to three minutes. Ask `strandvik-parts` the replacement question once in its own playground (Part E, step 1), wait for the answer, then start a new chat in `alex-agent`. |
+| Cloud Shell: token expired, session ended, or "run az login" | Reload the Azure portal page (**F5**), open a new Cloud Shell and download the script again with the `curl` line. |
 | A2A tool works for one specialist, not another | That specialist has no incoming A2A. Run the Cloud Shell script for it (Part C) and check the card prints. |
 | `tool_server_error` from the Parts agent | The Parts A2A tool uses agent identity; Fabric needs a person. Recreate `strandvik-parts-a2a` with **OAuth Identity Passthrough**. |
 | Parts answers "no data found for SD9-K-0412" | Ask with the customer and machine ("Kolvo AB press line 2, SD-900 serial SD9-K-0412"). The full turn 1 prompt works. |

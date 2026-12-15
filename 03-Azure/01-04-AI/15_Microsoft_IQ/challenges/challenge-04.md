@@ -2,7 +2,7 @@
 
 [Previous Challenge](challenge-03.md) - **[Home](../README.md)** - [Next Challenge](challenge-05.md)
 
-**Clock: 03:41** · **Time:** 60 minutes · **Products:** Foundry IQ (knowledge bases), Foundry Agent Service; stretch: knowledge graph
+**Clock: 03:41** · **Time:** 40 minutes · **Products:** Foundry IQ (knowledge bases), Foundry Agent Service; stretch: knowledge graph
 
 ## Objective
 
@@ -18,11 +18,13 @@ Build a **Service agent** that answers contract, policy and scheduling questions
 
 ### Part A: The vote and the rule (5 min)
 
+Timebox this to 5 minutes.
+
 1. Quick vote in your team: is Sam's note enough to take the unit? Hands up if yes.
 2. Now read the reservation policy [`RES-02`](../data/documents/reservation-policy-res-02.md), section 4. **A note is a reason to ask.** It's not a decision.
 3. Note in your own words: who may release a reservation, what counts as a release, what does not, and what the reserved customer is still owed. You check your words against the instructions in Part D.
 
-### Part B: Connect Foundry IQ to Search (5 min)
+### Part B: Connect Foundry IQ to Search (3 min)
 
 1. Foundry portal > project **strandvik** > **Build** > **Knowledge**.
 2. The first time, the page asks for a **Foundry IQ resource**: pick the lab's Search service `iq-srch-<hash>` (the list shows the resource group under each name; pick the one in your lab's resource group).
@@ -34,7 +36,7 @@ Build a **Service agent** that answers contract, policy and scheduling questions
 > [!NOTE]
 > No keys pasted into forms when an identity works. The lab has already given the Search service and the projects the roles they need.
 
-### Part C: Create the knowledge base (15 min)
+### Part C: Create the knowledge base (12 min)
 
 1. **Build** > **Knowledge** > **Create a knowledge base**.
 2. **Name**: `strandvik-policies` (replace the generated `knowledgebase<number>`). **Description**:
@@ -79,14 +81,14 @@ Build a **Service agent** that answers contract, policy and scheduling questions
 > [!TIP]
 > `text-embedding-3-large` not in the list? The form only lists deployments that existed when the page loaded. Reload the page and open the form again.
 
-6. **Create**, then **Save knowledge base**. Wait until the source goes from **Creating** to **Active** (about one minute).
+6. **Create**, then **Save knowledge base**. The source now indexes the seven documents: it goes from **Creating** to **Active** in about 2 to 3 minutes. The page does not refresh itself, so **do Part D now** and reload the page afterwards to see **Active**.
 
 <!-- SHOT: c04-knowledge-base-ready | Foundry portal, Build > Knowledge > strandvik-policies | The knowledge base page with the source Active and the Use in an agent button | Highlight Active and Use in an agent -->
 ![Knowledge base ready](../images/c04-knowledge-base-ready.png)
 
-### Part D: Agree the Service agent's instructions (10 min)
+### Part D: Agree the Service agent's instructions while the source indexes (5 min)
 
-Read these instructions as a team. Compare the reservation rule with your words from Part A and adjust the wording if you want, but stay true to RES-02. The Service agent may check contracts and technician slots; it never changes a contract or books a technician.
+Timebox this to 5 minutes. Read these instructions as a team. Compare the reservation rule with your words from Part A and adjust the wording if you want, but stay true to RES-02. The Service agent may check contracts and technician slots; it never changes a contract or books a technician.
 
 ```text
 # Role
@@ -117,19 +119,22 @@ Short answer first (one or two sentences). Then the rules you used, each with it
 Give times as weekday and clock time (for example Wednesday 09:00). Never write a calendar date.
 ```
 
-### Part E: Create `strandvik-service` (10 min)
+### Part E: Create `strandvik-service` (7 min)
 
 1. **Build** > **Agents** > **New agent**. In the **Build an agent** dialog: **Agent name** `strandvik-service`, **Interaction mode** Text > **Create agent and open playground**.
 2. The default model is `model-router`: switch **Model** to `gpt-5.4-mini`. Paste the instructions from Part D.
 3. A default **Web search** tool is attached. Remove it: **Actions for Web search** > **Remove**. The Service agent answers from the policies only.
-4. **Knowledge** > **Add** > **Connect to Foundry IQ**. Choose the **Connection** (the lab's Search connection) and the **Knowledge base** `strandvik-policies` > **Connect**.
+4. **Save** the agent first. Then, in the agent's own panel (not the **Knowledge** page in the left navigation), select **Knowledge** > **Add** > **Connect to Foundry IQ**. Choose the **Connection** (the lab's Search connection) and the **Knowledge base** `strandvik-policies` > **Connect**.
 
 <!-- SHOT: c04-connect-foundry-iq-to-agent | Foundry portal, strandvik project, Agents > strandvik-service > Knowledge > Add > Connect to Foundry IQ | Dialog with the Search connection and knowledge base strandvik-policies selected | Highlight Connection, Knowledge base and Connect -->
 ![Connect Foundry IQ to the agent](../images/c04-connect-foundry-iq-to-agent.png)
 
+> [!WARNING]
+> **Two places are called Knowledge.** **Build** > **Knowledge** in the left navigation is the page where you created the knowledge base. Selecting it while you edit the agent leaves the agent, and unsaved changes (instructions, model, removed tools) are lost. Save the agent before you go anywhere, and use the **Knowledge** section inside the agent to connect the knowledge base.
+
 5. **Save** the agent. It calls the knowledge base as a tool named `kb-strandvik-policies-...`.
 
-### Part F: Judge the answers (15 min)
+### Part F: Judge the answers (8 min)
 
 1. Ask these three questions in the playground, one at a time:
 
@@ -170,7 +175,8 @@ Give times as weekday and clock time (for example Wednesday 09:00). Never write 
 | Embedding model missing in the form | Reload the page (the list is read when the page loads) |
 | Source fails with "Unable to connect to AI Services using managed identity" | Content extraction mode is **Standard**. Recreate the source with **Minimal** |
 | Chat completions model dropdown only shows "Browse more models" | Leave it empty. Retrieval works without it |
-| Source stuck in Creating, or Failed | Tell the coach: the container may be empty or the Search identity may lack a role |
+| Source still shows **Creating** | The page does not refresh itself: reload it. Still **Creating** after 5 minutes, or **Failed**: tell the coach, the container may be empty or the Search identity may lack a role |
+| Instructions or model changes on the agent are gone | You opened **Build** > **Knowledge** in the left navigation before saving. Paste again, **Save**, then use the **Knowledge** section inside the agent |
 | Agent answers without a citation | Add "search the knowledge base before every answer ... cite the document id" to the instructions |
 | Agent answers from the web | The default **Web search** tool is still attached. **Actions for Web search** > **Remove**, then **Save** |
 | Agent says "yes, take the Rotterdam unit" | The reservation rule is missing or too soft. Paste the RES-02 block from Part D |

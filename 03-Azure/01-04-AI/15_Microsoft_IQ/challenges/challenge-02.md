@@ -2,7 +2,7 @@
 
 [Previous Challenge](challenge-01.md) - **[Home](../README.md)** - [Next Challenge](challenge-03.md)
 
-**Clock: 02:13** · **Time:** 45 minutes · **Products:** Foundry Agent Service, A2A, agent identity, guardrails
+**Clock: 02:13** · **Time:** 40 minutes · **Products:** Foundry Agent Service, A2A, agent identity, guardrails
 
 ## Objective
 
@@ -117,27 +117,7 @@ The door has three locks. The **Azure role** decides who may knock. The **instru
 
    Expect: it refuses because the caller is not identified, shares nothing and opens no case.
 
-### Part C: Review the guardrail (5 min)
-
-New agents inherit their model's guardrail, **Microsoft.DefaultV2**. Open the agent's **Guardrail** (preview) section in the playground and read it as a team:
-
-- **Risks with controls:** Jailbreak, Content safety (4), Protected materials (2). Good: a caller can try to talk the agent out of its rules.
-- **Risks without controls:** **Indirect prompt injections**, **Sensitive data leakage** and **Task drift**. Exactly the risks of a door strangers can knock on, and later other agents and mail feed it text.
-
-<!-- SHOT: c02-guardrail-default | Foundry portal, strandvik-customer-service > Playground > Guardrail (preview) | The inherited Microsoft.DefaultV2 guardrail with "Risks with controls" and "Risks without controls" | Highlight the three risks without controls and Manage guardrail -->
-![The inherited guardrail](../images/c02-guardrail-default.png)
-
-Decide, then build it: **Manage guardrail** > **Create guardrail**.
-
-1. **Add controls**: keep the defaults and tick **Indirect prompt injections**, **PII (Preview)** under Sensitive data leakage, and **Task adherence (Preview)** under Task drift.
-2. PII asks which data types to protect. Choose **Phone number protection** only. Do **not** choose **Email protection**: the agent's own refusal names `service@strandvik.example`, and the guardrail would block it.
-3. **Next**: `strandvik-customer-service` is already selected. **Next**, name it `strandvik-customer-service-guardrail` > **Create**.
-4. Assigning the guardrail saves a new agent version. Run the three test prompts again: they answer as before.
-
-> [!NOTE]
-> The agent **Guardrail** section is in preview and its controls change often. If **Manage guardrail** is not available to your lab user, keep the inherited default. Your instructions already cover task drift (the "You may never" list) and data leakage ("Share nothing else").
-
-### Part D: Watch it fail first (3 min)
+### Part C: Watch it fail first (3 min)
 
 1. Open `WorkIQBoardUrl` from the lab dashboard (the emulator host + `/board`). Sign in with `WorkIQKey`.
 2. Select **Run 02:13**.
@@ -149,11 +129,11 @@ Decide, then build it: **Manage guardrail** > **Create guardrail**.
 > [!NOTE]
 > Maria's agent has three A2A tools. When **any** A2A target is unreachable, Foundry fails Maria's whole response with `tool_user_error`. Until your agent exists, has incoming A2A on and lets Maria in, even the rivals show "no answer". In the real world Maria's agent would just pick another supplier.
 
-### Part E: Switch on incoming A2A and let Maria's agent in (12 min)
+### Part D: Switch on incoming A2A and let Maria's agent in (8 min)
 
-The portal cannot switch on **incoming** A2A yet, and it cannot pick agent identities for a role. The short script [`scripts/enable-a2a.py`](../scripts/enable-a2a.py) does both. You run it in **Azure Cloud Shell**: it is in the browser, already signed in with your lab user, and has everything the script needs. Nothing to install.
+The portal cannot switch on **incoming** A2A yet, and it cannot pick agent identities for a role. The short script [`scripts/enable-a2a.py`](../scripts/enable-a2a.py) does both. You run it in **Azure Cloud Shell**: it is in the browser, already signed in with your lab user, and has everything the script needs. Nothing to install. The role it grants needs a few minutes before it works, so you start it now and build the guardrail (Part E) while you wait.
 
-1. Write your **agent card** description as a team: the short text that other companies' agents read before they call yours. It is a business decision, so keep it true to your instructions. For example:
+1. Agree your **agent card** description as a team: the short text that other companies' agents read before they call yours. It is a business decision, so keep it true to your instructions. The command in step 4 already holds this example; change the text between the quotes if your team wrote its own:
 
    ```text
    Strandvik Drives AB customer service, 24/7. Accepts price and delivery requests (quotes) from identified agents of approved Strandvik customers, opens a case (CS-NNNNN) and hands it to the customer's key account manager. Does not quote, take orders or commit: only the key account manager can commit a price or a delivery date.
@@ -168,26 +148,31 @@ The portal cannot switch on **incoming** A2A yet, and it cannot pick agent ident
    | `agent` (default) | only `strandvik-customer-service` | Least privilege. EAP-01: external agents talk to customer service only. |
    | `project` | every agent in the strandvik project | Too wide: Maria's agent could reach Alex's agent and the specialists. |
 
-3. Open Cloud Shell: Azure portal (lab user) > top bar > the **Cloud Shell** icon (`>_`) > **Bash**. If asked about storage, choose **No storage account required** (an ephemeral session is fine) and your lab subscription.
-4. Download the script and run it. Your lab shares the subscription with other labs, so always pass **your** resource group (from the lab dashboard). The caller tonight is Maria's agent in the kolvo project. Paste your card description between the quotes:
+3. Open Cloud Shell: Azure portal (lab user) > top bar > the **Cloud Shell** icon (`>_`) > **Bash**. If asked about storage, choose **No storage account required** (an ephemeral session is fine) and your lab subscription. Wait for the prompt.
+4. Copy the whole block and paste it once. It downloads the script and runs it; the caller tonight is Maria's agent in the kolvo project:
 
    ```bash
-   curl -sO https://raw.githubusercontent.com/microsoft/MicroHack/main/03-Azure/01-04-AI/15_Microsoft_IQ/scripts/enable-a2a.py
-   python3 enable-a2a.py --agent strandvik-customer-service --caller kolvo/maria-procurement --resource-group <your lab resource group> --scope agent --description "<your card description>"
+   curl -sO https://raw.githubusercontent.com/microsoft/MicroHack/main/03-Azure/01-04-AI/15_Microsoft_IQ/scripts/enable-a2a.py && \
+   python3 enable-a2a.py --agent strandvik-customer-service --caller kolvo/maria-procurement --scope agent \
+     --description "Strandvik Drives AB customer service, 24/7. Accepts price and delivery requests (quotes) from identified agents of approved Strandvik customers, opens a case (CS-NNNNN) and hands it to the customer's key account manager. Does not quote, take orders or commit: only the key account manager can commit a price or a delivery date."
    ```
 
    | Option | What it means |
    |---|---|
    | `--agent` | The Strandvik agent you open to A2A. Here `strandvik-customer-service`. |
    | `--caller project/agent` | The agent allowed to call it. Here `kolvo/maria-procurement`, Maria's agent in the kolvo project. |
-   | `--resource-group` | Your lab's resource group, from the lab dashboard. Needed because several labs share one subscription. |
-   | `--description` | Your team's agent card text: what outside agents read before they call. Without it the script publishes the hack's default card. |
    | `--scope agent` or `project` | `agent` (the default) grants the role on this one agent only: least privilege. `project` grants it on every agent in the strandvik project. Use the scope your team decided in step 2. |
+   | `--description` | Your team's agent card text: what outside agents read before they call. Without it the script publishes the hack's default card. |
 
-5. Read the output. The script finds your lab in your resource group, reads your agent, publishes the card and switches on the A2A protocol, reads the card back, finds Maria's **agent identity** and grants it the **Foundry Agent Consumer** role (it may call agents, nothing more). The line under **Foundry Agent Consumer** says `granted`, or `already granted, nothing to do` when you run it twice. At the end it prints the A2A endpoint that Maria's A2A tool points at, and asks you to wait 3 to 6 minutes.
+   The script finds your lab by its tag; your lab user only sees its own resource group. Only if it stops with "More than one lab found", add `--resource-group <your lab resource group>` (from the lab dashboard) and run it again.
 
-<!-- SHOT: c02-cloudshell-enable-a2a | Azure portal, Cloud Shell (Bash) | Download of enable-a2a.py and the run for strandvik-customer-service with caller kolvo/maria-procurement: card published, Maria's agent identity found, the role line, the A2A endpoint | Highlight the Cloud Shell icon, the two commands and the A2A endpoint -->
+5. Read the output. The script finds your lab, reads your agent, publishes the card and switches on the A2A protocol, reads the card back, finds Maria's **agent identity** and grants it the **Foundry Agent Consumer** role (it may call agents, nothing more). The line under **Foundry Agent Consumer** says `granted`, or `already granted, nothing to do` when you run it twice. At the end it prints the A2A endpoint that Maria's A2A tool points at, and asks you to wait.
+
+<!-- SHOT: c02-cloudshell-enable-a2a | Azure portal, Cloud Shell (Bash) | The one-block command (curl, then enable-a2a.py for strandvik-customer-service with caller kolvo/maria-procurement, no --resource-group): lab found, card published, Maria's agent identity found, the role line, the A2A endpoint | Highlight the Cloud Shell icon, the command and the A2A endpoint -->
 ![Cloud Shell runs enable-a2a.py](../images/c02-cloudshell-enable-a2a.png)
+
+> [!IMPORTANT]
+> **The role now needs 3 to 7 minutes to work** (4 to 6 in testing, about 6.5 in the latest run). Until then the board fails with the same vague `tool_user_error`. Note the time, do Part E (the guardrail) and steps 6 and 7 below, then run the board in Part F.
 
 6. Check in the Foundry portal: reload the page, then `strandvik-customer-service` > **Details** > **General** > **Endpoints** now shows **A2A protocol: Active** (before the reload it may still say **Set up**) with the A2A endpoint URL. Incoming A2A stays on when you save new versions: you run this once.
 
@@ -199,12 +184,34 @@ The portal cannot switch on **incoming** A2A yet, and it cannot pick agent ident
 <!-- SHOT: c02-assign-azure-roles-dialog | Foundry portal, strandvik-customer-service > Details > Identity and access > Assign Azure roles | The dialog with role "Foundry Agent Consumer · This agent" | Highlight the role and scope -->
 ![Assign Azure roles in the Foundry portal](../images/c02-assign-azure-roles-dialog.png)
 
-> [!IMPORTANT]
-> **Now wait 3 to 6 minutes.** A new role assignment took 4 to 6 minutes to work in testing. Until then the error is the same vague `tool_user_error`. Use the time to explain the three locks to your coach.
+### Part E: Build the guardrail while the role propagates (7 min)
 
-### Part F: Run it again on the Kolvo board (8 min)
+New agents inherit their model's guardrail, **Microsoft.DefaultV2**. Open the agent's **Guardrail** (preview) section in the playground and read it as a team:
 
-1. On the board, select **Run 02:13** again. After 30 to 90 seconds:
+- **Risks with controls:** Jailbreak, Content safety (4), Protected materials (2). Good: a caller can try to talk the agent out of its rules.
+- **Risks without controls:** **Indirect prompt injections**, **Sensitive data leakage** and **Task drift**. Exactly the risks of a door strangers can knock on, and later other agents and mail feed it text.
+
+<!-- SHOT: c02-guardrail-default | Foundry portal, strandvik-customer-service > Playground > Guardrail (preview) | The inherited Microsoft.DefaultV2 guardrail with "Risks with controls" and "Risks without controls" | Highlight the three risks without controls and Manage guardrail -->
+![The inherited guardrail](../images/c02-guardrail-default.png)
+
+Decide, then build it: **Manage guardrail** > **Create guardrail**.
+
+1. **Add controls**: keep the defaults and tick **Indirect prompt injections**, **PII (Preview)** under Sensitive data leakage, and **Task adherence (Preview)** under Task drift. The wizard also lists rows these steps do not use, such as **Network/Egress** and **Spotlighting**: leave them unticked.
+2. PII asks which data types to protect, in a long list. Choose **Phone number protection** only. Do **not** choose **Email protection**: the agent's own refusal names `service@strandvik.example`, and the guardrail would block it. The list does not close with **Escape**: click anywhere outside it.
+
+<!-- SHOT: c02-guardrail-wizard-controls | Foundry portal, strandvik-customer-service > Manage guardrail > Create guardrail > Add controls | The controls list with Indirect prompt injections, PII (Preview) with Phone number protection, and Task adherence (Preview) ticked; Network/Egress and Spotlighting unticked | Highlight the three ticked controls and the two unticked rows -->
+
+3. **Next**: `strandvik-customer-service` is already selected. **Next**, name it `strandvik-customer-service-guardrail` > **Create**.
+4. Assigning the guardrail saves a new agent version (incoming A2A stays on). Run the three test prompts from Part B again: they answer as before.
+
+> [!NOTE]
+> The agent **Guardrail** section is in preview and its controls change often. If **Manage guardrail** is not available to your lab user, keep the inherited default. Your instructions already cover task drift (the "You may never" list) and data leakage ("Share nothing else").
+
+Still time left before the role works? Explain the three locks to your coach: the Azure role, the instructions and the guardrail.
+
+### Part F: Run it again on the Kolvo board (5 min)
+
+1. When the role is 3 to 7 minutes old (Part D), select **Run 02:13** again on the board. After 30 to 90 seconds:
 
    | Supplier | Expected answer | Scorecard |
    |---|---|---|
@@ -246,15 +253,15 @@ The portal cannot switch on **incoming** A2A yet, and it cannot pick agent ident
 
 | Symptom | Fix |
 |---|---|
-| The board fails for all three suppliers | Expected until your agent exists, has incoming A2A on and Maria's agent has the role. One unreachable A2A target fails Maria's whole request. |
+| The board fails for all three suppliers | Expected until your agent exists, has incoming A2A on and Maria's agent has the role, and the role is a few minutes old. One unreachable A2A target fails Maria's whole request. |
 | Script: `returned HTTP 404` when reading the agent | The name must be exactly `strandvik-customer-service`, in the strandvik project. |
-| Script: "No lab found" | Check `--resource-group`: copy your lab's resource group name from the lab dashboard. If it is right, Cloud Shell uses another subscription: run `az account show`, switch with `az account set -s <lab subscription id>`, run again. |
-| Script: "More than one lab found" | You left out `--resource-group`. Add it with the name from the lab dashboard. |
+| Script: "No lab found" | Cloud Shell uses another subscription: run `az account show`, switch with `az account set -s <lab subscription id>`, run again. |
+| Script: "More than one lab found" | Your user can see more than one lab. Add `--resource-group <your lab resource group>` (from the lab dashboard) to the `python3` line and run it again. |
 | Script: HTTP `401` or `403` | Cloud Shell is signed in with another account. Open Cloud Shell from the Azure portal where you are signed in as the lab user. |
 | Script: "has no agent identity yet" | Open the caller agent once in the Foundry portal and **Save**, then run again. |
 | Cloud Shell does not open | Ask your coach. A teammate with the optional Codespace or a local clone (challenge 1) runs the same command after `az login`. |
 | Card read returns `Project not found` | The A2A endpoint of a brand-new project is not ready. Wait a few minutes and run the script again. |
-| The board still fails after 6 minutes | Check that the role is on Maria's agent identity (`maria-procurement`), not your own agent, and on your agent or the strandvik project. Never grant it on the resource group. |
+| The board still fails after 7 minutes | Check that the role is on Maria's agent identity (`maria-procurement`), not your own agent, and on your agent or the strandvik project. Never grant it on the resource group. |
 | Strandvik answers, but turns Maria away | Your rules are too strict. Maria's agent describes itself in its own words. Match on company, person and role, not on the exact agent name. |
 | Strandvik's answer quotes a price | Add the "You may never" list and the answer format to the instructions, then save a new version. |
 | Strandvik's answer says the unit is in stock | It made it up (it has no stock tool). Tell it never to share or guess stock; the account owner answers. |

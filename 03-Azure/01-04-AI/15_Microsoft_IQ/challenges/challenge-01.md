@@ -2,11 +2,11 @@
 
 **[Home](../README.md)** - [Next Challenge](challenge-02.md)
 
-**Clock: 02:10** · **Time:** 55 minutes · **Products:** your lab, Azure portal, Foundry portal, Fabric portal
+**Clock: 02:10** · **Time:** 45 minutes · **Products:** your lab, Azure portal, Foundry portal, Fabric portal
 
 ## Objective
 
-Open your lab, get to know the Strandvik world, and put its data where the agents will need it: the seven documents in Blob Storage and the fourteen business tables in a Fabric lakehouse. Every team member reads the seven documents, so everyone knows what the companies do and which rules the night turns on. Then you draw a paper map of who owns what. Every later challenge builds on this data and this map.
+Open your lab, get to know the Strandvik world, and put its data where the agents will need it: the seven documents in Blob Storage and the fourteen business tables in a Fabric lakehouse. Between you, the team reads the seven documents, so everyone knows what the companies do and which rules the night turns on. Then you draw a paper map of who owns what. Every later challenge builds on this data and this map.
 
 ## What you will learn in this hack
 
@@ -39,11 +39,11 @@ Today you build a team of agents for a fictional company. These are the ideas yo
 
 ## Tasks
 
-### Part A: Open your lab and get the hack files (10 min)
+### Part A: Open your lab and get the hack files (5 min)
 
 Everything in this hack runs in the browser: the Azure portal, the Foundry portal, the Fabric portal, the Work IQ viewer and Kolvo's board. One step in challenges 2, 6 and 7 runs a short script in **Azure Cloud Shell**, also in the browser. You install nothing.
 
-1. Open your **lab dashboard** (the lab page your coach gives you). Keep it open all day. It shows your lab user and its sign-in secret (on the MicroHack platform this is a **Temporary Access Pass**, TAP, not a password), the resource group (several labs share one subscription, so the Cloud Shell script in challenges 2, 6 and 7 needs this name), and the values you need later:
+1. Open your **lab dashboard** (the lab page your coach gives you). Keep it open all day. It shows your lab user and its sign-in secret (on the MicroHack platform this is a **Temporary Access Pass**, TAP, not a password), the resource group (you need its name in the Azure portal; the Cloud Shell script in challenges 2, 6 and 7 finds it by itself), and the values you need later:
 
    | Value | Used for |
    |---|---|
@@ -54,14 +54,18 @@ Everything in this hack runs in the browser: the Azure portal, the Foundry porta
    | `WorkIQEmulatorEndpoint`, `WorkIQKey`, `WorkIQKeySam` | Alex's Work IQ tool and the viewer sign-in for Alex and Sam (challenge 5) |
 
 2. Open a **private (InPrivate or Incognito) browser window** and sign in to the [Azure portal](https://portal.azure.com) with the **lab user**. A private window keeps your corporate account out of the way. If the account picker offers your work accounts, select **Use another account**. When asked for a password, paste the TAP from the dashboard.
-3. Download the hack data: Parts C and D upload the documents and the CSV files from your computer. Select both links; each click downloads one zip:
+3. Download the hack data: Parts C and D upload the documents and the CSV files from your computer, and Part D imports one notebook. Select the three links; each click downloads one file:
 
    | Download | What is in it | Used in |
    |---|---|---|
    | [strandvik-documents.zip](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/downloads/strandvik-documents.zip) | The 7 Strandvik documents (`.md`) | Part C: Blob Storage |
    | [strandvik-lakehouse-csv.zip](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/downloads/strandvik-lakehouse-csv.zip) | The 14 business tables (`.csv`) | Part D: the lakehouse |
+   | [load-lakehouse.ipynb](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/notebooks/fabric/load-lakehouse.ipynb) | A Fabric notebook that loads the CSVs as tables | Part D: the lakehouse |
 
-   **Unzip both** before you upload (on Windows: right-click > **Extract All**). You do not need to download or clone the whole repository.
+   **Unzip the two zips** (on Windows: right-click > **Extract All** > **Extract**). The portals upload single files, not zips. That is the only thing you do on your own computer. You do not need to download or clone the whole repository.
+
+> [!NOTE]
+> Your lab page on the MicroHack platform may show its own download box, for example **download-Student.zip**. You do not need it for this hack: ignore it and use the three links above.
 
 > [!TIP]
 > One set of files per team is enough: whoever uploads in Parts C and D needs them. Everyone else can start reading the documents for Part E.
@@ -103,48 +107,59 @@ Expected files (do not rename them; later challenges and the evaluation set expe
 
 ### Part D: Load the lakehouse in Fabric (15 min)
 
+You load one table by hand, so you see how **Load to Tables** works. A notebook loads the other thirteen in one run.
+
 1. Fabric portal > your workspace > **+ New item** > **Lakehouse**. **Name**: `strandvik_lakehouse`. **Untick Lakehouse schemas** (it is ticked by default). Select **Create**.
 
 <!-- SHOT: c01-fabric-new-lakehouse | Fabric portal, workspace strandvik-<hash> > + New item > Lakehouse dialog | The "New lakehouse" dialog with the name strandvik_lakehouse and schemas unchecked | Highlight the name field and the schemas checkbox -->
 ![New lakehouse](../images/c01-fabric-new-lakehouse.png)
 
-2. In the lakehouse explorer, next to **Files** select **...** > **Upload** > **Upload files**. Select the 14 CSV files from the unzipped `strandvik-lakehouse-csv` folder from Part A (you can read them in the repo at [`data/lakehouse/`](../data/lakehouse/)) and select **Upload**.
-3. Open **Files**, then for each CSV: **...** > **Load to Tables** > **New table**. Keep the table name (the file name without `.csv`), **Column header** on, **Separator** `,`. Select **Load**.
+2. In the lakehouse explorer, next to **Files** select **...** > **Upload** > **Upload files**. Select all 14 CSV files at once from the unzipped `strandvik-lakehouse-csv` folder from Part A (click the first, then **Ctrl+A** or **Shift**+click the last; you can read them in the repo at [`data/lakehouse/`](../data/lakehouse/)) and select **Upload**.
+3. **One table by hand.** Open **Files**. On `account_owners.csv` select **...** > **Load to Tables** > **New table**. Keep the table name `account_owners` (the file name without `.csv`), **Column header** on, **Separator** `,`. Select **Load**. After about a minute `account_owners` appears under **Tables**. Behind the button runs a short Spark job; doing this 13 more times takes a quarter of an hour, so let a notebook do the rest.
 
-<!-- SHOT: c01-fabric-load-to-table | Fabric portal, strandvik_lakehouse > Files > drive_units.csv > ... menu | The "Load to Tables" > "New table" dialog for drive_units.csv | Highlight "Load to Tables", the table name and the header option -->
+<!-- SHOT: c01-fabric-load-to-table | Fabric portal, strandvik_lakehouse > Files > account_owners.csv > ... menu | The "Load to Tables" > "New table" dialog for account_owners.csv | Highlight "Load to Tables", the table name and the header option -->
 ![Load to Tables](../images/c01-fabric-load-to-table.png)
 
-4. Repeat for all 14 files, **one at a time**: wait until a load finishes before you start the next.
+4. **The other tables with a notebook.** Go back to the workspace and select **Import** > **Notebook** > **From this computer** > **Upload**, and pick `load-lakehouse.ipynb` from Part A (read it in the repo at [`notebooks/fabric/load-lakehouse.ipynb`](../notebooks/fabric/load-lakehouse.ipynb)). If your workspace shows no **Import** button, use **+ New item** > **Notebook**, then **...** in the notebook ribbon > **Import notebook**, or ask your coach.
+
+<!-- SHOT: c01-fabric-import-notebook | Fabric portal, workspace strandvik-<hash> > Import > Notebook > From this computer | The Import menu open with Notebook > From this computer, and the upload pane with load-lakehouse.ipynb | Highlight Import, From this computer and the file name -->
+
+5. Open the notebook `load-lakehouse`. In the **Explorer** on the left select **Add data items** (or **Lakehouses** > **Add**) > **Existing data source**, pick `strandvik_lakehouse` > **Connect** (or **Add**). It now shows as the notebook's default lakehouse. Select **Run all** in the ribbon.
+
+<!-- SHOT: c01-fabric-notebook-run | Fabric portal, notebook load-lakehouse | strandvik_lakehouse attached in the Explorer, Run all selected, the cell output listing "loaded drive_units: 22 rows" and "14 tables" | Highlight the attached lakehouse, Run all and the "14 tables" line -->
+
+6. Wait. The first cell starts a Spark session, which takes about 1 to 3 minutes on the lab's small capacity (an estimate); the loads then take about a minute. The notebook loads every CSV in **Files** as a table (it loads `account_owners` again, which is fine), refreshes the SQL analytics endpoint, and ends with a list of 14 tables and the reservations. Start reading for Part E while it runs. When it is done, select **Stop session** in the ribbon, so the Spark cores are free for the next steps.
+7. Check: back in the lakehouse, refresh **Tables** (the **...** next to it > **Refresh**). It shows 14 tables. Select `reservations` and confirm the preview shows `RSV-2291`, `SD9-R-0733`, `P-SAM`.
+8. Back in the workspace list, the lakehouse has a child item of type **SQL analytics endpoint** (same name). Open it once and expand **Schemas** > **dbo** > **Tables**: you should see the 14 tables. If one is missing, select **Sync metadata from the Lakehouse** (the first icon in the ribbon) and wait a minute. The data agent in challenge 3 reads the schema from this endpoint.
 
    > [!TIP]
-   > Each load is a short Spark job on your small Fabric capacity. If a load fails with HTTP 430 or "capacity busy", or hangs, a finished job may still hold the Spark cores. Open **Workspace settings** > **Data Engineering/Science** > **Spark settings** > **Jobs** > **View job submission details**, cancel the jobs that still show as running, then load the file again. You do not need a bigger capacity. Developers with the optional Codespace can let [`notebooks/00-load-the-world.ipynb`](../notebooks/00-load-the-world.ipynb) do all 14 loads; it skips the tables that are already loaded.
-
-5. Check: the **Tables** folder shows 14 tables. Select `reservations` and confirm the preview shows `RSV-2291`, `SD9-R-0733`, `P-SAM`.
-6. Back in the workspace list, the lakehouse has a child item of type **SQL analytics endpoint** (same name). Open it once and expand **Schemas** > **dbo** > **Tables**: you should see the 14 tables. If one is missing, select the refresh icon (the first icon in the ribbon) and wait a minute. The data agent in challenge 3 reads the schema from this endpoint.
+   > Each load is a Spark job on your small Fabric capacity. If the notebook or a **Load to Tables** fails with HTTP 430 or "capacity busy", or hangs, a finished job may still hold the Spark cores. Open **Workspace settings** > **Data Engineering/Science** > **Spark settings** > **Jobs** > **View job submission details**, cancel the jobs that still show as running, then **Run all** again (it overwrites, so a second run is safe). You do not need a bigger capacity. Developers with the optional Codespace can let [`notebooks/00-load-the-world.ipynb`](../notebooks/00-load-the-world.ipynb) do all 14 loads instead.
 
 <!-- SHOT: c01-lakehouse-tables | Fabric portal, strandvik_lakehouse (Lakehouse view) | Tables folder expanded with 14 tables, reservations preview open | Highlight the table count and the RSV-2291 row -->
 ![14 tables in the lakehouse](../images/c01-lakehouse-tables.png)
 
 > [!TIP]
-> **Running the optional Codespace?** [`notebooks/00-load-the-world.ipynb`](../notebooks/00-load-the-world.ipynb) does Parts C and D in one go. See [If you run in GitHub Codespaces (optional)](#if-you-run-in-github-codespaces-optional). Both paths end in the same place.
+> **Running the optional Codespace?** [`notebooks/00-load-the-world.ipynb`](../notebooks/00-load-the-world.ipynb) does Parts C and D in one go. See [If you run in GitHub Codespaces (optional)](#if-you-run-in-github-codespaces-optional). All paths end in the same place.
 
-### Part E: Read the Strandvik world (10 min)
+### Part E: Read the Strandvik world (7 min)
 
-Strandvik Drives, Kolvo and Poliden are fictional, but their rules are written down like a real company's. **Every team member** reads the seven documents, so everyone knows what the companies do and which rules the night turns on. Short on time? Split them, then tell each other in one sentence what each one says.
+Strandvik Drives, Kolvo and Poliden are fictional, but their rules are written down like a real company's. The seven documents are short (about 2,000 words together). **Split them across the team** (for example two people: one takes EAP-01, RES-02 and SC-POL-2025, the other the other four), then tell each other in one sentence what each one says.
 
-| Document | What it is |
-|---|---|
-| [EAP-01: External agent access policy](../data/documents/external-agent-access-policy-eap-01.md) | Who outside Strandvik may ask its agents what, and what an agent may never do for them. |
-| [RES-02: Reservation policy](../data/documents/reservation-policy-res-02.md) | When a reserved unit may be used for someone else, and who must agree. |
-| [SC-KOL-2024: Kolvo service contract](../data/documents/service-contract-kolvo-sc-kol-2024.md) | What Strandvik promised Kolvo: the replacement target for the press lines, installation, uptime credits. |
-| [SC-POL-2025: Poliden service contract](../data/documents/service-contract-poliden-sc-pol-2025.md) | Poliden's planned swaps, and how a change of date must be confirmed. |
-| [LOG-03: Logistics rules](../data/documents/logistics-rules-log-03.md) | Routes, typical transit times, costs, flight holds and who approves a booking. |
-| [SD-900 product sheet](../data/documents/sd-900-product-sheet.md) | The drive unit itself: what it replaces and how long an installation takes. |
-| [FS-04: Technician scheduling](../data/documents/technician-scheduling-fs-04.md) | When a certified technician can install at a customer, and how much notice they need. |
+**Working alone?** Read the two **must-read** documents in full and skim the rest: read the first lines and the numbered rule each later challenge points to. You come back to each one when a challenge needs it.
+
+| Document | What it is | Read |
+|---|---|---|
+| [EAP-01: External agent access policy](../data/documents/external-agent-access-policy-eap-01.md) | Who outside Strandvik may ask its agents what, and what an agent may never do for them. | **Must-read** (challenge 2) |
+| [RES-02: Reservation policy](../data/documents/reservation-policy-res-02.md) | When a reserved unit may be used for someone else, and who must agree. | **Must-read** (challenges 4 and 6) |
+| [SC-KOL-2024: Kolvo service contract](../data/documents/service-contract-kolvo-sc-kol-2024.md) | What Strandvik promised Kolvo: the replacement target for the press lines, installation, uptime credits. | Skim: find the replacement target (challenge 4) |
+| [SC-POL-2025: Poliden service contract](../data/documents/service-contract-poliden-sc-pol-2025.md) | Poliden's planned swaps, and how a change of date must be confirmed. | Skim: how a date change is confirmed (challenge 4) |
+| [LOG-03: Logistics rules](../data/documents/logistics-rules-log-03.md) | Routes, typical transit times, costs, flight holds and who approves a booking. | Skim: routes and the approval limit (challenge 6) |
+| [SD-900 product sheet](../data/documents/sd-900-product-sheet.md) | The drive unit itself: what it replaces and how long an installation takes. | Skim: what it replaces |
+| [FS-04: Technician scheduling](../data/documents/technician-scheduling-fs-04.md) | When a certified technician can install at a customer, and how much notice they need. | Skim: the slot at Kolvo (challenge 4) |
 
 While you read, note three things for your map: who **owns** what, what an agent **may not** do, and every **time** that matters tonight.
 
-### Part F: Map the Strandvik world (10 min)
+### Part F: Map the Strandvik world (8 min)
 
 Map the world **on paper** (a whiteboard, a sheet, a Loop page, anything). Use what you read in Part E, [`data/README.md`](../data/README.md) and the CSV files in [`data/lakehouse/`](../data/lakehouse/).
 
@@ -209,7 +224,8 @@ Clone the repository (your fork or the original). You need Python 3.11 or later 
 - [ ] The team has downloaded and unzipped `strandvik-documents.zip` and `strandvik-lakehouse-csv.zip` on at least one machine.
 - [ ] The coach sees 7 `.md` files in the `documents` container (Azure portal > storage account > Storage browser).
 - [ ] The coach sees 14 tables in `strandvik_lakehouse` in Fabric, and a preview of `reservations` shows `RSV-2291`.
-- [ ] Every team member has read the seven documents and can say in one sentence what EAP-01 and RES-02 are for.
+- [ ] Your team can explain what **Load to Tables** did for `account_owners`, and what the notebook did for the other 13 files.
+- [ ] Between you, the team has read the seven documents, and every team member can say in one sentence what EAP-01 and RES-02 are for.
 - [ ] Your paper map answers, without a laptop: *Which unit runs press line 2? Which two SD-900s could replace it? Who owns the Rotterdam one?*
 - [ ] Every team member can open the Kolvo project and see `maria-procurement`.
 
@@ -224,7 +240,10 @@ Clone the repository (your fork or the original). You need Python 3.11 or later 
 | Cloud Shell does not open, or is blocked by a policy | Tell your coach. A teammate who runs the optional Codespace (or a local clone with the Azure CLI) can run the same script for the team in challenges 2, 6 and 7. |
 | Storage browser: "This request is not authorized" | Switch **Authentication method** to **Microsoft Entra user account**. Right after the lab is created, wait a minute for the role to apply. |
 | Fabric: **Load to Tables** is greyed out | You selected a folder or a non-CSV file. Select one CSV file. |
-| Fabric: HTTP 430, or a load hangs | A finished load still holds the Spark cores. **Workspace settings** > **Data Engineering/Science** > **Spark settings** > **Jobs** > **View job submission details**: cancel the jobs still running, then load again, one file at a time. |
+| Fabric: HTTP 430, or a load or the notebook hangs | A finished job still holds the Spark cores. **Workspace settings** > **Data Engineering/Science** > **Spark settings** > **Jobs** > **View job submission details**: cancel the jobs still running, then **Run all** again. |
+| Notebook: "No default lakehouse" | Attach `strandvik_lakehouse` in the notebook **Explorer** (Part D, step 5), then **Run all** again. |
+| Notebook: "Expected 14 CSV files" | Some files did not upload. Upload the missing ones to **Files**, then **Run all** again. |
+| No **Import** in the workspace, or the notebook cannot be imported | Load the other 13 files by hand, one at a time, as in step 3 (about 15 minutes more), or ask your coach. |
 | Fabric: cannot create the lakehouse, or the workspace shows a Pro icon | The workspace is not on your capacity. **Workspace settings** > **Workspace type** > **Edit** > **Fabric** > `iqcap<hash>` > **Select**. |
 | A table is missing in the SQL analytics endpoint | Open the SQL analytics endpoint view and select the ribbon icon **Sync metadata from the Lakehouse**. |
 | Fabric capacity paused | Azure portal > `iqcap<hash>` > **Resume**. |
@@ -245,6 +264,7 @@ Clone the repository (your fork or the original). You need Python 3.11 or later 
 - [What is Microsoft Foundry Agent Service?](https://learn.microsoft.com/azure/ai-foundry/agents/overview)
 - [Upload, download and list blobs in the Azure portal](https://learn.microsoft.com/azure/storage/blobs/storage-quickstart-blobs-portal)
 - [Lakehouse: Load to Delta Lake tables](https://learn.microsoft.com/fabric/data-engineering/load-to-tables)
+- [How to use Microsoft Fabric notebooks](https://learn.microsoft.com/fabric/data-engineering/how-to-use-notebook)
 - [What is Fabric IQ?](https://learn.microsoft.com/fabric/iq/overview)
 
 **[Home](../README.md)** - [Next Challenge](challenge-02.md)

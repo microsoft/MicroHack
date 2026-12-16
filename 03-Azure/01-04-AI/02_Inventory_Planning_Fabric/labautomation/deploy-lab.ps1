@@ -640,7 +640,13 @@ if ($adminUpns.Count -eq 0) {
     }
 
     Update-LabToken
-    $capExisting = Get-LabFabricCapacity
+    # Only a 404 means there is no capacity yet. On any other failure stop: the create loop below
+    # deletes a capacity it cannot use, so an existing one must never look new.
+    $capRead = Invoke-AzRestMethod -Method GET -Path "${capPath}?$fabricApi"
+    if ($capRead.StatusCode -notin 200, 404) {
+        throw "Could not read Fabric capacity '$fabricCapacityName' (HTTP $($capRead.StatusCode)); nothing was changed, re-run. $($capRead.Content)"
+    }
+    $capExisting = if ($capRead.StatusCode -eq 200) { $capRead.Content | ConvertFrom-Json } else { $null }
     if ($capExisting -and $capExisting.properties.provisioningState -in 'Failed', 'Canceled') {
         Write-Warning "Existing Fabric capacity '$fabricCapacityName' is '$($capExisting.properties.provisioningState)'; deleting it and creating it again."
         Remove-LabFabricCapacity

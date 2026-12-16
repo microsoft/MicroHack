@@ -104,9 +104,20 @@ function Get-LabVmSizesForRegion {
 
 $regionsToTry = @($PreferredLocation | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
 
-# A rerun keeps the size of an edge host that already exists, so the lab is not resized under the participant.
-$existingVm = Get-AzVM -ResourceGroupName $effectiveResourceGroup -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -like 'edgeai-host-*' } | Select-Object -First 1
+# A rerun keeps the size and the region of an edge host that already exists, so the lab is not resized under the
+# participant. Only that region is tried: in any other region the helper would recreate the resource group.
+# A failed read stops the run, so an existing lab never looks new.
+$groupRead = Invoke-AzRestMethod -Method GET -Path "/subscriptions/$SubscriptionId/resourceGroups/${effectiveResourceGroup}?api-version=2021-04-01"
+if ($groupRead.StatusCode -notin 200, 404) {
+    throw "Could not read resource group '$effectiveResourceGroup' (HTTP $($groupRead.StatusCode)); nothing was changed, re-run."
+}
+$existingVm = if ($groupRead.StatusCode -eq 200) {
+    Get-AzVM -ResourceGroupName $effectiveResourceGroup -ErrorAction Stop |
+        Where-Object { $_.Name -like 'edgeai-host-*' } | Select-Object -First 1
+}
+if ($existingVm) {
+    $regionsToTry = @($existingVm.Location)
+}
 
 $sizesByRegion = [ordered]@{}
 foreach ($region in $regionsToTry) {

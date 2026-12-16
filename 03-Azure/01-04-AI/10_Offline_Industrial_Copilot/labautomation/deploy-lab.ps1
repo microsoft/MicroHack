@@ -122,8 +122,20 @@ $regionsToTry = @($PreferredLocation | ForEach-Object { $_ -split "," } | ForEac
 
 $sizesByRegion = [ordered]@{}
 if($deployVm) {
-    # A rerun keeps the size of a VM that already exists, so the lab is not resized under the participant.
-    $existingVm = Get-AzVM -ResourceGroupName $effectiveResourceGroup -Name "vm-oic-$($resourceSuffix.Substring(0, 8))" -ErrorAction SilentlyContinue
+    # A rerun keeps the size and the region of a VM that already exists, so the lab is not resized under the participant.
+    # Only that region is tried: in any other region the helper would recreate the resource group.
+    # A failed read stops the run, so an existing lab never looks new.
+    $groupRead = Invoke-AzRestMethod -Method GET -Path "/subscriptions/$SubscriptionId/resourceGroups/${effectiveResourceGroup}?api-version=2021-04-01"
+    if($groupRead.StatusCode -notin 200, 404) {
+        throw "Could not read resource group '$effectiveResourceGroup' (HTTP $($groupRead.StatusCode)); nothing was changed, re-run."
+    }
+    $existingVm = if($groupRead.StatusCode -eq 200) {
+        Get-AzVM -ResourceGroupName $effectiveResourceGroup -ErrorAction Stop |
+            Where-Object { $_.Name -eq "vm-oic-$($resourceSuffix.Substring(0, 8))" } | Select-Object -First 1
+    }
+    if($existingVm) {
+        $regionsToTry = @($existingVm.Location)
+    }
     foreach($region in $regionsToTry) {
         Update-MhhToken | Out-Null
         if($existingVm -and $existingVm.Location -eq $region) {

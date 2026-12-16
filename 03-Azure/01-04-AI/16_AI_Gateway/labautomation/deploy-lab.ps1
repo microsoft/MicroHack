@@ -82,6 +82,15 @@ function Get-ArmJson([string]$Path) {
     return $null
 }
 
+# Reads one of this lab's own resources: $null only when it does not exist (404). Any other failure stops the run,
+# so a transient error never makes an existing lab look new and move it to another region.
+function Get-LabResourceJson([string]$Path) {
+    $resp = Invoke-AzRestMethod -Method GET -Path $Path
+    if ($resp.StatusCode -eq 404) { return $null }
+    if ($resp.StatusCode -ne 200) { throw "Could not read $Path (HTTP $($resp.StatusCode)); nothing was changed, re-run. $($resp.Content)" }
+    return $resp.Content | ConvertFrom-Json
+}
+
 # Quota is shared by every lab in the subscription. Each lab takes at most its fair share of what is still free,
 # so the labs that are not deployed yet still fit: capacity = min(target, floor(free / labsLeft)).
 $labsPerSubscription = 8
@@ -91,11 +100,11 @@ $otherLabs = @(Get-AzResource -ResourceType 'Microsoft.CognitiveServices/account
 $labsLeft = [Math]::Max(1, $labsPerSubscription - $otherLabs.Count)
 
 # On a rerun this lab's own deployments already count as used. Add them back, and never shrink a working deployment.
-$existingAccount = Get-ArmJson "${accountPath}?api-version=$cogApi"
+$existingAccount = Get-LabResourceJson "${accountPath}?api-version=$cogApi"
 $existingRegion = if ($existingAccount) { ([string]$existingAccount.location).ToLower().Replace(' ', '') } else { $null }
 $ownCapacity = @{}
 if ($existingAccount) {
-    foreach ($d in @((Get-ArmJson "$accountPath/deployments?api-version=$cogApi").value)) {
+    foreach ($d in @((Get-LabResourceJson "$accountPath/deployments?api-version=$cogApi").value)) {
         if ($d) { $ownCapacity[$d.name] = [int]$d.sku.capacity }
     }
 }
@@ -125,10 +134,12 @@ function Get-LabCapacity {
     return $capacities
 }
 
-# Keep only regions that offer every model and have the minimum quota. A region with this lab or its resource group
-# goes first, so a rerun updates the lab where it is instead of moving it.
+# Keep only regions that offer every model and have the minimum quota; the region of the resource group goes first.
+# A rerun checks only the region this lab already runs in and stops if that check fails: in any other region the
+# helper would recreate the resource group and delete the working lab.
+$regionsToCheck = if ($existingRegion) { @($existingRegion) } else { $PreferredLocation }
 $regionPlans = [ordered]@{}
-foreach ($region in $PreferredLocation) {
+foreach ($region in $regionsToCheck) {
     $catalog = Get-ArmJson "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$region/models?api-version=$cogApi"
     $usages = Get-ArmJson "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$region/usages?api-version=$cogApi"
     if (-not $catalog -or -not $usages) { Write-Warning "Skipping region '${region}': could not read the model catalog or quota."; continue }
@@ -143,6 +154,9 @@ foreach ($region in $PreferredLocation) {
     $regionPlans[$region] = @{ Capacities = $capacities; Usages = $usages }
 }
 if ($regionPlans.Count -eq 0) {
+    if ($existingRegion) {
+        throw "This lab already runs in '$existingRegion', which did not pass the checks above. The lab was left in place; re-run once they pass."
+    }
     throw "None of the preferred regions ($($PreferredLocation -join ', ')) offers every model with the minimum quota. Lower labsPerSubscription or request quota."
 }
 $rgRegion = $existingRegion

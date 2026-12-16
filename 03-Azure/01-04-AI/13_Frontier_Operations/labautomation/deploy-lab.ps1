@@ -70,6 +70,15 @@ function Get-ArmJson([string]$Path) {
     return $null
 }
 
+# Reads one of this lab's own resources: $null only when it does not exist (404). Any other failure stops the run,
+# so a transient error never makes an existing lab look new and move it to another region.
+function Get-LabResourceJson([string]$Path) {
+    $resp = Invoke-AzRestMethod -Method GET -Path $Path
+    if ($resp.StatusCode -eq 404) { return $null }
+    if ($resp.StatusCode -ne 200) { throw "Could not read $Path (HTTP $($resp.StatusCode)); nothing was changed, re-run. $($resp.Content)" }
+    return $resp.Content | ConvertFrom-Json
+}
+
 # Model capacity in thousands of tokens per minute. Target is what a lab gets when quota allows. Minimum is the least
 # the challenges still work with; a region with less free quota is skipped. At 50K, gpt-5.4 hit the rate limit on
 # one partner in Challenge 7.
@@ -90,11 +99,11 @@ $otherLabs = @(Get-AzResource -ResourceType 'Microsoft.CognitiveServices/account
 $labsLeft = [Math]::Max(1, $labsPerSubscription - $otherLabs.Count)
 
 # On a rerun this lab's own deployments already count as used. Add them back, and never shrink a working deployment.
-$existingAccount = Get-ArmJson "${accountPath}?api-version=$cogApi"
+$existingAccount = Get-LabResourceJson "${accountPath}?api-version=$cogApi"
 $existingRegion = if ($existingAccount) { ([string]$existingAccount.location).ToLower().Replace(' ', '') } else { $null }
 $ownCapacity = @{}
 if ($existingAccount) {
-    foreach ($d in @((Get-ArmJson "$accountPath/deployments?api-version=$cogApi").value)) {
+    foreach ($d in @((Get-LabResourceJson "$accountPath/deployments?api-version=$cogApi").value)) {
         if ($d) { $ownCapacity[$d.name] = [int]$d.sku.capacity }
     }
 }
@@ -104,7 +113,7 @@ if ($existingAccount) {
 $playwrightRegions = @((Get-AzResourceProvider -ProviderNamespace 'Microsoft.LoadTestService').ResourceTypes |
     Where-Object { $_.ResourceTypeName -eq 'playwrightWorkspaces' } | ForEach-Object { $_.Locations } |
     ForEach-Object { $_.ToLower().Replace(' ', '') })
-$existingBrowser = Get-ArmJson "$groupPath/providers/Microsoft.LoadTestService/playwrightWorkspaces/pw-frontier-${suffix}?api-version=2025-09-01"
+$existingBrowser = Get-LabResourceJson "$groupPath/providers/Microsoft.LoadTestService/playwrightWorkspaces/pw-frontier-${suffix}?api-version=2025-09-01"
 function Get-BrowserRegion([string]$Region) {
     if ($existingBrowser) { return ([string]$existingBrowser.location).ToLower().Replace(' ', '') }
     if ($Region -in $playwrightRegions) { return $Region }
@@ -136,15 +145,20 @@ function Test-LabRegion {
     return $capacities
 }
 
-# Keep the regions that pass. The region of this lab or its resource group goes first, so a rerun updates the lab
-# where it is instead of moving it.
+# Keep the regions that pass; the region of the resource group goes first. A rerun checks only the region this lab
+# already runs in and stops if that check fails: in any other region the helper would recreate the resource group
+# and delete the working lab.
+$regionsToCheck = if ($existingRegion) { @($existingRegion) } else { $candidateRegions }
 $regionPlans = [ordered]@{}
-foreach ($region in $candidateRegions) {
+foreach ($region in $regionsToCheck) {
     $plan = Test-LabRegion -Region $region
     if ($plan -is [string]) { Write-Warning "Skipping region '${region}' for the lab: $plan."; continue }
     $regionPlans[$region] = $plan
 }
 if ($regionPlans.Count -eq 0) {
+    if ($existingRegion) {
+        throw "This lab already runs in '$existingRegion', which did not pass the checks above. The lab was left in place; re-run once they pass."
+    }
     throw "None of the preferred regions ($($candidateRegions -join ', ')) can host this lab (Copilot harness, Playwright Workspaces and model quota). Lower labsPerSubscription or request quota."
 }
 $rgRegion = $existingRegion

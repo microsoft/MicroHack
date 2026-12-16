@@ -11,14 +11,25 @@
   "parameters": {
     "location": {
       "type": "string",
-      "defaultValue": "swedencentral",
-      "allowedValues": [
-        "swedencentral",
-        "francecentral",
-        "germanywestcentral"
-      ],
+      "defaultValue": "[resourceGroup().location]",
       "metadata": {
-        "description": "Azure location where resources should be deployed. Restricted to regions verified to support both the gpt-5.4 and mistral-document-ai-2512 model deployments."
+        "description": "Azure location where resources should be deployed. deploy-lab.ps1 passes a region it has checked for both the gpt-5.4 and mistral-document-ai-2512 models and their quota."
+      }
+    },
+    "gptCapacity": {
+      "type": "int",
+      "defaultValue": 200,
+      "minValue": 1,
+      "metadata": {
+        "description": "GlobalStandard capacity (thousands of tokens per minute) for the gpt-5.4 deployment."
+      }
+    },
+    "mistralCapacity": {
+      "type": "int",
+      "defaultValue": 8,
+      "minValue": 1,
+      "metadata": {
+        "description": "GlobalStandard capacity for the mistral-document-ai-2512 deployment."
       }
     },
     "deployModelDeployments": {
@@ -196,7 +207,7 @@
       "condition": "[parameters('deployModelDeployments')]",
       "name": "[format('{0}/{1}', variables('aiFoundryName'), 'gpt-5.4')]",
       "sku": {
-        "capacity": 200,
+        "capacity": "[parameters('gptCapacity')]",
         "name": "GlobalStandard"
       },
       "properties": {
@@ -216,7 +227,7 @@
       "name": "[format('{0}/{1}', variables('aiFoundryName'), 'mistral-document-ai-2512')]",
       "sku": {
         "name": "GlobalStandard",
-        "capacity": 8
+        "capacity": "[parameters('mistralCapacity')]"
       },
       "properties": {
         "model": {

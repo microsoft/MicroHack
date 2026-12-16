@@ -36,10 +36,11 @@ if($DeploymentType -eq 'resourcegroup' -and [string]::IsNullOrEmpty($ResourceGro
 }
 
 if($PreferredLocation.Count -gt 0) {
-    $effectiveLocation = $PreferredLocation[0]
+    $candidateRegions = @($PreferredLocation)
 } else {
-    $effectiveLocation = "swedencentral"
+    $candidateRegions = @("swedencentral")
 }
+$effectiveLocation = $candidateRegions[0]
 
 if($DeploymentType -eq 'subscription') {
     $stableHash = Get-MhhStablehash $AllowedEntraUserIds -Length 24
@@ -70,19 +71,161 @@ $foundryProjectName = "fraud-intelligence"
 @{"HackboxCredential" = @{ name = "CosmosAccountName"; value = $cosmosAccountName; note = "The name of the Azure Cosmos DB account" }}
 @{"HackboxCredential" = @{ name = "FoundryAccountName"; value = $foundryAccountName; note = "The name of the Microsoft Foundry account" }}
 @{"HackboxCredential" = @{ name = "FoundryProjectName"; value = $foundryProjectName; note = "The name of the Microsoft Foundry project" }}
-@{"HackboxCredential" = @{ name = "EffectiveLocation"; value = $effectiveLocation; note = "The effective Azure region for the lab deployment" }}
 
-$template = Join-Path $scriptPath "main.bicep"
-$templateParameters = @{
-    location = $effectiveLocation
-    resourceSuffix = $resourceSuffix
-    userObjectId = $AllowedEntraUserIds[0]
+# The platform injects Update-MhhToken. This no-ops when it is missing, for example in local runs.
+function Update-LabToken {
+    if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
 }
 
-Invoke-MhhDeploymentWithRegionFallback `
-    -PreferredLocations $PreferredLocation `
-    -ResourceGroupName $effectiveResourceGroup `
-    -RgOwnerEntraObjectIds $AllowedEntraUserIds `
-    -Tag @{ CostControl = "Ignore"; SecurityControl = "Ignore" } `
-    -TemplateFile $template `
-    -TemplateParameterObject $templateParameters
+# Model deployments in main.bicep. Capacity is in units of 1K TPM.
+# Desired is what a lab gets when quota allows. Minimum is the least the lab works with:
+# a region that cannot give it is skipped.
+$models = @(
+    @{ Parameter = "chatModelCapacity"; Deployment = "gpt-5.6-luna"; Name = "gpt-5.6-luna"; Version = "2026-07-09"; Sku = "GlobalStandard"; Desired = 150; Minimum = 50 }
+    @{ Parameter = "embeddingModelCapacity"; Deployment = "text-embedding-3-large"; Name = "text-embedding-3-large"; Version = "1"; Sku = "GlobalStandard"; Desired = 100; Minimum = 30 }
+)
+
+# labsPerSubscription from lab-defaults.json, used to share regional model quota fairly.
+$labsPerSubscription = 5
+$labDefaultsPath = Join-Path $scriptPath "lab-defaults.json"
+if (Test-Path $labDefaultsPath) {
+    $labDefaults = Get-Content $labDefaultsPath -Raw | ConvertFrom-Json
+    if ([int]$labDefaults.labsPerSubscription -gt 0) { $labsPerSubscription = [int]$labDefaults.labsPerSubscription }
+}
+
+# Model capacity this lab can take in a region, sized from live quota:
+#   capacity = min(Desired, floor(free / labsLeft))
+# labsLeft is this lab plus the labs of this subscription that have not deployed the model
+# in the region yet. A model this lab already deployed (in -OwnAccountId) keeps its capacity,
+# so a rerun never resizes a lab in use.
+# Returns @{ Capacities; Reason }. A Reason means the region cannot host the lab, or that
+# the catalog, quota or deployment could not be read.
+function Get-LabModelCapacity {
+    param(
+        [Parameter(Mandatory=$true)][string]$Region,
+        [string]$OwnAccountId = ""
+    )
+
+    $base = "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$Region"
+    $catalog = Invoke-AzRestMethod -Method GET -Path "$base/models?api-version=2024-10-01"
+    $catalogModels = if ($catalog.StatusCode -eq 200) { ($catalog.Content | ConvertFrom-Json).value } else { $null }
+    $usages = Invoke-AzRestMethod -Method GET -Path "$base/usages?api-version=2024-10-01"
+    $usageValues = if ($usages.StatusCode -eq 200) { ($usages.Content | ConvertFrom-Json).value } else { $null }
+    $labAccounts = @(Get-AzResource -ResourceType "Microsoft.CognitiveServices/accounts" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "aifraud*" -and $_.Name -ne $foundryAccountName -and
+                       ($_.Location -replace ' ', '').ToLower() -eq $Region.ToLower() })
+
+    $capacities = @{}
+    foreach ($model in $models) {
+        if ($OwnAccountId) {
+            $own = Invoke-AzRestMethod -Method GET -Path "$OwnAccountId/deployments/$($model.Deployment)?api-version=2024-10-01"
+            if ($own.StatusCode -ne 200 -and $own.StatusCode -ne 404) {
+                return @{ Capacities = $null; Reason = "this lab's $($model.Deployment) deployment could not be read (HTTP $($own.StatusCode))" }
+            }
+            $ownContent = if ($own.StatusCode -eq 200) { $own.Content | ConvertFrom-Json } else { $null }
+            if ($ownContent -and $ownContent.properties.provisioningState -eq "Succeeded") {
+                Write-Host "'$Region': $($model.Name) is already deployed for this lab with capacity $($ownContent.sku.capacity); keeping it."
+                $capacities[$model.Parameter] = [int]$ownContent.sku.capacity
+                continue
+            }
+        }
+
+        if ($null -eq $catalogModels) {
+            return @{ Capacities = $null; Reason = "the model catalog could not be read (HTTP $($catalog.StatusCode))" }
+        }
+        $offered = @($catalogModels | Where-Object {
+            $_.kind -eq "AIServices" -and $_.model.name -eq $model.Name -and
+            $_.model.version -eq $model.Version -and ($_.model.skus.name -contains $model.Sku)
+        })
+        if ($offered.Count -eq 0) {
+            return @{ Capacities = $null; Reason = "$($model.Name) $($model.Version) is not offered as $($model.Sku)" }
+        }
+
+        if ($null -eq $usageValues) {
+            return @{ Capacities = $null; Reason = "the model quota could not be read (HTTP $($usages.StatusCode))" }
+        }
+        $otherLabs = 0
+        foreach ($account in $labAccounts) {
+            $dep = Invoke-AzRestMethod -Method GET -Path "$($account.ResourceId)/deployments/$($model.Deployment)?api-version=2024-10-01"
+            if ($dep.StatusCode -eq 200 -and ($dep.Content | ConvertFrom-Json).properties.provisioningState -eq "Succeeded") { $otherLabs++ }
+        }
+
+        $usage = $usageValues | Where-Object { $_.name.value -eq "OpenAI.$($model.Sku).$($model.Name)" } | Select-Object -First 1
+        if (-not $usage) {
+            Write-Warning "No $($model.Sku) quota entry for '$($model.Name)' in '$Region'; requesting the desired capacity $($model.Desired)."
+            $capacities[$model.Parameter] = $model.Desired
+            continue
+        }
+        $free = [int]$usage.limit - [int]$usage.currentValue
+        $labsLeft = [Math]::Max(1, $labsPerSubscription - $otherLabs)
+        $capacity = [int][Math]::Min($model.Desired, [Math]::Floor([Math]::Max(0, $free) / $labsLeft))
+        Write-Host "'$Region': $free of $($usage.limit) $($model.Sku) units free for $($model.Name), $labsLeft lab(s) left, sized to $capacity (desired $($model.Desired))."
+        if ($capacity -lt $model.Minimum) {
+            return @{ Capacities = $null; Reason = "only $capacity units of $($model.Name) per lab are free (minimum $($model.Minimum))" }
+        }
+        $capacities[$model.Parameter] = $capacity
+    }
+    return @{ Capacities = $capacities; Reason = $null }
+}
+
+# A rerun of an existing lab stays in its region: other regions are only for a fresh lab,
+# because deploying elsewhere makes the helper delete the resource group.
+$ownAccountId = "/subscriptions/$SubscriptionId/resourceGroups/$effectiveResourceGroup/providers/Microsoft.CognitiveServices/accounts/$foundryAccountName"
+$existingAccount = Invoke-AzRestMethod -Method GET -Path "${ownAccountId}?api-version=2024-10-01"
+if ($existingAccount.StatusCode -ne 200 -and $existingAccount.StatusCode -ne 404) {
+    throw "Could not check whether this lab already exists (HTTP $($existingAccount.StatusCode)). Re-run the deployment."
+}
+$labExists = $existingAccount.StatusCode -eq 200
+if ($labExists) {
+    $labRegion = (($existingAccount.Content | ConvertFrom-Json).location -replace ' ', '').ToLower()
+    $candidateRegions = @($labRegion)
+    Write-Host "This lab already exists in '$labRegion'; updating it there."
+} else {
+    $ownAccountId = ""
+    $existingGroup = Get-AzResourceGroup -Name $effectiveResourceGroup -ErrorAction SilentlyContinue
+    if ($existingGroup -and ($candidateRegions -contains $existingGroup.Location)) {
+        $candidateRegions = @($existingGroup.Location) + @($candidateRegions | Where-Object { $_ -ne $existingGroup.Location })
+    }
+}
+
+$template = Join-Path $scriptPath "main.bicep"
+$deployment = $null
+# One region per call, so each region gets the model capacity sized from its own quota.
+foreach ($region in $candidateRegions) {
+    Update-LabToken
+    $sizing = Get-LabModelCapacity -Region $region -OwnAccountId $ownAccountId
+    if ($sizing.Reason -and $labExists) {
+        throw "This lab already exists in '$region' and cannot be updated there: $($sizing.Reason). The lab is not moved, so its resources are kept. Re-run later, or free quota in '$region'."
+    }
+    if ($sizing.Reason) {
+        Write-Warning "Skipping region '$region': $($sizing.Reason)."
+        continue
+    }
+
+    $templateParameters = @{
+        location = $region
+        resourceSuffix = $resourceSuffix
+        userObjectId = $AllowedEntraUserIds[0]
+    } + $sizing.Capacities
+
+    try {
+        $deployment = Invoke-MhhDeploymentWithRegionFallback `
+            -PreferredLocations @($region) `
+            -ResourceGroupName $effectiveResourceGroup `
+            -RgOwnerEntraObjectIds $AllowedEntraUserIds `
+            -Tag @{ CostControl = "Ignore"; SecurityControl = "Ignore" } `
+            -TemplateFile $template `
+            -TemplateParameterObject $templateParameters
+        break
+    } catch {
+        # Fatal errors (template, RBAC, policy) are re-thrown. Capacity and quota errors move a fresh lab to the next region; an existing lab is never moved.
+        if ("$_" -notlike "*RegionFallbackExhausted*" -or $labExists) { throw }
+        Write-Warning "Deployment in '$region' failed on capacity or quota; trying the next region. $_"
+    }
+}
+if (-not $deployment) {
+    throw "No preferred region ($($candidateRegions -join ', ')) could host the lab with enough model quota. Free quota, lower labsPerSubscription or add a region, then re-run."
+}
+$effectiveLocation = $deployment.LocationUsed
+
+@{"HackboxCredential" = @{ name = "EffectiveLocation"; value = $effectiveLocation; note = "The effective Azure region for the lab deployment" }}

@@ -64,29 +64,22 @@ function Publish-HackboxCredential {
     }
 }
 
-# Resolve effective location and enforce template constraint.
-# Only these regions support both the gpt-5.4 and mistral-document-ai-2512
-# model deployments.
-$supportedLocations = @("swedencentral", "francecentral", "germanywestcentral")
-$effectiveLocation = if ($PreferredLocation.Count -gt 0) { $PreferredLocation[0] } else { "swedencentral" }
-if ($effectiveLocation -notin $supportedLocations) {
-    Write-Host "[WARN] Requested location '$effectiveLocation' is not supported by this template. Using 'swedencentral'." -ForegroundColor Yellow
-    $effectiveLocation = "swedencentral"
+# Regions in priority order. The platform passes the list from lab-defaults.json;
+# a direct run falls back to that file. Each region is checked below for the
+# gpt-5.4 and mistral-document-ai-2512 models and their free quota.
+$labDefaults = Get-Content (Join-Path $scriptPath 'lab-defaults.json') -Raw | ConvertFrom-Json
+$candidateRegions = @($PreferredLocation | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+if ($candidateRegions.Count -eq 0) {
+    $candidateRegions = @($labDefaults.preferredLocation -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
 }
+$labsPerSubscription = [Math]::Max(1, [int]$labDefaults.labsPerSubscription)
 
 Write-Host "Claims Processing Hackathon - Lab Deployment" -ForegroundColor Cyan
 Write-Host "DeploymentType: $DeploymentType" -ForegroundColor Yellow
 Write-Host "Subscription ID: $SubscriptionId" -ForegroundColor Yellow
-Write-Host "Location: $effectiveLocation" -ForegroundColor Yellow
+Write-Host "Preferred locations: $($candidateRegions -join ', ')" -ForegroundColor Yellow
 Write-Host "ResourceGroupName: $ResourceGroupName" -ForegroundColor Yellow
 Write-Host ""
-
-# Ensure we are in the correct subscription context.
-$currentContext = Get-AzContext
-if (-not $currentContext -or -not $currentContext.Subscription -or $currentContext.Subscription.Id -ne $SubscriptionId) {
-    Write-Host "[WARN] Switching to subscription: $SubscriptionId" -ForegroundColor Yellow
-    Set-AzContext -SubscriptionId $SubscriptionId | Out-Null
-}
 
 # Ensure all resource providers required by the lab are registered.
 $requiredResourceProviders = @(
@@ -127,11 +120,9 @@ foreach ($providerNamespace in $requiredResourceProviders) {
 # Determine effective resource group name.
 $effectiveResourceGroup = $ResourceGroupName
 if ($DeploymentType -eq 'subscription') {
+    # Invoke-MhhDeploymentWithRegionFallback creates the group in the region it chooses.
     $stableHash = Get-MhhStableHash $effectiveAllowedEntraUserIds -Length 24
     $effectiveResourceGroup = "lab-$stableHash"
-
-    Write-Host "Creating resource group (subscription mode): $effectiveResourceGroup" -ForegroundColor Yellow
-    New-AzResourceGroup -Name $effectiveResourceGroup -Location $effectiveLocation -Force | Out-Null
 }
 
 # Template file path.
@@ -141,50 +132,184 @@ if (-not (Test-Path $templateFile)) {
     exit 1
 }
 
-# Deploy resources.
-Write-Host "Deploying infrastructure resources..." -ForegroundColor Yellow
-$deploymentName = [System.IO.Path]::GetFileNameWithoutExtension($templateFile)
-try {
-    $deploymentParameters = @{
-        Name = $deploymentName
-        ResourceGroupName = $effectiveResourceGroup
-        TemplateFile = $templateFile
-        location = $effectiveLocation
-        deployModelDeployments = $true
-        allowedEntraUserIds = $effectiveAllowedEntraUserIds
-        Verbose = $true
-        ErrorAction = 'Stop'
-    }
-
-    $deployment = New-AzResourceGroupDeployment @deploymentParameters
-
-    Write-Host "Deployment succeeded." -ForegroundColor Green
+function Get-ArmJson([string]$Path) {
+    $response = Invoke-AzRestMethod -Method GET -Path $Path
+    if ($response.StatusCode -eq 200) { return $response.Content | ConvertFrom-Json }
+    return $null
 }
-catch {
-    $deploymentError = $_
-    Write-Host "[ERROR] Deployment failed: $deploymentError" -ForegroundColor Red
 
-    try {
-        $failedOperations = @(
-            Get-AzResourceGroupDeploymentOperation `
-                -ResourceGroupName $effectiveResourceGroup `
-                -DeploymentName $deploymentName `
-                -ErrorAction Stop |
-            Where-Object { $_.ProvisioningState -eq 'Failed' }
-        )
+# Model capacity per lab. Target is what a lab gets when quota allows; Minimum is the
+# least the challenges still work with, and a region with less free quota is skipped.
+# gpt-5.4 is in thousands of tokens per minute. The template does not pin a gpt-5.4
+# version, so any version offered as GlobalStandard is accepted.
+$modelPlan = @(
+    @{ Deployment = 'gpt-5.4'; Model = 'gpt-5.4'; Version = $null; Quota = 'OpenAI.GlobalStandard.gpt-5.4'; Parameter = 'gptCapacity'; Target = 200; Minimum = 50 }
+    @{ Deployment = 'mistral-document-ai-2512'; Model = 'mistral-document-ai-2512'; Version = '1'; Quota = 'AIServices.GlobalStandard.mistral-document-ai-2512'; Parameter = 'mistralCapacity'; Target = 8; Minimum = 2 }
+)
+$cogApi = '2025-06-01'
 
-        foreach ($failedOperation in $failedOperations) {
-            $target = $failedOperation.TargetResource
-            Write-Host "[ERROR] Failed resource: $($target.ResourceType)/$($target.ResourceName)" -ForegroundColor Red
-            Write-Host ($failedOperation.StatusMessage | ConvertTo-Json -Depth 20) -ForegroundColor Red
-        }
-    }
-    catch {
-        Write-Host "[WARN] Could not retrieve failed deployment operations: $_" -ForegroundColor Yellow
-    }
-
+# On a rerun this lab's own deployments already count as used. Add them back, and
+# never shrink a working deployment. A read that fails for any reason other than 404
+# stops the run: treating an existing lab as new could move it and wipe it.
+Update-MhhToken | Out-Null
+$accountsResponse = Invoke-AzRestMethod -Method GET -Path "/subscriptions/$SubscriptionId/resourceGroups/$effectiveResourceGroup/providers/Microsoft.CognitiveServices/accounts?api-version=$cogApi"
+if ($accountsResponse.StatusCode -notin 200, 404) {
+    Write-Host "[ERROR] Could not check whether this lab already exists (HTTP $($accountsResponse.StatusCode)). Rerun later." -ForegroundColor Red
     exit 1
 }
+$existingAccount = if ($accountsResponse.StatusCode -eq 200) {
+    @(($accountsResponse.Content | ConvertFrom-Json).value) | Where-Object { $_ -and $_.name -like 'msagthack-aifoundry-*' } | Select-Object -First 1
+}
+$existingRegion = if ($existingAccount) { ($existingAccount.location -replace ' ', '').ToLower() } else { $null }
+$ownCapacity = @{}
+if ($existingAccount) {
+    $ownDeployments = Get-ArmJson "$($existingAccount.id)/deployments?api-version=$cogApi"
+    if (-not $ownDeployments) {
+        Write-Host "[ERROR] Could not read the model deployments of the existing lab '$($existingAccount.name)'. Rerun later." -ForegroundColor Red
+        exit 1
+    }
+    foreach ($modelDeployment in @($ownDeployments.value)) {
+        if ($modelDeployment) { $ownCapacity[$modelDeployment.name] = [int]$modelDeployment.sku.capacity }
+    }
+}
+$otherAccounts = @(Get-AzResource -ResourceType 'Microsoft.CognitiveServices/accounts' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like 'msagthack-aifoundry-*' -and (-not $existingAccount -or $_.ResourceId -ne $existingAccount.id) })
+
+# Returns the model capacities for this region, or a string with the reason the region
+# cannot host the lab. Quota is shared by every lab in the subscription, so each lab
+# takes at most its fair share of what is still free:
+#   capacity = min(target, floor(free / labsLeft))
+# labsLeft is this lab plus the labs that have not deployed the model in the region yet.
+function Test-LabRegion {
+    param([string]$Region)
+    $base = "/subscriptions/$SubscriptionId/providers"
+    if ($Region -ne $existingRegion) {
+        $basic = (Get-ArmJson "$base/Microsoft.Search/locations/$Region/usages?api-version=2025-05-01").value |
+            Where-Object { $_.name.value -eq 'basic' } | Select-Object -First 1
+        if ($basic -and [int]$basic.currentValue -ge [int]$basic.limit) { return "the Search Basic quota is used up ($($basic.currentValue)/$($basic.limit))" }
+    }
+    $catalog = Get-ArmJson "$base/Microsoft.CognitiveServices/locations/$Region/models?api-version=$cogApi"
+    $usages = Get-ArmJson "$base/Microsoft.CognitiveServices/locations/$Region/usages?api-version=$cogApi"
+    if (-not $catalog -or -not $usages) { return 'the model catalog or quota could not be read' }
+
+    $otherDeployments = @(foreach ($other in @($otherAccounts | Where-Object { ($_.Location -replace ' ', '').ToLower() -eq $Region })) {
+        @((Get-ArmJson "$($other.ResourceId)/deployments?api-version=$cogApi").value)
+    })
+
+    $capacities = @{}
+    foreach ($m in $modelPlan) {
+        $offered = $catalog.value | Where-Object { $_.kind -eq 'AIServices' -and $_.model.name -eq $m.Model -and
+            (-not $m.Version -or $_.model.version -eq $m.Version) -and
+            @($_.model.skus | Where-Object { $_.name -eq 'GlobalStandard' }).Count -gt 0 }
+        if (-not $offered) { return "$($m.Model) is not offered as GlobalStandard" }
+        $usage = $usages.value | Where-Object { $_.name.value -eq $m.Quota } | Select-Object -First 1
+        if (-not $usage) { return "no '$($m.Quota)' quota is listed" }
+        $own = if ($Region -eq $existingRegion) { [int]$ownCapacity[$m.Deployment] } else { 0 }
+        $free = [int]$usage.limit - [int]$usage.currentValue + $own
+        $doneLabs = @($otherDeployments | Where-Object { $_ -and $_.name -eq $m.Deployment -and $_.properties.provisioningState -eq 'Succeeded' }).Count
+        $labsLeft = [Math]::Max(1, $labsPerSubscription - $doneLabs)
+        $capacity = [Math]::Min($m.Target, [Math]::Max([Math]::Floor([Math]::Max(0, $free) / $labsLeft), $own))
+        if ($capacity -lt $m.Minimum) { return "'$($m.Quota)' has $free free for $labsLeft lab(s), below the $($m.Minimum) this lab needs" }
+        $capacities[$m.Parameter] = [int]$capacity
+    }
+    return $capacities
+}
+
+function New-LabTemplateParameters([string]$Region, [hashtable]$Capacities) {
+    @{
+        location               = $Region
+        deployModelDeployments = $true
+        allowedEntraUserIds    = $effectiveAllowedEntraUserIds
+        gptCapacity            = $Capacities.gptCapacity
+        mistralCapacity        = $Capacities.mistralCapacity
+    }
+}
+
+$deployment = $null
+$effectiveLocation = $null
+if ($existingAccount) {
+    # Rerun of an existing lab: it stays in its region. Moving it would delete it (and the
+    # uploaded data and indexes), so a region problem here stops the run instead.
+    $capacities = @{}
+    foreach ($m in $modelPlan) {
+        if ($ownCapacity[$m.Deployment] -gt 0) { $capacities[$m.Parameter] = $ownCapacity[$m.Deployment] }
+    }
+    if ($capacities.Count -lt $modelPlan.Count) {
+        # A model is missing (an earlier run stopped half way), so size it from live quota.
+        Update-MhhToken | Out-Null
+        $plan = Test-LabRegion -Region $existingRegion
+        if ($plan -is [string]) {
+            Write-Host "[ERROR] This lab already exists in '$existingRegion' but cannot be completed there: $plan. It is not moved to another region because that would delete it. Rerun later, or remove the resource group with Remove-MhhResourceGroup to rebuild it from scratch." -ForegroundColor Red
+            exit 1
+        }
+        $capacities = $plan
+    }
+    Write-Host "Updating the existing lab in '$existingRegion' (gpt-5.4 $($capacities.gptCapacity)K TPM, mistral-document-ai-2512 $($capacities.mistralCapacity))..." -ForegroundColor Yellow
+    Update-MhhToken | Out-Null
+    try {
+        # A plain incremental deployment: unlike the region-fallback helper it never
+        # deletes the resource group on a retryable error.
+        $deployment = New-AzResourceGroupDeployment `
+            -Name                    'claims-lab' `
+            -ResourceGroupName       $effectiveResourceGroup `
+            -TemplateFile            $templateFile `
+            -TemplateParameterObject (New-LabTemplateParameters -Region $existingRegion -Capacities $capacities) `
+            -ErrorAction             Stop
+        $effectiveLocation = $existingRegion
+        Write-Host "Deployment succeeded in '$effectiveLocation'." -ForegroundColor Green
+    }
+    catch {
+        Write-Host "[ERROR] Deployment failed: $_" -ForegroundColor Red
+        exit 1
+    }
+}
+else {
+    # New lab: keep the regions that pass. The resource group's region goes first.
+    $regionPlans = [ordered]@{}
+    foreach ($region in $candidateRegions) {
+        Update-MhhToken | Out-Null
+        $plan = Test-LabRegion -Region $region
+        if ($plan -is [string]) { Write-Warning "Skipping region '${region}': $plan."; continue }
+        $regionPlans[$region] = $plan
+    }
+    if ($regionPlans.Count -eq 0) {
+        Write-Host "[ERROR] None of the preferred regions ($($candidateRegions -join ', ')) offer gpt-5.4 and mistral-document-ai-2512 with enough free quota and a Search Basic service. Lower labsPerSubscription or request quota." -ForegroundColor Red
+        exit 1
+    }
+    $rgRegion = (Get-AzResourceGroup -Name $effectiveResourceGroup -ErrorAction SilentlyContinue).Location
+    $regionsToTry = @($regionPlans.Keys | Where-Object { $_ -eq $rgRegion }) + @($regionPlans.Keys | Where-Object { $_ -ne $rgRegion })
+
+    # Deploy resources. One helper call per region, with the capacities sized for that
+    # region. A region the helper gives up on (RegionFallbackExhausted) moves on to the
+    # next one; any other error stops the deployment.
+    foreach ($region in $regionsToTry) {
+        $capacities = $regionPlans[$region]
+        Write-Host "Deploying infrastructure resources in '$region' (gpt-5.4 $($capacities.gptCapacity)K TPM, mistral-document-ai-2512 $($capacities.mistralCapacity))..." -ForegroundColor Yellow
+        Update-MhhToken | Out-Null
+        try {
+            $result = Invoke-MhhDeploymentWithRegionFallback `
+                -PreferredLocations      @($region) `
+                -ResourceGroupName       $effectiveResourceGroup `
+                -RgOwnerEntraObjectIds   $effectiveAllowedEntraUserIds `
+                -TemplateFile            $templateFile `
+                -TemplateParameterObject (New-LabTemplateParameters -Region $region -Capacities $capacities) `
+                -DeploymentNamePrefix    'claims'
+            $deployment = $result.DeploymentResult
+            $effectiveLocation = $result.LocationUsed
+            Write-Host "Deployment succeeded in '$effectiveLocation'." -ForegroundColor Green
+            break
+        }
+        catch {
+            if ($_.Exception.Message -like 'RegionFallbackExhausted*' -and $region -ne $regionsToTry[-1]) {
+                Write-Warning "Region '$region' failed, trying the next one: $($_.Exception.Message)"
+                continue
+            }
+            Write-Host "[ERROR] Deployment failed: $_" -ForegroundColor Red
+            exit 1
+        }
+    }
+}
+Update-MhhToken | Out-Null
 
 # Confirm every participant received the Foundry data-plane role required by
 # the agent SDK. Account scope is inherited by the project and covers the
@@ -200,11 +325,17 @@ foreach ($entraUserId in $effectiveAllowedEntraUserIds) {
 
     if (-not $foundryUserAssignment) {
         Write-Host "Granting Foundry User to participant: $entraUserId" -ForegroundColor Yellow
-        New-AzRoleAssignment `
-            -ObjectId $entraUserId `
-            -RoleDefinitionName 'Foundry User' `
-            -Scope $aiFoundryAccountScope `
-            -ErrorAction Stop | Out-Null
+        try {
+            New-AzRoleAssignment `
+                -ObjectId $entraUserId `
+                -RoleDefinitionName 'Foundry User' `
+                -Scope $aiFoundryAccountScope `
+                -ErrorAction Stop | Out-Null
+        }
+        catch {
+            # The template grants the same role; a grant that lands in between is fine.
+            if ("$_" -notmatch 'RoleAssignmentExists|already exists') { throw }
+        }
     }
 
     Write-Host "Verified Foundry User role for participant: $entraUserId" -ForegroundColor Green
@@ -353,6 +484,7 @@ Publish-HackboxCredential -Name "MISTRAL_DOCUMENT_AI_KEY" -Value $aiFoundryKey -
 Publish-HackboxCredential -Name "MISTRAL_DOCUMENT_AI_API_VERSION" -Value "2024-05-01-preview" -Note "Mistral OCR API version used by scripts"
 
 if ($storageAccounts) {
+    Update-MhhToken | Out-Null
     Write-Host ""
     Write-Host "Uploading claim data assets to blob storage..." -ForegroundColor Yellow
 

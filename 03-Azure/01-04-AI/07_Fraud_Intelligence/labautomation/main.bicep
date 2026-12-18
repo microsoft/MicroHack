@@ -9,6 +9,14 @@ param resourceSuffix string
 @description('Microsoft Entra object ID of the participant who receives lab access.')
 param userObjectId string
 
+@description('gpt-5.6-luna capacity in units of 1K TPM. deploy-lab.ps1 sizes it from live quota.')
+@minValue(1)
+param chatModelCapacity int = 150
+
+@description('text-embedding-3-large capacity in units of 1K TPM. deploy-lab.ps1 sizes it from live quota.')
+@minValue(1)
+param embeddingModelCapacity int = 100
+
 var logAnalyticsName = 'log-fraud-${resourceSuffix}'
 var applicationInsightsName = 'appi-fraud-${resourceSuffix}'
 var containerAppsEnvironmentName = 'cae-fraud-${resourceSuffix}'
@@ -146,7 +154,7 @@ resource embeddingDeployment 'Microsoft.CognitiveServices/accounts/deployments@2
 	}
 	sku: {
 		name: 'GlobalStandard'
-		capacity: 100
+		capacity: embeddingModelCapacity
 	}
 }
 
@@ -166,7 +174,7 @@ resource chatDeployment 'Microsoft.CognitiveServices/accounts/deployments@2025-0
 	}
 	sku: {
 		name: 'GlobalStandard'
-		capacity: 150
+		capacity: chatModelCapacity
 	}
 }
 

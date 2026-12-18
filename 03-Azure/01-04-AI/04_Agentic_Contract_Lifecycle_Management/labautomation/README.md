@@ -19,20 +19,42 @@ same resources from `infra/`.
 
 **What `deploy-lab.ps1` does beyond a single deployment:**
 
-- **Region fallback** — retries the deployment across `PreferredLocation` (then
-  `swedencentral → westeurope → norwayeast`) until a region succeeds.
+- **Region fallback**: checks every region in `PreferredLocation` (or `lab-defaults.json`
+  for a direct run) for the three models, free model quota and Search Basic quota, skips
+  a region that fails with a warning, then deploys through
+  `Invoke-MhhDeploymentWithRegionFallback`, one region at a time, until one succeeds.
 - **Multi-user RBAC** — grants the data-plane roles (Azure AI Developer, Cognitive
   Services User, Search Index Data Contributor, Search Service Contributor) to **every**
   id in `AllowedEntraUserIds`, so team labs work for all members (idempotent).
 - **Bicep** — deploys `infra/resources.bicep` into the platform-provided resource group.
   (`infra/azuredeploy.json` is the equivalent subscription-scoped ARM template behind the
   one-click **Deploy to Azure** button; `deploy-lab.ps1` does not use it.)
-- **Fixed model throughput per lab**: each platform lab requests **25K TPM per model**
-  (`gpt-5.4`, `gpt-5.6-sol`, and `gpt-5.4-nano`), or **75K TPM total**. Eight labs
-  request **600K TPM total** (200K per model). Local runs (`deploy.sh`, `deploy.ps1`, `azd up`) keep
-  their defaults of 100K / 100K / 200K.
+- **Quota-aware model throughput per lab**: see [Capacity and scale](#capacity-and-scale).
+  Local runs (`deploy.sh`, `deploy.ps1`, `azd up`) keep their defaults of 100K / 100K / 200K.
 - **Console output** — emits `[INFO]/[OK]/[WARN]` progress and a summary block, plus a
   `HackboxCredential` record per endpoint / model name for the attendee dashboard.
+
+## Capacity and scale
+
+Per platform lab (`deploy-lab.ps1`):
+
+| Resource | Per lab | Per subscription at `labsPerSubscription` = 8 |
+|----------|---------|-----------------------------------------------|
+| `gpt-5.4` GlobalStandard | up to 25K TPM (minimum 10K) | up to 200K TPM |
+| `gpt-5.6-sol` GlobalStandard | up to 25K TPM (minimum 10K) | up to 200K TPM |
+| `gpt-5.4-nano` GlobalStandard | up to 25K TPM (minimum 10K) | up to 200K TPM |
+| Azure AI Search Basic | 1 service | 8 services (default limit is 12 per region) |
+| VMs, Fabric | none | none |
+
+Each model gets `min(25K, floor(free TPM / labs left))` in the chosen region. "Labs left"
+is this lab plus the labs of the subscription that have not deployed that model in the
+region yet, so early labs do not take every free unit. A rerun adds its own deployments
+back and never shrinks them. When a region has less than 10K TPM per lab for any model,
+or no free Search Basic quota, the script skips it with a warning and tries the next
+preferred region. When no region fits, it stops with a clear error: lower
+`labsPerSubscription` or request more quota.
+
+Designed for 8 labs per subscription; not load-tested beyond that.
 
 ## What gets provisioned
 

@@ -58,4 +58,28 @@ This means participants never need to run a manual seeding step — by the time 
 Hackbox credentials, the data is already loaded. `walkthrough/challenge-01/solution-01.md`
 documents a manual fallback re-seed command in case this automatic step needs to be repeated.
 
+## Capacity and scale
+
+Per lab, `main.bicep` deploys:
+
+| Item | Per lab | At 5 labs per subscription |
+|---|---|---|
+| `gpt-5.4-mini` (GlobalStandard) | 50K TPM, at least 20K | 250K TPM |
+| `gpt-5.4` (GlobalStandard) | 50K TPM, at least 20K | 250K TPM |
+| `text-embedding-3-large` (Standard, regional) | 10K TPM | 50K TPM |
+| Azure AI Search | 1 Basic service | 5 Basic services |
+| API Management | 1 BasicV2 unit | 5 BasicV2 instances |
+| Cosmos DB, Container Registry, Container Apps environment | Serverless / Basic / no apps | No vCPU quota used |
+
+No VMs and no Fabric capacity are used.
+
+Before deploying, `deploy-lab.ps1` reads the model quota of each preferred region
+(the CognitiveServices `usages` API). It sizes each model as
+`min(desired, floor(free / labs still to deploy))`. If a region cannot give a model its
+minimum, the script skips that region and tries the next one. Capacity, quota and
+unsupported-region errors during the deployment also move to the next region. A rerun keeps
+the capacity a lab already has.
+
+The lab is designed for `labsPerSubscription` = 5. It has not been load-tested beyond that.
+
 For the complete platform contract and helper cmdlet reference, see the [upstream MicroHack template documentation](https://github.com/microsoft/MicroHack/blob/main/99-MicroHack-Template/labautomation/README.md).

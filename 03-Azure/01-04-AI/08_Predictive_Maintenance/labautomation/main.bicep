@@ -16,6 +16,18 @@ param userObjectId string
 ])
 param searchServiceSku string = 'basic'
 
+@description('gpt-5.4-mini capacity in units of 1K TPM. deploy-lab.ps1 sizes it from live quota.')
+@minValue(1)
+param gpt54MiniCapacity int = 50
+
+@description('gpt-5.4 capacity in units of 1K TPM. deploy-lab.ps1 sizes it from live quota.')
+@minValue(1)
+param gpt54Capacity int = 50
+
+@description('text-embedding-3-large capacity in units of 1K TPM. deploy-lab.ps1 sizes it from live quota.')
+@minValue(1)
+param embeddingCapacity int = 10
+
 var storageAccountName = 'stpdm${resourceSuffix}'
 var logAnalyticsWorkspaceName = 'log-pdm-${resourceSuffix}'
 var applicationInsightsName = 'appi-pdm-${resourceSuffix}'
@@ -287,7 +299,7 @@ resource gpt5_4MiniDeployment 'Microsoft.CognitiveServices/accounts/deployments@
     aiProject
   ]
   sku: {
-    capacity: 50
+    capacity: gpt54MiniCapacity
     name: 'GlobalStandard'
   }
   properties: {
@@ -303,7 +315,7 @@ resource gpt5_4Deployment 'Microsoft.CognitiveServices/accounts/deployments@2025
   parent: aiFoundry
   name: 'gpt-5.4'
   sku: {
-    capacity: 50
+    capacity: gpt54Capacity
     name: 'GlobalStandard'
   }
   properties: {
@@ -322,7 +334,7 @@ resource textEmbeddingDeployment 'Microsoft.CognitiveServices/accounts/deploymen
   parent: aiFoundry
   name: 'text-embedding-3-large'
   sku: {
-    capacity: 10
+    capacity: embeddingCapacity
     name: 'Standard'
   }
   properties: {

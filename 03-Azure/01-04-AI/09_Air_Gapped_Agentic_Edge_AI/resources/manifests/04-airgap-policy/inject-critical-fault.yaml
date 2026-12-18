@@ -1,8 +1,8 @@
 # ============================================================================
 # Challenge 5: Critical Bearing Thermal Runaway Fault Injector
 # Runs inside the air-gapped 'edge-agents' namespace and publishes a critical
-# emergency telemetry event to verify autonomous sub-3-second local actuation
-# with zero public cloud connectivity.
+# emergency telemetry event to verify autonomous local actuation (about
+# 8 to 10 seconds on CPU) with zero public cloud connectivity.
 # ============================================================================
 apiVersion: batch/v1
 kind: Job

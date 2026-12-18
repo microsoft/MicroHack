@@ -11,8 +11,11 @@ param resourceSuffix string
 @description('Deploy a Windows 11 VM that participants can use instead of their own laptop.')
 param deployVm bool = true
 
-@description('VM size. Foundry Local runs on the CPU of this size. Pick a GPU size for faster answers.')
+@description('Default VM size. Foundry Local runs on the CPU of this size. deploy-lab.ps1 picks the size per region through vmSizeByLocation.')
 param vmSize string = 'Standard_D8s_v5'
+
+@description('Optional VM size per region. deploy-lab.ps1 fills it from SKU availability and vCPU quota. Regions not listed use vmSize.')
+param vmSizeByLocation object = {}
 
 @description('VM administrator user name.')
 param vmAdminUser string = 'labadmin'
@@ -30,6 +33,7 @@ var storageName = toLower('stoic${resourceSuffix}')
 var keyVaultName = toLower('kv-oic-${resourceSuffix}')
 var workspaceName = 'mlw-oic-${resourceSuffix}'
 var vmName = 'vm-oic-${take(resourceSuffix, 8)}'
+var effectiveVmSize = vmSizeByLocation[?location] ?? vmSize
 
 // ---------- Azure Machine Learning workspace (Challenge 5: train in the cloud) ----------
 
@@ -164,7 +168,7 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = if (deployVm) {
   location: location
   tags: tags
   properties: {
-    hardwareProfile: { vmSize: vmSize }
+    hardwareProfile: { vmSize: effectiveVmSize }
     licenseType: 'Windows_Client'
     osProfile: {
       computerName: take(vmName, 15)
@@ -207,5 +211,6 @@ resource vmSetup 'Microsoft.Compute/virtualMachines/extensions@2024-07-01' = if 
 
 output mlWorkspaceName string = mlWorkspace.name
 output vmName string = deployVm ? vmName : ''
+output vmSizeUsed string = deployVm ? effectiveVmSize : ''
 output vmPublicIp string = deployVm ? publicIp!.properties.ipAddress : ''
 output vmAdminUser string = deployVm ? vmAdminUser : ''

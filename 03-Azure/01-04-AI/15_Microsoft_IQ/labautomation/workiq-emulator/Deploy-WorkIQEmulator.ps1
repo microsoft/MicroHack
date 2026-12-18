@@ -8,16 +8,19 @@
     (Invoke-AzRestMethod and Get-AzAccessToken) against the current Az context. It never
     calls Connect-AzAccount, Set-AzContext, az login or az account set.
 
-    Steps (all idempotent):
+    Steps (all idempotent; each one reads first and writes only what is missing or different):
       1. Tag the resource group with SecurityControl=Ignore (creates the group if missing).
       2. Storage account for deployment packages and AzureWebJobsStorage. Shared key access
          is disabled; the function app uses its system-assigned identity.
       3. Flex Consumption plan (FC1) and function app (python 3.12, 2048 MB, max 1 instance).
+         The app is only updated when its 'workiq-config' tag or its app settings differ, as an
+         update restarts it and resets the in-memory story.
       4. Role assignments: Storage Blob Data Owner on the storage account, and optionally
          Cognitive Services OpenAI User on the Foundry account (for ask) and Foundry User on the
          Kolvo project (for the procurement board's Run 02:13 button).
       5. Zip the emulator (without tests, .venv, caches) and publish it with remote build
-         through the Flex "one deploy" endpoint. Poll until the deployment succeeds.
+         through the Flex "one deploy" endpoint. Poll until the deployment succeeds. Skipped
+         when the site's 'workiq-package' tag matches the package content and /healthz answers.
       6. Probe https://<host>/healthz until it returns 200.
 
 .EXAMPLE
@@ -110,6 +113,7 @@ function New-WorkIQRoleAssignment {
         }
     }
     $path = "$Scope/providers/Microsoft.Authorization/roleAssignments/$($name)?api-version=2022-04-01"
+    if ((Invoke-WorkIQArm -Method GET -Path $path -AllowStatus 404).StatusCode -eq 200) { return }
     # A new managed identity can take a short while to replicate; retry PrincipalNotFound.
     for ($i = 1; $i -le 10; $i++) {
         $resp = Invoke-AzRestMethod -Method PUT -Path $path -Payload ($body | ConvertTo-Json -Depth 5 -Compress)
@@ -121,24 +125,69 @@ function New-WorkIQRoleAssignment {
     }
 }
 
+function Get-WorkIQPackageFiles {
+    param([Parameter(Mandatory)][string]$SourceDir)
+    $root = (Resolve-Path $SourceDir).Path.TrimEnd('\', '/')
+    Get-ChildItem -Path $root -Recurse -File -Force | ForEach-Object {
+        $rel = $_.FullName.Substring($root.Length + 1)
+        $parts = $rel -split '[\\/]'
+        if ($parts | Where-Object { $script:WorkIQPackageExclude -contains $_ }) { return }
+        foreach ($pattern in $script:WorkIQFileExclude) { if ($_.Name -like $pattern) { return } }
+        # Zip entries must use forward slashes for the Linux remote build.
+        [pscustomobject]@{ FullName = $_.FullName; Entry = ($parts -join '/') }
+    }
+}
+
 function New-WorkIQPackage {
     param([Parameter(Mandatory)][string]$SourceDir, [Parameter(Mandatory)][string]$ZipPath)
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
-    $root = (Resolve-Path $SourceDir).Path.TrimEnd('\', '/')
     $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
-        Get-ChildItem -Path $root -Recurse -File -Force | ForEach-Object {
-            $rel = $_.FullName.Substring($root.Length + 1)
-            $parts = $rel -split '[\\/]'
-            if ($parts | Where-Object { $script:WorkIQPackageExclude -contains $_ }) { return }
-            foreach ($pattern in $script:WorkIQFileExclude) { if ($_.Name -like $pattern) { return } }
-            # Zip entries must use forward slashes for the Linux remote build.
-            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, ($parts -join '/'), [System.IO.Compression.CompressionLevel]::Optimal)
+        Get-WorkIQPackageFiles -SourceDir $SourceDir | ForEach-Object {
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $_.Entry, [System.IO.Compression.CompressionLevel]::Optimal)
         }
     }
     finally { $zip.Dispose() }
     return $ZipPath
+}
+
+function Get-WorkIQHash {
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+    $bytes = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($Text))
+    return ([Convert]::ToHexString($bytes)).Substring(0, 32).ToLowerInvariant()
+}
+
+# Fingerprint of the package content (entry names and file hashes, not zip timestamps).
+function Get-WorkIQPackageHash {
+    param([Parameter(Mandatory)][string]$SourceDir)
+    $lines = @(Get-WorkIQPackageFiles -SourceDir $SourceDir | Sort-Object Entry | ForEach-Object {
+        "$($_.Entry):$((Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash)"
+    })
+    return Get-WorkIQHash ($lines -join "`n")
+}
+
+# Hashtables enumerate in a different order in each process: sort keys so equal bodies hash equally.
+function ConvertTo-WorkIQCanonical {
+    param($Value)
+    if ($Value -is [System.Collections.IDictionary]) {
+        $ordered = [ordered]@{}
+        foreach ($k in @($Value.Keys | Sort-Object)) { $ordered[[string]$k] = ConvertTo-WorkIQCanonical $Value[$k] }
+        return $ordered
+    }
+    if ($Value -is [System.Collections.IEnumerable] -and $Value -isnot [string]) {
+        return , @($Value | ForEach-Object { ConvertTo-WorkIQCanonical $_ })
+    }
+    return $Value
+}
+
+# Value of a tag on an ARM resource read through Invoke-WorkIQArm, or $null (strict mode safe).
+function Get-WorkIQTag {
+    param($Resource, [Parameter(Mandatory)][string]$Name)
+    if (-not $Resource -or -not $Resource.PSObject.Properties['tags'] -or -not $Resource.tags) { return $null }
+    $tag = $Resource.tags.PSObject.Properties[$Name]
+    if ($tag) { return [string]$tag.Value }
+    return $null
 }
 
 function ConvertTo-WorkIQAppSettings {
@@ -203,37 +252,48 @@ function Deploy-WorkIQEmulator {
     $storageName = $storageName + $suffix
     $storagePath = "$rgPath/providers/Microsoft.Storage/storageAccounts/$storageName"
     Write-Verbose "Storage account $storageName"
-    Invoke-WorkIQArm -Method PUT -Path "$($storagePath)?api-version=2023-05-01" -Body @{
-        location   = $Location
-        kind       = 'StorageV2'
-        sku        = @{ name = 'Standard_LRS' }
-        tags       = $allTags
-        properties = @{
-            allowSharedKeyAccess     = $false
-            allowBlobPublicAccess    = $false
-            publicNetworkAccess      = 'Enabled'
-            minimumTlsVersion        = 'TLS1_2'
-            supportsHttpsTrafficOnly = $true
-            networkAcls              = @{ defaultAction = 'Allow'; bypass = 'AzureServices' }
-        }
-    } | Out-Null
+    $existingStorage = Invoke-WorkIQArm -Method GET -Path "$($storagePath)?api-version=2023-05-01" -AllowStatus 404
+    $storageProps = if ($existingStorage.StatusCode -eq 200) { $existingStorage.Json.properties } else { $null }
+    $storageOk = $storageProps -and $storageProps.provisioningState -eq 'Succeeded' -and
+        $storageProps.PSObject.Properties['publicNetworkAccess'] -and $storageProps.publicNetworkAccess -eq 'Enabled'
+    if (-not $storageOk) {
+        Invoke-WorkIQArm -Method PUT -Path "$($storagePath)?api-version=2023-05-01" -Body @{
+            location   = $Location
+            kind       = 'StorageV2'
+            sku        = @{ name = 'Standard_LRS' }
+            tags       = $allTags
+            properties = @{
+                allowSharedKeyAccess     = $false
+                allowBlobPublicAccess    = $false
+                publicNetworkAccess      = 'Enabled'
+                minimumTlsVersion        = 'TLS1_2'
+                supportsHttpsTrafficOnly = $true
+                networkAcls              = @{ defaultAction = 'Allow'; bypass = 'AzureServices' }
+            }
+        } | Out-Null
+    }
     Wait-WorkIQProvisioned -Path "$($storagePath)?api-version=2023-05-01" | Out-Null
     $container = 'app-package-' + $clean
     if ($container.Length -gt 63) { $container = $container.Substring(0, 63) }
     $container = $container.TrimEnd('-')
-    Invoke-WorkIQArm -Method PUT -Path "$storagePath/blobServices/default/containers/$($container)?api-version=2023-05-01" -Body @{ properties = @{ publicAccess = 'None' } } | Out-Null
+    $containerPath = "$storagePath/blobServices/default/containers/$($container)?api-version=2023-05-01"
+    if ((Invoke-WorkIQArm -Method GET -Path $containerPath -AllowStatus 404).StatusCode -eq 404) {
+        Invoke-WorkIQArm -Method PUT -Path $containerPath -Body @{ properties = @{ publicAccess = 'None' } } | Out-Null
+    }
 
     # -- 3. plan and function app -------------------------------------------------
     $planName = "plan-$Name"
     $planPath = "$rgPath/providers/Microsoft.Web/serverfarms/$planName"
     Write-Verbose "Flex Consumption plan $planName"
-    Invoke-WorkIQArm -Method PUT -Path "$($planPath)?api-version=2024-04-01" -Body @{
-        location   = $Location
-        kind       = 'functionapp'
-        sku        = @{ name = 'FC1'; tier = 'FlexConsumption' }
-        tags       = $allTags
-        properties = @{ reserved = $true }
-    } | Out-Null
+    if ((Invoke-WorkIQArm -Method GET -Path "$($planPath)?api-version=2024-04-01" -AllowStatus 404).StatusCode -eq 404) {
+        Invoke-WorkIQArm -Method PUT -Path "$($planPath)?api-version=2024-04-01" -Body @{
+            location   = $Location
+            kind       = 'functionapp'
+            sku        = @{ name = 'FC1'; tier = 'FlexConsumption' }
+            tags       = $allTags
+            properties = @{ reserved = $true }
+        } | Out-Null
+    }
     Wait-WorkIQProvisioned -Path "$($planPath)?api-version=2024-04-01" | Out-Null
 
     # Derived from the admin key so a redeploy keeps viewer sessions valid.
@@ -292,14 +352,41 @@ function Deploy-WorkIQEmulator {
             }
         }
     }
-    Invoke-WorkIQArm -Method PUT -Path "$($sitePath)?api-version=2024-04-01" -Body $siteBody | Out-Null
+    # A re-run leaves a working emulator alone: a site PUT or a new package restarts the app,
+    # and its story state lives in memory. Tags on the site record what was last applied.
+    $configHash = Get-WorkIQHash (ConvertTo-WorkIQCanonical $siteBody | ConvertTo-Json -Depth 30 -Compress)
+    $existingSite = Invoke-WorkIQArm -Method GET -Path "$($sitePath)?api-version=2024-04-01" -AllowStatus 404
+    $priorSite = if ($existingSite.StatusCode -eq 200) { $existingSite.Json } else { $null }
+    $siteCurrent = $false
+    if ((Get-WorkIQTag $priorSite 'workiq-config') -eq $configHash) {
+        $current = (Invoke-WorkIQArm -Method POST -Path "$sitePath/config/appsettings/list?api-version=2024-04-01").Json.properties
+        $siteCurrent = $true
+        foreach ($k in $appSettings.Keys) {
+            if (-not $current.PSObject.Properties[$k] -or [string]$current.$k -ne [string]$appSettings[$k]) { $siteCurrent = $false; break }
+        }
+    }
+    if ($siteCurrent) {
+        Write-Verbose "Function app $Name is already configured; not updating it"
+    }
+    else {
+        $siteTags = @{}
+        foreach ($k in $allTags.Keys) { $siteTags[$k] = $allTags[$k] }
+        $siteTags['workiq-config'] = $configHash
+        $priorPackage = Get-WorkIQTag $priorSite 'workiq-package'
+        if ($priorPackage) { $siteTags['workiq-package'] = $priorPackage }
+        $siteBody.tags = $siteTags
+        Invoke-WorkIQArm -Method PUT -Path "$($sitePath)?api-version=2024-04-01" -Body $siteBody | Out-Null
+    }
     $site = Wait-WorkIQProvisioned -Path "$($sitePath)?api-version=2024-04-01"
     $principalId = $site.identity.principalId
     if (-not $principalId) { throw "Function app $Name has no system-assigned identity." }
 
     # Basic auth publishing is not needed; deployments use Entra tokens.
     foreach ($kind in 'scm', 'ftp') {
-        Invoke-WorkIQArm -Method PUT -Path "$sitePath/basicPublishingCredentialsPolicies/$($kind)?api-version=2024-04-01" -Body @{ properties = @{ allow = $false } } | Out-Null
+        $policyPath = "$sitePath/basicPublishingCredentialsPolicies/$($kind)?api-version=2024-04-01"
+        $policy = Invoke-WorkIQArm -Method GET -Path $policyPath -AllowStatus 404
+        if ($policy.StatusCode -eq 200 -and $policy.Json.properties.allow -eq $false) { continue }
+        Invoke-WorkIQArm -Method PUT -Path $policyPath -Body @{ properties = @{ allow = $false } } | Out-Null
     }
 
     # -- 4. role assignments ------------------------------------------------------
@@ -319,62 +406,76 @@ function Deploy-WorkIQEmulator {
     $hostName = $site.properties.defaultHostName
     $scmHost = @($site.properties.hostNameSslStates | Where-Object { $_.hostType -eq 'Repository' } | Select-Object -ExpandProperty name -First 1)
     $scmHost = if ($scmHost) { $scmHost[0] } else { "$Name.scm.azurewebsites.net" }
-    # Build the package in the system temp folder: the lab platform mounts the hack content read-only.
-    $zipPath = Join-Path ([System.IO.Path]::GetTempPath()) "workiq-emulator-$([guid]::NewGuid().ToString('N')).zip"
-    try {
-        New-WorkIQPackage -SourceDir $script:WorkIQEmulatorRoot -ZipPath $zipPath | Out-Null
-        $bytes = [System.IO.File]::ReadAllBytes($zipPath)
-        Write-Verbose "Publishing $($bytes.Length) bytes to $scmHost"
-        $publishUri = "https://$scmHost/api/publish?RemoteBuild=true&Deployer=microhack"
-        $deploymentId = $null
-        $locationHeader = $null
-        # The storage role assignment can take a few minutes to apply; retry the upload.
-        for ($attempt = 1; $attempt -le 8; $attempt++) {
-            $headers = @{ Authorization = "Bearer $(Get-WorkIQBearerToken)" }
-            try {
-                $resp = Invoke-WebRequest -Uri $publishUri -Method POST -Headers $headers -ContentType 'application/zip' -Body $bytes -SkipHttpErrorCheck -TimeoutSec 300
-            }
-            catch {
-                $resp = $null
-                $err = $_.Exception.Message
-            }
-            $code = if ($resp) { [int]$resp.StatusCode } else { 0 }
-            if ($code -ge 200 -and $code -lt 300) {
-                $content = if ($resp.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($resp.Content) } else { [string]$resp.Content }
-                if ($content -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') { $deploymentId = $Matches[1] }
-                if ($resp.Headers['Location']) { $locationHeader = @($resp.Headers['Location'])[0] }
-                break
-            }
-            if ($attempt -eq 8) {
-                $detail = if ($resp) { [string]$resp.Content } else { $err }
-                throw "Publish to $scmHost failed with HTTP $code after $attempt attempts. $detail"
-            }
-            Write-Verbose "Publish attempt $attempt returned HTTP $code; retrying in 30 seconds"
-            Start-Sleep -Seconds 30
-        }
-
-        $statusUri = if ($deploymentId) { "https://$scmHost/api/deployments/$deploymentId" } elseif ($locationHeader) { $locationHeader } else { "https://$scmHost/api/deployments/latest" }
-        $deadline = (Get-Date).AddSeconds($DeployTimeoutSeconds)
-        while ($true) {
-            Start-Sleep -Seconds 10
-            $headers = @{ Authorization = "Bearer $(Get-WorkIQBearerToken)" }
-            $s = Invoke-WebRequest -Uri $statusUri -Headers $headers -SkipHttpErrorCheck -TimeoutSec 60
-            $code = [int]$s.StatusCode
-            $info = $null
-            if ($s.Content) { try { $info = $s.Content | ConvertFrom-Json -Depth 20 } catch { $info = $null } }
-            $status = if ($info -and $info.PSObject.Properties['status']) { $info.status } else { $null }
-            $statusText = if ($info -and $info.PSObject.Properties['status_text']) { $info.status_text } else { '' }
-            $complete = if ($info -and $info.PSObject.Properties['complete']) { [bool]$info.complete } else { $false }
-            Write-Verbose "Deployment status HTTP $code status=$status $statusText"
-            if ($code -eq 200 -and ($status -eq 4 -or "$status" -eq 'Success' -or ($complete -and $status -ne 3))) { break }
-            if ($status -eq 3 -or "$status" -eq 'Failed' -or ($code -ge 400 -and $code -ne 404)) {
-                throw "Deployment to $Name failed (HTTP $code, status $status). $statusText Check https://$scmHost/api/deployments/$deploymentId/log"
-            }
-            if ((Get-Date) -gt $deadline) { throw "Timed out after $DeployTimeoutSeconds seconds waiting for the deployment to $Name." }
-        }
+    $packageHash = Get-WorkIQPackageHash -SourceDir $script:WorkIQEmulatorRoot
+    $packageCurrent = $false
+    if ((Get-WorkIQTag $site 'workiq-package') -eq $packageHash) {
+        try { $packageCurrent = [int](Invoke-WebRequest -Uri "https://$hostName/healthz" -SkipHttpErrorCheck -TimeoutSec 60).StatusCode -eq 200 }
+        catch { $packageCurrent = $false }
     }
-    finally {
-        if (Test-Path $zipPath) { Remove-Item $zipPath -Force -ErrorAction SilentlyContinue }
+    if ($packageCurrent) {
+        Write-Verbose "Package $packageHash is already deployed and healthy; not publishing it again"
+    }
+    else {
+        # Build the package in the system temp folder: the lab platform mounts the hack content read-only.
+        $zipPath = Join-Path ([System.IO.Path]::GetTempPath()) "workiq-emulator-$([guid]::NewGuid().ToString('N')).zip"
+        try {
+            New-WorkIQPackage -SourceDir $script:WorkIQEmulatorRoot -ZipPath $zipPath | Out-Null
+            $bytes = [System.IO.File]::ReadAllBytes($zipPath)
+            Write-Verbose "Publishing $($bytes.Length) bytes to $scmHost"
+            $publishUri = "https://$scmHost/api/publish?RemoteBuild=true&Deployer=microhack"
+            $deploymentId = $null
+            $locationHeader = $null
+            # The storage role assignment can take a few minutes to apply; retry the upload.
+            for ($attempt = 1; $attempt -le 8; $attempt++) {
+                $headers = @{ Authorization = "Bearer $(Get-WorkIQBearerToken)" }
+                try {
+                    $resp = Invoke-WebRequest -Uri $publishUri -Method POST -Headers $headers -ContentType 'application/zip' -Body $bytes -SkipHttpErrorCheck -TimeoutSec 300
+                }
+                catch {
+                    $resp = $null
+                    $err = $_.Exception.Message
+                }
+                $code = if ($resp) { [int]$resp.StatusCode } else { 0 }
+                if ($code -ge 200 -and $code -lt 300) {
+                    $content = if ($resp.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($resp.Content) } else { [string]$resp.Content }
+                    if ($content -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') { $deploymentId = $Matches[1] }
+                    if ($resp.Headers['Location']) { $locationHeader = @($resp.Headers['Location'])[0] }
+                    break
+                }
+                if ($attempt -eq 8) {
+                    $detail = if ($resp) { [string]$resp.Content } else { $err }
+                    throw "Publish to $scmHost failed with HTTP $code after $attempt attempts. $detail"
+                }
+                Write-Verbose "Publish attempt $attempt returned HTTP $code; retrying in 30 seconds"
+                Start-Sleep -Seconds 30
+            }
+
+            $statusUri = if ($deploymentId) { "https://$scmHost/api/deployments/$deploymentId" } elseif ($locationHeader) { $locationHeader } else { "https://$scmHost/api/deployments/latest" }
+            $deadline = (Get-Date).AddSeconds($DeployTimeoutSeconds)
+            while ($true) {
+                Start-Sleep -Seconds 10
+                if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
+                $headers = @{ Authorization = "Bearer $(Get-WorkIQBearerToken)" }
+                $s = Invoke-WebRequest -Uri $statusUri -Headers $headers -SkipHttpErrorCheck -TimeoutSec 60
+                $code = [int]$s.StatusCode
+                $info = $null
+                if ($s.Content) { try { $info = $s.Content | ConvertFrom-Json -Depth 20 } catch { $info = $null } }
+                $status = if ($info -and $info.PSObject.Properties['status']) { $info.status } else { $null }
+                $statusText = if ($info -and $info.PSObject.Properties['status_text']) { $info.status_text } else { '' }
+                $complete = if ($info -and $info.PSObject.Properties['complete']) { [bool]$info.complete } else { $false }
+                Write-Verbose "Deployment status HTTP $code status=$status $statusText"
+                if ($code -eq 200 -and ($status -eq 4 -or "$status" -eq 'Success' -or ($complete -and $status -ne 3))) { break }
+                if ($status -eq 3 -or "$status" -eq 'Failed' -or ($code -ge 400 -and $code -ne 404)) {
+                    throw "Deployment to $Name failed (HTTP $code, status $status). $statusText Check https://$scmHost/api/deployments/$deploymentId/log"
+                }
+                if ((Get-Date) -gt $deadline) { throw "Timed out after $DeployTimeoutSeconds seconds waiting for the deployment to $Name." }
+            }
+        }
+        finally {
+            if (Test-Path $zipPath) { Remove-Item $zipPath -Force -ErrorAction SilentlyContinue }
+        }
+        Invoke-WorkIQArm -Method PATCH -Path "$sitePath/providers/Microsoft.Resources/tags/default?api-version=2021-04-01" `
+            -Body @{ operation = 'Merge'; properties = @{ tags = @{ 'workiq-package' = $packageHash } } } | Out-Null
     }
 
     # -- 6. health probe ----------------------------------------------------------

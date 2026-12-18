@@ -20,6 +20,9 @@ param deployments array = [
   { name: 'mistral-medium-3-5', format: 'Mistral AI', model: 'mistral-medium-3-5', version: '1', capacity: 50 }
 ]
 
+@description('Capacity overrides per deployment name, in thousands of tokens per minute. deploy-lab.ps1 sizes them from free quota.')
+param capacities object = {}
+
 resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
   name: 'aif-${suffix}'
   location: location
@@ -49,7 +52,7 @@ resource project 'Microsoft.CognitiveServices/accounts/projects@2025-06-01' = {
 resource modelDeployments 'Microsoft.CognitiveServices/accounts/deployments@2025-06-01' = [for d in deployments: {
   parent: account
   name: d.name
-  sku: { name: 'GlobalStandard', capacity: d.capacity }
+  sku: { name: 'GlobalStandard', capacity: capacities[?d.name] ?? d.capacity }
   properties: {
     model: { format: d.format, name: d.model, version: d.version }
     versionUpgradeOption: 'NoAutoUpgrade'

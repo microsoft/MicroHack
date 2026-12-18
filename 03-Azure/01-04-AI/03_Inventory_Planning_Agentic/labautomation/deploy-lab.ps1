@@ -94,6 +94,75 @@ $stableHash        = (Get-MhhStableHash $AllowedEntraUserIds -Length 12).ToLower
 $foundryAccountName = "inv-$stableHash"
 $foundryProjectName = "inventory-hack"
 $modelDeployment    = "gpt-5.4-mini"
+$modelName          = "gpt-5.4-mini"
+$modelVersion       = "2026-03-17"
+# Desired GlobalStandard units (100 = 100K TPM). The script only goes lower when the
+# region's quota is short, and skips a region that cannot give $modelMinCapacity.
+$modelCapacity      = 100
+$modelMinCapacity   = 30
+
+# The platform injects Update-MhhToken; run-local.ps1 does not, so this no-ops locally.
+function Update-LabToken {
+    if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
+}
+
+# labsPerSubscription from lab-defaults.json, used to share regional model quota fairly.
+$labsPerSubscription = 8
+$labDefaultsPath = Join-Path $PSScriptRoot "lab-defaults.json"
+if (Test-Path $labDefaultsPath) {
+    $labDefaults = Get-Content $labDefaultsPath -Raw | ConvertFrom-Json
+    if ([int]$labDefaults.labsPerSubscription -gt 0) { $labsPerSubscription = [int]$labDefaults.labsPerSubscription }
+}
+
+# Model capacity this lab can take in a region, sized from live quota:
+#   capacity = min(modelCapacity, floor(free / labsLeft))
+# labsLeft is this lab plus the labs of this subscription that have not deployed
+# the model in the region yet. Only labs with a Succeeded deployment count as done:
+# their capacity is already in currentValue. Parallel labs whose account exists but
+# whose model is not deployed yet still count as left, so early labs do not take
+# every free unit.
+# Returns @{ Capacity; Reason }. A Reason means the region cannot host the lab.
+function Get-LabModelCapacity {
+    param([Parameter(Mandatory=$true)][string]$Region)
+
+    $base = "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$Region"
+    $catalog = Invoke-AzRestMethod -Method GET -Path "$base/models?api-version=2024-10-01"
+    if ($catalog.StatusCode -ne 200) {
+        return @{ Capacity = 0; Reason = "the model catalog could not be read (HTTP $($catalog.StatusCode))" }
+    }
+    $offered = @(($catalog.Content | ConvertFrom-Json).value | Where-Object {
+        $_.kind -eq "AIServices" -and $_.model.name -eq $modelName -and
+        $_.model.version -eq $modelVersion -and ($_.model.skus.name -contains "GlobalStandard")
+    })
+    if ($offered.Count -eq 0) {
+        return @{ Capacity = 0; Reason = "$modelName $modelVersion is not offered as GlobalStandard" }
+    }
+
+    $usages = Invoke-AzRestMethod -Method GET -Path "$base/usages?api-version=2024-10-01"
+    $usage = if ($usages.StatusCode -eq 200) {
+        ($usages.Content | ConvertFrom-Json).value |
+            Where-Object { $_.name.value -eq "OpenAI.GlobalStandard.$modelName" } | Select-Object -First 1
+    }
+    if (-not $usage) {
+        Write-Warning "No GlobalStandard quota entry for '$modelName' in '$Region'; requesting the desired capacity $modelCapacity."
+        return @{ Capacity = $modelCapacity; Reason = $null }
+    }
+
+    $free = [int]$usage.limit - [int]$usage.currentValue
+    $otherAccounts = @(Get-AzResource -ResourceType "Microsoft.CognitiveServices/accounts" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "inv-*" -and $_.Name -ne $foundryAccountName -and
+                       ($_.Location -replace ' ', '').ToLower() -eq $Region.ToLower() })
+    $otherLabs = 0
+    foreach ($other in $otherAccounts) {
+        $dep = Invoke-AzRestMethod -Method GET -Path "$($other.ResourceId)/deployments/${modelDeployment}?api-version=2024-10-01"
+        if ($dep.StatusCode -eq 200 -and ($dep.Content | ConvertFrom-Json).properties.provisioningState -eq "Succeeded") { $otherLabs++ }
+    }
+    $labsLeft = [Math]::Max(1, $labsPerSubscription - $otherLabs)
+    $capacity = [int][Math]::Min($modelCapacity, [Math]::Floor([Math]::Max(0, $free) / $labsLeft))
+    Write-Host "[INFO]  '$Region': $free of $($usage.limit) GlobalStandard units free for $modelName, $labsLeft lab(s) left, sized to $capacity (desired $modelCapacity)."
+    $reason = if ($capacity -lt $modelMinCapacity) { "only $capacity units per lab are free (minimum $modelMinCapacity)" } else { $null }
+    return @{ Capacity = $capacity; Reason = $reason }
+}
 
 Write-Host "[INFO]  Deploying Foundry account '$foundryAccountName' in '$effectiveRG'..."
 
@@ -101,6 +170,7 @@ Write-Host "[INFO]  Deploying Foundry account '$foundryAccountName' in '$effecti
 # Azure AI Services account (the Foundry account). Kind must be 'AIServices'.
 # A system-assigned identity is required before a project can be created.
 # ---------------------------------------------------------------------------
+$plannedModelSizing = $null
 $existingAccount = Get-AzResource `
     -ResourceGroupName $effectiveRG `
     -ResourceType "Microsoft.CognitiveServices/accounts" `
@@ -112,7 +182,14 @@ if ($existingAccount) {
     Write-Host "[OK]    Foundry account already exists in '$effectiveLocation' — skipping."
 } else {
     $accountCreated = $false
+    # Sized once here, before the account exists, and reused at model deployment time.
     foreach ($region in $candidateRegions) {
+        Update-LabToken
+        $sizing = Get-LabModelCapacity -Region $region
+        if ($sizing.Reason) {
+            Write-Warning "Skipping region '$region': $($sizing.Reason)."
+            continue
+        }
         Write-Host "[INFO]  Attempting Foundry account in '$region'..."
         $accountBody = @{
             kind     = "AIServices"
@@ -140,21 +217,24 @@ if ($existingAccount) {
         $timeout = 120; $elapsed = 0; $acct = $null
         do {
             Start-Sleep -Seconds 10; $elapsed += 10
+            Update-LabToken
             $acct = Get-AzResource -ResourceGroupName $effectiveRG -ResourceType "Microsoft.CognitiveServices/accounts" -Name $foundryAccountName -ErrorAction SilentlyContinue
         } while (($acct.Properties.provisioningState -ne "Succeeded") -and ($elapsed -lt $timeout))
 
         if ($acct.Properties.provisioningState -eq "Succeeded") {
             $effectiveLocation = $region
             $accountCreated = $true
+            $plannedModelSizing = $sizing
             Write-Host "[OK]    Foundry account created in '$region'."
             break
         }
         Write-Warning "Provisioning did not succeed in '$region' within ${timeout}s — trying next region."
     }
     if (-not $accountCreated) {
-        throw "Could not create the Foundry account in any preferred region: $($candidateRegions -join ', ')"
+        throw "Could not create the Foundry account in any preferred region with at least $modelMinCapacity units of $modelName quota: $($candidateRegions -join ', ')"
     }
 }
+Update-LabToken
 
 # ---------------------------------------------------------------------------
 # Ensure project management is enabled on the account. This is REQUIRED before a
@@ -171,6 +251,7 @@ if (-not $acctProps.properties.allowProjectManagement) {
     $elapsed = 0
     do {
         Start-Sleep -Seconds 8; $elapsed += 8
+        Update-LabToken
         $acctProps = (Invoke-MhhArm -Method GET -Path $accountArm).Content | ConvertFrom-Json
     } while ((-not $acctProps.properties.allowProjectManagement) -and ($elapsed -lt 90))
     if (-not $acctProps.properties.allowProjectManagement) {
@@ -200,6 +281,7 @@ if ($existingProject.StatusCode -ne 200) {
 
     $elapsed = 0
     do { Start-Sleep -Seconds 8; $elapsed += 8
+         Update-LabToken
          $r = Invoke-MhhArm -Method GET -Path $projectUri -AllowNotFound
     } while (($r.StatusCode -ne 200) -and ($elapsed -lt 90))
     if ($r.StatusCode -ne 200) { throw "Foundry project '$foundryProjectName' did not become ready." }
@@ -210,17 +292,17 @@ if ($existingProject.StatusCode -ne 200) {
 }
 
 # ---------------------------------------------------------------------------
-# gpt-5.4-mini model deployment (ACCOUNT-scoped, GlobalStandard capacity 100).
+# gpt-5.4-mini model deployment (ACCOUNT-scoped, GlobalStandard, desired capacity 100).
 # Chosen deliberately: a low-cost GPT-5 model whose Foundry model card confirms
 # Functions/Tools + Structured Outputs (both required by these agents), available
 # on GlobalStandard in EU regions, with the longest support horizon among the
 # low-cost GPT-5 models (retires 2027-03-18). Do NOT fall back to gpt-4o-mini or
 # gpt-4.1-mini here — both are already deprecated (retire Oct 2026).
 #
-# Capacity 100 = 100K TPM per attendee — ample for one person running the loop,
-# and it lets ~8 labs share the default 1,000-unit regional GlobalStandard quota
-# (8 x 100 = 800, leaving headroom). Keep this in sync with labsPerSubscription in
-# lab-defaults.json: labsPerSubscription x capacity must stay <= the region quota.
+# Capacity 100 = 100K TPM per attendee, ample for one person running the loop.
+# It is sized from live quota: min(100, free / labs still to deploy), never below
+# $modelMinCapacity (the region is skipped above in that case). A deployment that
+# already succeeded is reused as is, so a re-run never resizes a lab in use.
 # ---------------------------------------------------------------------------
 $deploymentUri = "/subscriptions/$SubscriptionId/resourceGroups/$effectiveRG" +
     "/providers/Microsoft.CognitiveServices/accounts/$foundryAccountName" +
@@ -234,18 +316,25 @@ $existingDeployState = if ($existingDeploy.StatusCode -eq 200) {
     $null
 }
 if ($existingDeployState -ne "Succeeded") {
+    # A fresh run reuses the share computed before the account was created. Only a re-run
+    # with an existing account but no working deployment sizes again.
+    $sizing = if ($plannedModelSizing) { $plannedModelSizing } else { Get-LabModelCapacity -Region $effectiveLocation }
+    if ($sizing.Reason) {
+        throw "Cannot deploy $modelName in '$effectiveLocation' (where this lab's Foundry account lives): $($sizing.Reason). Free quota in that region or request more, then re-run."
+    }
     $deploymentBody = @{
-        sku        = @{ name = "GlobalStandard"; capacity = 100 }
+        sku        = @{ name = "GlobalStandard"; capacity = $sizing.Capacity }
         properties = @{
-            model = @{ format = "OpenAI"; name = "gpt-5.4-mini"; version = "2026-03-17" }
+            model = @{ format = "OpenAI"; name = $modelName; version = $modelVersion }
         }
     } | ConvertTo-Json -Depth 10
 
     Invoke-MhhArm -Method PUT -Path $deploymentUri -Payload $deploymentBody | Out-Null
-    Write-Host "[INFO]  Model deployment '$modelDeployment' provisioning..."
+    Write-Host "[INFO]  Model deployment '$modelDeployment' provisioning (capacity $($sizing.Capacity))..."
     $elapsed = 0
     do {
         Start-Sleep -Seconds 10; $elapsed += 10
+        Update-LabToken
         $deploymentResponse = Invoke-MhhArm -Method GET -Path $deploymentUri -AllowNotFound
         $deployment = if ($deploymentResponse.StatusCode -eq 200) {
             $deploymentResponse.Content | ConvertFrom-Json
@@ -261,6 +350,7 @@ if ($existingDeployState -ne "Succeeded") {
 } else {
     Write-Host "[OK]    Model deployment already exists — skipping."
 }
+Update-LabToken
 
 # ---------------------------------------------------------------------------
 # Observability: Log Analytics workspace + Application Insights, connected to the
@@ -283,6 +373,7 @@ if ((Invoke-MhhArm -Method GET -Path "${laId}?api-version=2022-10-01" -AllowNotF
     Invoke-MhhArm -Method PUT -Path "${laId}?api-version=2022-10-01" -Payload $laBody | Out-Null
     $elapsed = 0
     do { Start-Sleep -Seconds 8; $elapsed += 8
+         Update-LabToken
          $la = ($laResp = Invoke-MhhArm -Method GET -Path "${laId}?api-version=2022-10-01" -AllowNotFound).Content | ConvertFrom-Json
     } while ($la.properties.provisioningState -ne "Succeeded" -and $elapsed -lt 120)
     Write-Host "[OK]    Log Analytics workspace '$laName' created."
@@ -345,34 +436,57 @@ $rgTagBody = @{ operation = "Merge"; properties = @{ tags = @{ SecurityControl =
 Invoke-MhhArm -Method PATCH -Path $rgTagUri -Payload $rgTagBody | Out-Null
 Write-Host "[OK]    Resource group tagged 'SecurityControl=Ignore' (MCAPS Cosmos public-access exemption)."
 
-$cosmosBody = @{
-    kind     = "GlobalDocumentDB"
-    location = $effectiveLocation
-    tags     = @{ SecurityControl = "Ignore" }
-    properties = @{
-        databaseAccountOfferType = "Standard"
-        disableLocalAuth         = $true
-        publicNetworkAccess      = "Enabled"
-        capabilities             = @(@{ name = "EnableServerless" })
-        locations                = @(@{ locationName = $effectiveLocation; failoverPriority = 0 })
-    }
-} | ConvertTo-Json -Depth 6
+function New-LabCosmosBody([string]$Location) {
+    @{
+        kind     = "GlobalDocumentDB"
+        location = $Location
+        tags     = @{ SecurityControl = "Ignore" }
+        properties = @{
+            databaseAccountOfferType = "Standard"
+            disableLocalAuth         = $true
+            publicNetworkAccess      = "Enabled"
+            capabilities             = @(@{ name = "EnableServerless" })
+            locations                = @(@{ locationName = $Location; failoverPriority = 0 })
+        }
+    } | ConvertTo-Json -Depth 6
+}
 
+# Cosmos does not need to sit next to Foundry. Start in the Foundry region and move
+# to the next preferred region when a region rejects the create (for example
+# "high demand" capacity errors). An existing account keeps its region.
 $existingCosmos = Invoke-MhhArm -Method GET -Path "${cosmosBase}?api-version=$cosmosApi" -AllowNotFound
 if ($existingCosmos.StatusCode -ne 200) {
-    Invoke-MhhArm -Method PUT -Path "${cosmosBase}?api-version=$cosmosApi" -Payload $cosmosBody | Out-Null
-    Write-Host "[INFO]  Cosmos account '$cosmosName' creating (serverless, keyless)..."
+    $cosmosRegions = @($effectiveLocation) + @($candidateRegions | Where-Object { $_ -ne $effectiveLocation })
+    $cosmosLocation = $null
+    foreach ($region in $cosmosRegions) {
+        Update-LabToken
+        $cosmosBody = New-LabCosmosBody $region
+        try {
+            Invoke-MhhArm -Method PUT -Path "${cosmosBase}?api-version=$cosmosApi" -Payload $cosmosBody | Out-Null
+            $cosmosLocation = $region
+            break
+        } catch {
+            Write-Warning "Cosmos account create in '$region' was rejected: $_; trying next region."
+        }
+    }
+    if (-not $cosmosLocation) {
+        throw "Could not create Cosmos account '$cosmosName' in any preferred region: $($cosmosRegions -join ', ')"
+    }
+    Write-Host "[INFO]  Cosmos account '$cosmosName' creating in '$cosmosLocation' (serverless, keyless)..."
 
     $timeout = 600; $elapsed = 0; $state = "Creating"
     do {
         Start-Sleep -Seconds 15; $elapsed += 15
+        Update-LabToken
         $c = Invoke-MhhArm -Method GET -Path "${cosmosBase}?api-version=$cosmosApi" -AllowNotFound
         if ($c.StatusCode -eq 200) { $state = ($c.Content | ConvertFrom-Json).properties.provisioningState }
     } while (($state -ne "Succeeded") -and ($elapsed -lt $timeout))
     if ($state -ne "Succeeded") { throw "Cosmos account '$cosmosName' did not provision within ${timeout}s." }
     Write-Host "[OK]    Cosmos account '$cosmosName' ready."
 } else {
-    Write-Host "[OK]    Cosmos account already exists — skipping."
+    $cosmosLocation = ($existingCosmos.Content | ConvertFrom-Json).location
+    $cosmosBody = New-LabCosmosBody (($cosmosLocation -replace ' ', '').ToLower())
+    Write-Host "[OK]    Cosmos account already exists in '$cosmosLocation'; skipping."
 }
 
 # The policy exemption can be evaluated asynchronously. Verify the effective
@@ -381,6 +495,7 @@ if ($existingCosmos.StatusCode -ne 200) {
 # is still an unusable lab, so do not return a Cosmos credential until this passes.
 $cosmosReachable = $false
 for ($try = 1; $try -le 10 -and -not $cosmosReachable; $try++) {
+    Update-LabToken
     $current = (Invoke-MhhArm -Method GET -Path "${cosmosBase}?api-version=$cosmosApi").Content |
         ConvertFrom-Json
     $curProps = $current.properties
@@ -426,6 +541,7 @@ function Confirm-MhhCosmosResource {
         [int]$WaitSeconds = 90
     )
     for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+        Update-LabToken
         if ((Invoke-MhhArm -Method GET -Path $Uri -AllowNotFound).StatusCode -eq 200) {
             if ($attempt -gt 1) { Write-Host "[OK]    $Label created." }
             return
@@ -437,6 +553,7 @@ function Confirm-MhhCosmosResource {
         $deadline = (Get-Date).AddSeconds($WaitSeconds)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep -Seconds 5
+            Update-LabToken
             if ((Invoke-MhhArm -Method GET -Path $Uri -AllowNotFound).StatusCode -eq 200) {
                 Write-Host "[OK]    $Label created."
                 return
@@ -487,7 +604,9 @@ $raList = if ($existingRAs.StatusCode -eq 200) { ($existingRAs.Content | Convert
 foreach ($userId in $AllowedEntraUserIds) {
     $already = $raList | Where-Object { $_.properties.principalId -eq $userId -and $_.properties.roleDefinitionId -like "*000000000002" }
     if ($already) { Write-Host "[OK]    Cosmos data role already granted to $userId."; continue }
-    $assignId = [guid]::NewGuid().ToString()
+    # Deterministic assignment ID: a re-run PUTs the same assignment instead of adding a duplicate.
+    $md5 = [System.Security.Cryptography.MD5]::Create()
+    $assignId = ([guid]::new($md5.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$cosmosBase|$userId|data-contributor")))).ToString()
     $raBody = @{ properties = @{
         roleDefinitionId = $cosmosDataRole
         principalId      = $userId
@@ -505,6 +624,7 @@ foreach ($userId in $AllowedEntraUserIds) {
 # ---------------------------------------------------------------------------
 $accountScope = "/subscriptions/$SubscriptionId/resourceGroups/$effectiveRG" +
     "/providers/Microsoft.CognitiveServices/accounts/$foundryAccountName"
+Update-LabToken
 
 $roleIds = @{
     "Azure AI User"           = "53ca6127-db72-4b80-b1b0-d745d6d5456d"

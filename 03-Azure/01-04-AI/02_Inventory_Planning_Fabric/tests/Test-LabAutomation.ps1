@@ -39,6 +39,7 @@ function Invoke-AzRestMethod {
     $script:responses.Dequeue()
 }
 function Start-Sleep { param($Seconds) }
+function Update-LabToken { }
 function Run-ModelCase($Responses, $ExpectedError = '') {
     $script:responses = [System.Collections.Queue]::new()
     foreach ($response in $Responses) { $script:responses.Enqueue($response) }
@@ -69,6 +70,46 @@ Run-ModelCase @((Response 200 'Succeeded' 'other-model')) 'different model'
 Run-ModelCase @((Response 404), (Response 202), (Response 200 'Creating'), (Response 200 'Creating')) 'within 5s'
 Run-ModelCase @((Response 200), (Response 403)) 'verification failed'
 Write-Host 'PASS: PowerShell parsing and 10 model deployment cases.'
+
+$sizingFunction = $deployAst.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $node.Name -eq 'Get-LabModelCapacity'
+}, $true)
+if (-not $sizingFunction) { throw 'Model capacity sizing function not found.' }
+. ([scriptblock]::Create($sizingFunction.Extent.Text))
+$SubscriptionId = 'sub'; $ModelName = 'gpt-5.4-mini'; $ModelVersion = '2026-03-17'
+$ModelCapacity = 200; $ModelMinCapacity = 50; $labsPerSubscription = 5; $foundryAccountName = 'inv-self'; $ModelDeploymentName = 'gpt-5.4-mini'
+function Invoke-AzRestMethod {
+    param($Method, $Path, $Payload)
+    if ($Path -like '*/deployments/*') {
+        $deployed = $script:deployedAccounts -contains ($Path -split '/deployments/')[0]
+        if ($deployed) { return @{ StatusCode = 200; Content = (@{ properties = @{ provisioningState = 'Succeeded' } } | ConvertTo-Json) } }
+        return @{ StatusCode = 404; Content = '{}' }
+    }
+    if ($Path -like '*/models?*') {
+        $skus = if ($script:offered) { @(@{ name = 'GlobalStandard' }) } else { @(@{ name = 'Standard' }) }
+        return @{ StatusCode = 200; Content = (@{ value = @(@{ kind = 'AIServices'; model = @{ name = $ModelName; version = $ModelVersion; skus = $skus } }) } | ConvertTo-Json -Depth 6) }
+    }
+    @{ StatusCode = 200; Content = (@{ value = @(@{ name = @{ value = "OpenAI.GlobalStandard.$ModelName" }; limit = $script:limit; currentValue = $script:used }) } | ConvertTo-Json -Depth 4) }
+}
+function Get-AzResource { param($ResourceType, $ErrorAction) $script:others }
+function Test-Sizing($Offered, $Limit, $Used, $Others, $ExpectedCapacity, [switch]$ExpectReason, $Deployed = @()) {
+    $script:offered = $Offered; $script:limit = $Limit; $script:used = $Used; $script:others = $Others; $script:deployedAccounts = $Deployed
+    $r = Get-LabModelCapacity -Region 'swedencentral'
+    Assert-True ($r.Capacity -eq $ExpectedCapacity) "Expected capacity $ExpectedCapacity; got $($r.Capacity)."
+    Assert-True ([bool]$r.Reason -eq [bool]$ExpectReason) "Unexpected reason state: '$($r.Reason)'."
+}
+$otherLab = @([pscustomobject]@{ Name = 'inv-other'; Location = 'Sweden Central'; ResourceId = '/acc/inv-other' })
+Test-Sizing $true 2000 0 @() 200
+Test-Sizing $true 500 0 @() 100
+Test-Sizing $true 500 100 $otherLab 100 -Deployed @('/acc/inv-other')
+Test-Sizing $true 200 0 @() 40 -ExpectReason
+Test-Sizing $false 2000 0 @() 0 -ExpectReason
+# Parallel start: four other accounts exist but none has deployed the model yet.
+$parallelLabs = 1..4 | ForEach-Object { [pscustomobject]@{ Name = "inv-p$_"; Location = 'swedencentral'; ResourceId = "/acc/inv-p$_" } }
+Test-Sizing $true 500 0 $parallelLabs 100
+Write-Host 'PASS: 6 quota sizing cases.'
 
 function Get-AzContext { @{ Subscription = @{ Id = 'test-subscription' } } }
 function Get-AzResourceProvider {

@@ -1,4 +1,4 @@
-@description('Approved region. No automatic fallback is performed.')
+@description('Region for every resource. deploy-lab.ps1 chooses it from the preferred regions and creates the resource group there.')
 param location string = resourceGroup().location
 
 @minLength(12)
@@ -21,6 +21,7 @@ param analysisDeploymentName string = 'gpt-5.4'
 @description('Review processing geography and model availability before approving deployment.')
 param modelSku string = 'GlobalStandard'
 
+// Model capacities are in thousands of tokens per minute. deploy-lab.ps1 sizes them to the free quota.
 @minValue(1)
 param chatCapacity int = 200
 

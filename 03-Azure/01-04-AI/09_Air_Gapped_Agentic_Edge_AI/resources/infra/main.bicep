@@ -1,7 +1,7 @@
 // ============================================================================
 // Air-Gapped Agentic AI: Orchestrating Local SLMs and IoT on Edge Kubernetes
 // Provisions the Fast K3s Edge Host Environment:
-//   - Standard_D16s_v5 Ubuntu 24.04 VM with single-node K3s (~10 min)
+//   - 16 vCPU / 64 GiB Ubuntu 24.04 VM (Standard_D16s_v5 or an equivalent size) with single-node K3s (~10 min)
 //   - Virtual Network, Subnet, NSG, and optional Azure Bastion
 //   - Storage Account (HNS enabled) for Azure IoT Operations Schema Registry
 //   - Key Vault for Edge Secrets & Certificates
@@ -27,6 +27,12 @@ param edgeProfile string = 'fast-k3s'
 @description('VM size for the Ubuntu K3s edge host.')
 param vmSize string = 'Standard_D16s_v5'
 
+@description('Optional VM size per region. deploy-lab.ps1 fills it from SKU availability and vCPU quota. Regions not listed use vmSize.')
+param vmSizeByLocation object = {}
+
+@description('Region for the Arc connected cluster, Device Registry and Azure IoT Operations resources. Stored as a VM tag so the edge host can read it from the Instance Metadata Service.')
+param arcControlPlaneLocation string = 'westeurope'
+
 @description('Administrator username for the Edge Host VM.')
 param adminUsername string = 'edgeadmin'
 
@@ -47,6 +53,7 @@ param deployBastion bool = true
 @description('Optional Entra Object ID of the lab participant to grant RBAC roles.')
 param participantObjectId string = ''
 
+var effectiveVmSize = vmSizeByLocation[?location] ?? vmSize
 var uniqueSuffix = substring(uniqueString(resourceGroup().id, environmentPrefix), 0, 6)
 var vmName = '${environmentPrefix}-host-${uniqueSuffix}'
 var arcClusterName = '${environmentPrefix}-arck8s-${uniqueSuffix}'
@@ -290,6 +297,10 @@ resource nic 'Microsoft.Network/networkInterfaces@2023-11-01' = {
 resource edgeVm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
   name: vmName
   location: location
+  tags: {
+    ArcClusterName: arcClusterName
+    ArcControlPlaneLocation: arcControlPlaneLocation
+  }
   identity: {
     type: 'SystemAssigned, UserAssigned'
     userAssignedIdentities: {
@@ -298,7 +309,7 @@ resource edgeVm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
   }
   properties: {
     hardwareProfile: {
-      vmSize: vmSize
+      vmSize: effectiveVmSize
     }
     osProfile: {
       computerName: take(vmName, 15)
@@ -417,7 +428,7 @@ resource participantStorageRole 'Microsoft.Authorization/roleAssignments@2022-04
 // ----------------------------------------------------------------------------
 output edgeVmName string = edgeVm.name
 output edgeProfileUsed string = edgeProfile
-output vmSizeUsed string = vmSize
+output vmSizeUsed string = effectiveVmSize
 output arcClusterSuggestedName string = arcClusterName
 output schemaStorageAccountName string = schemaStorage.name
 output schemaStorageAccountId string = schemaStorage.id

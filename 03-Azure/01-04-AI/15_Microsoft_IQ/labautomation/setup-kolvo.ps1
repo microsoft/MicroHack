@@ -17,7 +17,8 @@
          call the rivals. NOT on the strandvik project: that is the participants' task.
 
     Idempotent: an agent whose definition is unchanged is left alone; a changed definition
-    becomes a new version. Connections and role assignments are PUTs with stable names.
+    becomes a new version. Incoming A2A, connections and the role assignment are read first and
+    only written when missing or different (stable names).
 
 .OUTPUTS
     [pscustomobject] with MariaPrincipalId, KolvoProjectEndpoint and the agent names.
@@ -135,6 +136,11 @@ $hallbergCard = @{
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+# Refresh the platform credential in long waits. A no-op when Update-MhhToken is not loaded.
+function Update-LabToken {
+    if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
+}
+
 function Get-FoundryToken {
     try {
         $tok = Get-AzAccessToken -ResourceUrl $audience -WarningAction SilentlyContinue -ErrorAction Stop
@@ -232,6 +238,12 @@ function Set-PromptAgent {
 
 function Enable-IncomingA2A {
     param([string]$Name, [hashtable]$Card)
+    $a = Invoke-Foundry -Method GET -Path "/agents/$Name"
+    if (@($a.agent_endpoint.protocols) -contains 'a2a' -and $a.agent_card -and
+        [string]$a.agent_card.description -eq $Card.description -and [string]$a.agent_card.version -eq $Card.version) {
+        Write-Host "[OK]    Incoming A2A already enabled on '$Name'."
+        return
+    }
     $body = @{ agent_card = $Card; agent_endpoint = @{ protocol_configuration = @{ responses = @{}; a2a = @{} } } }
     Invoke-Foundry -Method PATCH -Path "/agents/$Name" -Body $body | Out-Null
     # Confirm the PATCH landed on the agent.
@@ -256,6 +268,7 @@ function Wait-AgentCard {
             return $true
         }
         Start-Sleep -Seconds 30
+        Update-LabToken
     }
     Write-Host "[WARN]  The A2A agent card for '$Name' is not served yet (new project still propagating). It normally appears within minutes."
     return $false
@@ -264,6 +277,11 @@ function Wait-AgentCard {
 function Set-A2AConnection {
     param([string]$Name, [string]$Target)
     $path = "$kolvoProjectId/connections/${Name}?api-version=$connApi"
+    $conn = Invoke-Arm -Method GET -Path $path -AllowNotFound
+    if ($conn -and [string]$conn.properties.target -eq $Target -and [string]$conn.properties.category -eq 'RemoteA2A') {
+        Write-Host "[OK]    A2A connection '$Name' already points to $Target"
+        return $conn.id
+    }
     Invoke-Arm -Method PUT -Path $path -Body @{ properties = @{
         category      = "RemoteA2A"
         target        = $Target
@@ -283,6 +301,11 @@ function Grant-Role {
     $md5 = [System.Security.Cryptography.MD5]::Create()
     try { $name = ([guid]::new($md5.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$Scope|$PrincipalId|$RoleId".ToLower())))).ToString() }
     finally { $md5.Dispose() }
+    $assignmentPath = "$Scope/providers/Microsoft.Authorization/roleAssignments/${name}?api-version=2022-04-01"
+    if (Invoke-Arm -Method GET -Path $assignmentPath -AllowNotFound) {
+        Write-Host "[OK]    Foundry Agent Consumer already assigned to $Label."
+        return
+    }
     $body = @{ properties = @{
         roleDefinitionId = "/subscriptions/$SubscriptionId/providers/Microsoft.Authorization/roleDefinitions/$RoleId"
         principalId      = $PrincipalId

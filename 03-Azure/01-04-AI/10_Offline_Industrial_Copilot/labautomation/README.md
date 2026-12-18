@@ -23,14 +23,36 @@ Foundry Local itself is **not** installed by the automation. Installing it is pa
 ## Decisions
 
 - **`deploymentType: resourcegroup`**: the platform creates the resource group and the participant is its owner. Nothing in the lab needs subscription-level rights.
-- **`preferredLocation: swedencentral, westeurope, norwayeast`**: regions with Azure Machine Learning and the `Standard_D8s_v5` VM size. The platform falls back to the next region if a deployment fails.
-- **`labsPerSubscription: 4`**: each lab uses one 8-vCPU VM, so four labs use 32 vCPUs of the DSv5 family.
+- **`preferredLocation: swedencentral, westeurope, norwayeast`**: regions with Azure Machine Learning and all five VM sizes listed under [Capacity and scale](#capacity-and-scale). `deploy-lab.ps1` skips a region without a usable size, and the platform falls back to the next region if a deployment fails.
+- **`labsPerSubscription: 4`**: each lab uses one 8-vCPU VM, so four labs use 32 vCPUs (DSv5 family by default).
 - **`estimatedDailyCostsUsd: 8`**: about 6 USD for the VM (8 hours), plus the disk, the public IP and a small Azure Machine Learning compute for challenge 5. The workspace itself costs nothing while idle.
-- **VM is Windows, not Linux**: the Foundry Local command-line tool is supported on Windows and macOS. The VM runs the models on its CPU, so answers are slower than on a laptop with a GPU or NPU. Choose a GPU `vmSize` in `main.bicep` for faster answers.
+- **VM is Windows, not Linux**: the Foundry Local command-line tool is supported on Windows and macOS. The VM runs the models on its CPU, so answers are slower than on a laptop with a GPU or NPU. For faster answers, put GPU sizes in `$vmSizeCandidates` in `deploy-lab.ps1`.
 - **The extension installs the Visual C++ runtime** next to Python. Foundry Local cannot start without it on a fresh Windows image.
 - **Set `$deployVm = $false`** in `deploy-lab.ps1` if every participant brings a suitable laptop.
 - **`shared-deploy-lab.ps1` registers `Microsoft.Network/AllowBringYourOwnPublicIpAddress`**, like other labs on the platform that give a VM a public IP. Without it some subscriptions refuse every public IP with `SubscriptionNotRegisteredForFeature`, and the platform stops the lab without trying another region. The `SecurityControl: Ignore` tag does not help here: this is a subscription feature, not a policy. The script also registers `Microsoft.Network` again, because the feature only takes effect after that.
 - **The VM password comes from `New-MhhStablePassword -Purpose 'vm-admin'`**: the same value on every run. A redeploy keeps the first password on an existing VM, so a new random password would put a password on the dashboard that does not work.
+
+## Capacity and scale
+
+**Per lab footprint**
+
+| Item | Amount |
+|---|---|
+| Windows 11 VM (optional, `$deployVm`) | 1 VM, 8 vCPUs and 32 GiB RAM. The first size that is available is used, in this order: `Standard_D8s_v5` (DSv5 family), `Standard_D8as_v5` (DASv5), `Standard_D8ds_v5` (DDSv5), `Standard_D8s_v4` (DSv4), `Standard_D8as_v4` (DASv4). One 128 GiB Premium SSD and one Standard public IP. |
+| Azure Machine Learning | 1 workspace with a storage account, key vault, Log Analytics and Application Insights. In challenge 5 the participant creates one `Standard_DS3_v2` compute instance (4 vCPUs, DSv2 family). |
+| AI models | None in Azure. The models run on the CPU with Foundry Local, so there is no model TPM quota. |
+
+**Per subscription** at `labsPerSubscription: 4`: 32 VM vCPUs in one region (8 per lab, in whichever family each lab got), plus 16 DSv2 vCPUs while the challenge 5 compute instances run, 4 public IPs and 4 Azure Machine Learning workspaces. The default regional quota of 100 vCPUs fits this.
+
+**Tested maximum:** designed for 4 labs per subscription. Tested with one lab (see below); not load-tested beyond that.
+
+**When quota or capacity runs out**
+
+1. Before deploying, `deploy-lab.ps1` reads `Get-AzComputeResourceSku` and `Get-AzVMUsage` for every preferred region. A size is skipped when the region does not offer it, when it is restricted for the subscription, or when its vCPU family or the regional total has fewer than 8 free vCPUs. A region with no usable size is skipped with a warning.
+2. `Invoke-MhhDeploymentWithRegionFallback` deploys with the first usable size of each region and moves to the next region on capacity, quota or unsupported errors.
+3. If every region fails, the script tries again with the next usable size of each region, until no sizes are left.
+4. A rerun keeps the size of a VM that already exists.
+5. If the challenge 5 compute instance cannot start for lack of DSv2 quota, the participant can pick another small CPU size in the studio, or use the shortcut ONNX file.
 
 ## Credentials returned to the participant
 
@@ -41,5 +63,5 @@ Resource group, Azure Machine Learning workspace, region, and (with a VM) the VM
 - `Invoke-MhhDeploymentWithRegionFallback`, `Get-MhhStableHash` and `New-MhhStablePassword` are platform helpers. Both scripts were tested **unchanged** with the helper module from the platform's local-testing image (`ghcr.io/qxsch/adminpwsh`): `shared-deploy-lab.ps1` registered the public IP feature on a subscription that refused public IPs (1.4 minutes), then `deploy-lab.ps1` provisioned the lab in `swedencentral` on the first attempt in 6.3 minutes, with the VM address, user and password on the dashboard. After provisioning the VM had Python 3.12.8 and the Visual C++ runtime.
 - On that VM, signed in as `labadmin`, Foundry Local 0.12.1, the models and the lab code for challenges 1 to 6 were run, including the offline run with the internet blocked (see the coach notes in the walkthrough), and so was the Azure Machine Learning workspace (a compute instance and the challenge 5 notebook, accuracy 0.94).
 - **Azure Machine Learning workspaces are soft-deleted** when their resource group is deleted, and the workspace name is the same for a participant on every run. If the platform wipes and recreates the resource group (a retry or a region fallback), the new deployment can meet the soft-deleted name. The platform purges it and treats this as a same-region retry; the older helper in the testing image treats it as fatal. When you test locally with that image, use a new participant ID or wait for the purge.
-- Not verified: a participant signing in over Remote Desktop, and the platform's current helper (only the version in the testing image).
+- Not verified: a participant signing in over Remote Desktop, and the platform's current helper (only the version in the testing image). The VM size selection was added after that test. It was checked with mocks and with read-only `Get-AzComputeResourceSku` and `Get-AzVMUsage` calls, not with a live deployment.
 - The VM is open for Remote Desktop from the internet and carries the `SecurityControl: Ignore` tag, like other labs on the platform. Do not use it for anything except this lab.

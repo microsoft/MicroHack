@@ -195,16 +195,16 @@
     reset(sec) { sec.querySelectorAll('.store').forEach(s => s.classList.remove('full')); sec.querySelectorAll('.travel').forEach(t => t.classList.remove('go')); },
   };
 
-  // The catalog as 177 dots; the picked one is phi-4-mini (its position is illustrative).
+  // The catalog as a field of dots (fewer than its 338 models, so the grid fits); the picked one is phi-4-mini (its position is illustrative).
   const PICK = 44;
   S.store7 = {
     init(sec) {
       const M = T.model;
-      sec.querySelector('.dots').innerHTML = Array.from({ length: M.catalog }, (_, i) =>
+      sec.querySelector('.dots').innerHTML = Array.from({ length: M.catalogDots }, (_, i) =>
         `<circle class="dot k-pop d${i}" cx="${76 + (i % 15) * 22}" cy="${214 + Math.floor(i / 15) * 20}" r="4.5"/>`).join('');
       sec.querySelector('.mid').textContent = M.id;
       sec.querySelector('.msize').textContent = `${M.sizeGB} GB`;
-      sec.querySelector('.s0d').textContent = `${M.sizeGB} GB, about ${M.cacheMin} minutes`;
+      sec.querySelector('.s0d').textContent = `${M.sizeGB} GB, ready in about ${M.cacheMin} minutes`;
       sec.querySelector('.s2d').textContent = M.store;
       sec.querySelector('.s3d').textContent = M.storeRef;
     },

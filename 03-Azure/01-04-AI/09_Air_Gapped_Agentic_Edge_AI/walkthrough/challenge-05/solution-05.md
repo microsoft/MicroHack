@@ -68,7 +68,7 @@ Expected output:
 [EDGE-AGENT] >>> Published autonomous actuation to factory/line1/commands: tool=trigger_safety_interlock latency=... args={"spindle_rpm_delta_pct": -60, "enable_coolant_boost": true, "interlock_mode": "SAFE_HOLD", "priority": "P1-CRITICAL-INTERLOCK"}
 ```
 
-Inspect the `manufacturing-telemetry-simulator` logs to confirm that the spindle RPM was immediately reduced by 60% (`4200 RPM` -> `1680 RPM`) and coolant boost was engaged:
+Inspect the `manufacturing-telemetry-simulator` logs to confirm that the spindle RPM was reduced by 60% (`4200 RPM` -> `1680 RPM`) and coolant boost was engaged. On CPU this happens about 8 to 10 seconds after the fault is injected, almost all of it model inference time. If the logs do not show it yet, wait a few seconds and run the command again:
 
 ```bash
 kubectl logs -n edge-agents deploy/manufacturing-telemetry-simulator --tail=15
@@ -92,6 +92,7 @@ Expected output:
 | Symptom | Cause | Resolution |
 | :--- | :--- | :--- |
 | `ModelDeployment` stuck in `Pending` | Insufficient allocatable CPU/memory on the K3s node | Ensure the Edge Host VM is at least `Standard_D8s_v5` (`Standard_D16s_v5` default) or reduce `resources.requests.cpu` in `model-deployment-cpu.yaml` to `2`. |
+| The interlock appears 8 to 10 seconds after the fault, not instantly | CPU inference of `Phi-4-mini` takes about 9 seconds per call | Expected on CPU. A GPU node (`compute: gpu`) or a smaller model shortens it. The deterministic SOP guard in the agent still applies the SOP rules if the model call fails. |
 | `401 Unauthorized` or `403 Forbidden` calling Foundry Local | Projected SAT token audience mismatch or missing `authorizedSubjects` | Verify `audience: foundry-local` in `edge-agent-deployment.yaml` and `serviceAccountName: inference-client` in `model-deployment-cpu.yaml`. |
 | No messages arriving on `factory/line1/anomalies` | AIO Dataflow not bound to default Broker | Run `kubectl get dataflow cnc-anomaly-router -n azure-iot-operations -o yaml` and verify `status.conditions`. |
 

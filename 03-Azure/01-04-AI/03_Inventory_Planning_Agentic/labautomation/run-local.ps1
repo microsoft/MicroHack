@@ -54,5 +54,5 @@ if (-not (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyCont
     -DeploymentType 'resourcegroup' `
     -SubscriptionId $SubscriptionId `
     -ResourceGroupName $ResourceGroupName `
-    -PreferredLocation @($Location, "westeurope", "norwayeast") `
+    -PreferredLocation (@($Location) + @("swedencentral", "westeurope", "norwayeast" | Where-Object { $_ -ne $Location })) `
     -AllowedEntraUserIds $AllowedEntraUserIds

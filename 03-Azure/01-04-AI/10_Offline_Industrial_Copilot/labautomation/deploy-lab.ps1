@@ -78,13 +78,120 @@ $templateParameters = @{
     vmAdminPassword = $vmPassword
 }
 
-$deployment = Invoke-MhhDeploymentWithRegionFallback `
-    -PreferredLocations $PreferredLocation `
-    -ResourceGroupName $effectiveResourceGroup `
-    -RgOwnerEntraObjectIds $AllowedEntraUserIds `
-    -Tag @{ CostControl = "Ignore"; SecurityControl = "Ignore" } `
-    -TemplateFile $template `
-    -TemplateParameterObject $templateParameters
+# VM sizes in order of preference. All have 8 vCPUs, 32 GiB RAM, Premium SSD and Gen2 image support,
+# which is what Windows 11 and the Foundry Local CPU models need. Each size uses its own vCPU quota family.
+$vmSizeCandidates = @("Standard_D8s_v5", "Standard_D8as_v5", "Standard_D8ds_v5", "Standard_D8s_v4", "Standard_D8as_v4")
+
+# Returns the candidate sizes that the region offers to this subscription without restrictions
+# and that fit the free vCPU quota (regional total and size family), in order of preference.
+function Get-LabVmSizesForRegion {
+    param(
+        [Parameter(Mandatory=$true)][string]$Location,
+        [Parameter(Mandatory=$true)][string[]]$Candidates
+    )
+    $skus = @(Get-AzComputeResourceSku -Location $Location -ErrorAction Stop |
+        Where-Object { $_.ResourceType -eq "virtualMachines" -and $_.Name -in $Candidates })
+    $usage = @(Get-AzVMUsage -Location $Location -ErrorAction Stop)
+    $regional = $usage | Where-Object { $_.Name.Value -eq "cores" } | Select-Object -First 1
+    $regionalFree = if($regional) { $regional.Limit - $regional.CurrentValue } else { [int]::MaxValue }
+    $usable = @()
+    foreach($size in $Candidates) {
+        $sku = $skus | Where-Object { $_.Name -eq $size } | Select-Object -First 1
+        if(-not $sku) {
+            Write-Warning "[$Location] $size is not offered in this region."
+            continue
+        }
+        $restriction = @($sku.Restrictions | Where-Object { $_.Type -eq "Location" }) | Select-Object -First 1
+        if($restriction) {
+            Write-Warning "[$Location] $size is restricted for this subscription ($($restriction.ReasonCode))."
+            continue
+        }
+        $vcpus = [int](($sku.Capabilities | Where-Object { $_.Name -eq "vCPUs" }).Value)
+        $family = $usage | Where-Object { $_.Name.Value -eq $sku.Family } | Select-Object -First 1
+        $familyFree = if($family) { $family.Limit - $family.CurrentValue } else { [int]::MaxValue }
+        if($familyFree -lt $vcpus -or $regionalFree -lt $vcpus) {
+            Write-Warning "[$Location] $size needs $vcpus vCPUs; free quota is $familyFree in $($sku.Family) and $regionalFree in total."
+            continue
+        }
+        $usable += $size
+    }
+    return ,$usable
+}
+
+$regionsToTry = @($PreferredLocation | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+
+$sizesByRegion = [ordered]@{}
+if($deployVm) {
+    # A rerun keeps the size and the region of a VM that already exists, so the lab is not resized under the participant.
+    # Only that region is tried: in any other region the helper would recreate the resource group.
+    # A failed read stops the run, so an existing lab never looks new.
+    $groupRead = Invoke-AzRestMethod -Method GET -Path "/subscriptions/$SubscriptionId/resourceGroups/${effectiveResourceGroup}?api-version=2021-04-01"
+    if($groupRead.StatusCode -notin 200, 404) {
+        throw "Could not read resource group '$effectiveResourceGroup' (HTTP $($groupRead.StatusCode)); nothing was changed, re-run."
+    }
+    $existingVm = if($groupRead.StatusCode -eq 200) {
+        Get-AzVM -ResourceGroupName $effectiveResourceGroup -ErrorAction Stop |
+            Where-Object { $_.Name -eq "vm-oic-$($resourceSuffix.Substring(0, 8))" } | Select-Object -First 1
+    }
+    if($existingVm) {
+        $regionsToTry = @($existingVm.Location)
+    }
+    foreach($region in $regionsToTry) {
+        Update-MhhToken | Out-Null
+        if($existingVm -and $existingVm.Location -eq $region) {
+            $sizesByRegion[$region] = @($existingVm.HardwareProfile.VmSize)
+            continue
+        }
+        try {
+            $sizes = Get-LabVmSizesForRegion -Location $region -Candidates $vmSizeCandidates
+        } catch {
+            Write-Warning "Skipping region '$region': could not read VM sizes or vCPU quota. $($_.Exception.Message)"
+            continue
+        }
+        if($sizes.Count -eq 0) {
+            Write-Warning "Skipping region '$region': no VM size is available with enough free vCPU quota."
+            continue
+        }
+        $sizesByRegion[$region] = $sizes
+    }
+    if($sizesByRegion.Count -eq 0) {
+        throw "No preferred region ($($regionsToTry -join ', ')) offers one of $($vmSizeCandidates -join ', ') with 8 free vCPUs of quota. Set `$deployVm = `$false if participants bring their own laptops."
+    }
+} else {
+    foreach($region in $regionsToTry) { $sizesByRegion[$region] = @("") }
+}
+
+# Round 1 deploys the first usable size of every region, with region fallback. If every region fails
+# (for example AllocationFailed), the next round tries the next usable size in each region.
+$deployment = $null
+$lastFailure = $null
+for($round = 0; $null -eq $deployment; $round++) {
+    $roundRegions = @($sizesByRegion.Keys | Where-Object { $sizesByRegion[$_].Count -gt $round })
+    if($roundRegions.Count -eq 0) { throw $lastFailure }
+    $vmSizeByLocation = @{}
+    if($deployVm) {
+        foreach($region in $roundRegions) { $vmSizeByLocation[$region] = $sizesByRegion[$region][$round] }
+        Write-Host "VM size per region (round $($round + 1)): $(($roundRegions | ForEach-Object { "$_=$($vmSizeByLocation[$_])" }) -join ', ')"
+    }
+    $templateParameters.vmSizeByLocation = $vmSizeByLocation
+    Update-MhhToken | Out-Null
+    try {
+        $deployment = Invoke-MhhDeploymentWithRegionFallback `
+            -PreferredLocations $roundRegions `
+            -ResourceGroupName $effectiveResourceGroup `
+            -RgOwnerEntraObjectIds $AllowedEntraUserIds `
+            -Tag @{ CostControl = "Ignore"; SecurityControl = "Ignore" } `
+            -TemplateFile $template `
+            -TemplateParameterObject $templateParameters
+    } catch {
+        if("$($_.Exception.Message)" -notmatch "RegionFallbackExhausted") { throw }
+        Write-Warning "Every region failed with the VM sizes of round $($round + 1). Trying the next size in each region."
+        $lastFailure = $_
+    }
+}
+if($deployVm) {
+    Write-Host "VM deployed in $($deployment.LocationUsed) as $($deployment.Outputs["vmSizeUsed"])."
+}
 
 @{"HackboxCredential" = @{ name = "Region"; value = $deployment.LocationUsed; note = "The Azure region the lab deployment succeeded in" }}
 

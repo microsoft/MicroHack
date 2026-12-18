@@ -1,5 +1,5 @@
 # Local-only wrapper to run labautomation/deploy-lab.ps1 outside the MicroHack platform.
-# Supplies the platform-provided helper (Get-MhhStableHash), runs
+# Supplies the platform-provided helpers (Get-MhhStableHash, Invoke-MhhDeploymentWithRegionFallback), runs
 # labautomation/shared-deploy-lab.ps1, pre-creates the resource group, and passes the
 # signed-in user's Entra object ID, exactly as the platform would.
 # Not part of the participant flow: for facilitators testing the lab automation.
@@ -8,7 +8,7 @@
 # The CLI is used afterwards by the lab tools (python3 -m regintel).
 #
 # Examples:
-#   ./dev/run-local.ps1                                   # current subscription, uksouth
+#   ./dev/run-local.ps1                                   # current subscription, regions from lab-defaults.json
 #   ./dev/run-local.ps1 -Location swedencentral           # try another region
 #   ./dev/run-local.ps1 -DeploymentType subscription      # let the script name the resource group
 
@@ -17,11 +17,17 @@ param(
     [ValidateSet('resourcegroup', 'subscription')]
     [string]$DeploymentType = 'resourcegroup',
     [string]$ResourceGroupName = 'rg-regintel-local',
-    [string]$Location = 'uksouth',
+    [string[]]$Location = @(),
     [string[]]$AllowedEntraUserIds = @()
 )
 
 $ErrorActionPreference = 'Stop'
+
+# The platform passes the regions from lab-defaults.json, in priority order.
+if ($Location.Count -eq 0) {
+    $Location = @((Get-Content "$PSScriptRoot\..\labautomation\lab-defaults.json" -Raw | ConvertFrom-Json).preferredLocation -split ',' |
+        ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
 
 if (-not $SubscriptionId) {
     throw 'No subscription in context. Run Connect-AzAccount first, or pass -SubscriptionId.'
@@ -56,6 +62,28 @@ function Get-MhhStableHash {
     return $hex.Substring(0, $Length)
 }
 
+# Platform-provided helper shim: deploys into the resource group in the one region it is given. Unlike the platform
+# helper it never deletes or moves a resource group: a group in another region is reported as a region failure.
+function Invoke-MhhDeploymentWithRegionFallback {
+    param(
+        [string[]]$PreferredLocations, [string]$ResourceGroupName, [string[]]$RgOwnerEntraObjectIds,
+        [string]$TemplateFile, [hashtable]$TemplateParameterObject, [string]$DeploymentNamePrefix = 'mhh'
+    )
+    $region = $PreferredLocations[0]
+    $group = Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue
+    if (-not $group) {
+        New-AzResourceGroup -Name $ResourceGroupName -Location $region | Out-Null
+    } elseif ($group.Location -ne $region) {
+        throw "RegionFallbackExhausted: resource group '$ResourceGroupName' is in '$($group.Location)', not '$region'."
+    }
+    $result = New-AzResourceGroupDeployment -Name "$DeploymentNamePrefix-$region" -ResourceGroupName $ResourceGroupName `
+        -TemplateFile $TemplateFile -TemplateParameterObject $TemplateParameterObject
+    if ($result.ProvisioningState -ne 'Succeeded') { throw "Deployment ended as '$($result.ProvisioningState)'." }
+    $outputs = @{}
+    foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value }
+    return @{ Success = $true; LocationUsed = $region; Outputs = $outputs; DeploymentResult = $result }
+}
+
 $arguments = @{
     DeploymentType      = $DeploymentType
     SubscriptionId      = $SubscriptionId
@@ -65,8 +93,8 @@ $arguments = @{
 if ($DeploymentType -eq 'resourcegroup') {
     # The platform creates the resource group for 'resourcegroup' deployments.
     if (-not (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue)) {
-        Write-Host "[INFO]  Creating resource group '$ResourceGroupName' in '$Location'..."
-        New-AzResourceGroup -Name $ResourceGroupName -Location $Location | Out-Null
+        Write-Host "[INFO]  Creating resource group '$ResourceGroupName' in '$($Location[0])'..."
+        New-AzResourceGroup -Name $ResourceGroupName -Location $Location[0] | Out-Null
     }
     $arguments.ResourceGroupName = $ResourceGroupName
 }

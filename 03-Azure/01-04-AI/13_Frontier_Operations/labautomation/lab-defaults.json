@@ -3,7 +3,7 @@
   "groups": [],
   "deploymentType": "resourcegroup",
   "labsPerSubscription": 4,
-  "preferredLocation": "uksouth",
+  "preferredLocation": "uksouth, swedencentral, francecentral, switzerlandnorth, westus3",
   "estimatedDailyCostsUsd": 8.0,
   "estimatedSharedDeploymentDailyCostsUsd": 0.0,
   "Quality": "Testing"

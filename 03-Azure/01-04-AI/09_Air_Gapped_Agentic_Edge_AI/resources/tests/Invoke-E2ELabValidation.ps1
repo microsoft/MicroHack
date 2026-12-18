@@ -30,6 +30,11 @@ param(
 
     [string]$Location = 'swedencentral',
 
+    # Region for the Arc cluster, Device Registry and Azure IoT Operations resources.
+    # Use northeurope or germanywestcentral if the subscription refuses westeurope (RequestDisallowedByAzure).
+    [ValidateSet('westeurope', 'northeurope', 'germanywestcentral', 'eastus', 'eastus2', 'westus', 'westus2', 'westus3', 'southcentralus')]
+    [string]$ArcLocation = 'westeurope',
+
     [switch]$CleanupOnSuccess
 )
 
@@ -132,7 +137,7 @@ Write-Host "[LiveAzure 2/4] Deploying resources/infra/main.bicep (fast-k3s profi
 $deployJson = az deployment group create `
     --resource-group $ResourceGroupName `
     --template-file $bicepFile `
-    --parameters edgeProfile=fast-k3s deployBastion=false adminPasswordOrKey=$adminPassword `
+    --parameters edgeProfile=fast-k3s deployBastion=false adminPasswordOrKey=$adminPassword arcControlPlaneLocation=$ArcLocation `
     --query "properties.outputs" -o json | ConvertFrom-Json
 
 $vmName = $deployJson.edgeVmName.value
@@ -154,7 +159,7 @@ $runResult = az vm run-command invoke `
     --name $vmName `
     --command-id RunShellScript `
     --scripts "@$lfTempScript" `
-    --parameters "SUBSCRIPTION_ID=$SubscriptionId" "RESOURCE_GROUP=$ResourceGroupName" "ARC_LOCATION=westeurope" "CLUSTER_NAME=$arcClusterName" "SCHEMA_STORAGE_ACCOUNT=$storageName" "UAMI_CLIENT_ID=$uamiClientId" "CUSTOM_LOCATIONS_OID=$clOid" `
+    --parameters "SUBSCRIPTION_ID=$SubscriptionId" "RESOURCE_GROUP=$ResourceGroupName" "ARC_LOCATION=$ArcLocation" "CLUSTER_NAME=$arcClusterName" "SCHEMA_STORAGE_ACCOUNT=$storageName" "UAMI_CLIENT_ID=$uamiClientId" "CUSTOM_LOCATIONS_OID=$clOid" `
     --query "value[0].message" -o tsv
 
 Write-Host $runResult

@@ -12,6 +12,7 @@ packages:
   - python3-pip
   - python3-venv
   - mosquitto-clients
+  - tmux
 
 write_files:
   - path: /etc/sysctl.d/99-azure-iot-operations.conf

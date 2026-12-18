@@ -123,6 +123,8 @@ Key points for integration:
     - [`Invoke-MhhDeploymentWithRegionFallback`](#invoke-mhhdeploymentwithregionfallback)
     - [`Test-MhhDeploymentFailureRetryable`](#test-mhhdeploymentfailureretryable)
     - [`Remove-MhhResourceGroup`](#remove-mhhresourcegroup)
+    - [`Get-MhhVmSizes`](#get-mhhvmsizes)
+    - [`Get-MhhFoundryModelCapacity`](#get-mhhfoundrymodelcapacity)
   - [Authoring guidelines](#authoring-guidelines)
 
 ## Folder layout
@@ -1380,43 +1382,18 @@ group down separately. Wait for any running OpenTofu command to finish first.
 
 ### `Invoke-MhhDeploymentWithRegionFallback`
 
-Deploy a Bicep / ARM template into a resource group with **automatic region
-fallback** when Azure returns capacity, quota, or region-unsupported errors.
-This is the recommended way to ship an RG-scoped Bicep template from
-`deploy-lab.ps1`: it removes the need to hand-roll the
-`foreach ($region in $PreferredLocation) { try { … } }` loop documented in the
-[authoring guidelines](#authoring-guidelines).
+Deploy one Bicep or ARM template into a **dedicated resource group**. The helper
+tries your preferred regions for you. Use `resourceGroup().location` in Bicep
+so resources follow the selected region.
 
-An existing RG that is not `Deleting` and sits in one of your preferred regions
-is **reused**, and that region is tried first. A re-run therefore updates a
-working lab instead of rebuilding it. To start from an empty RG, call
-[`Remove-MhhResourceGroup`](#remove-mhhresourcegroup) first.
+Use a stable `-DeploymentName` to make re-runs safe. A completed deployment
+returns its outputs without redeploying. A failed or canceled deployment
+retries its previous variation in place first. Without `-DeploymentName`,
+re-runs redeploy the template.
 
-| Phase | What happens |
-| --- | --- |
-| `Reuse` | Deploy into the existing RG, in its current region, without touching its resources. |
-| `Recycle` | Reuse failed retryably: wipe the RG and try again in the **same region** before moving on. |
-| `Fresh` | Create the RG in the next region, wiping an existing one first if its region differs. |
-
-Every phase grants `Owner` to `RgOwnerEntraObjectIds` (so **pass
-`$AllowedEntraUserIds`**, or the user loses access after a recreate), runs your
-optional hook, and submits an incremental deployment.
-
-Your template must follow the chosen region — normally a location parameter
-defaulting to `resourceGroup().location`. A location hardcoded in your parameters
-would keep deploying to the old region even after a fallback.
-
-On failure the error is classified by
-[`Test-MhhDeploymentFailureRetryable`](#test-mhhdeploymentfailureretryable):
-
-| Classification | Behaviour |
-| --- | --- |
-| Fatal (template bug, RBAC, policy, name collision…) | Re-throws immediately. No further regions are tried. |
-| Retry-next-region (`SkuNotAvailable`, `QuotaExceeded`, `LocationNotAvailableForResourceType`, `ResourceProviderUnavailable`, …) | Moves on to the next phase or region. |
-| Same-region transient (`TooManyRequests`, `OperationTimedOut`, `ServiceUnavailable`, conflicts, a name still held by a soft-deleted resource) | Resubmits into the same RG (`-SameRegionRetryBudget`, default 1), then moves on. |
-
-If every region is exhausted, the helper throws `RegionFallbackExhausted` with a
-per-attempt summary. Credentials are refreshed automatically between attempts.
+If capacity or quota runs out, the helper tries the next [variation](#get-mhhvmsizes)
+before moving to another region. **Switching variations or regions can delete
+the entire group.** Don't share it with another job or independent deployment.
 
 **Parameters:**
 
@@ -1426,14 +1403,18 @@ per-attempt summary. Credentials are refreshed automatically between attempts.
 | `ResourceGroupName` (`string`, required) | For `resourcegroup` / `resourcegroup-with-subscriptionowner`: pass `$ResourceGroupName`. For `subscription`: derive a stable name with `Get-MhhStableHash`. |
 | `RgOwnerEntraObjectIds` (`string[]`) | **Pass `$AllowedEntraUserIds`**, so the user keeps `Owner` on the RG after a recreate. |
 | `TemplateFile` (`string`, required) | Path to your `.bicep` / `.json` template (e.g. `Join-Path $PSScriptRoot 'main.bicep'`). |
-| `TemplateParameterObject` (`hashtable`) | Your template parameters. Mutually exclusive with `TemplateParameterFile`. |
-| `TemplateParameterFile` (`string`) | Parameter file path. Mutually exclusive with `TemplateParameterObject`. |
-| `DeploymentNamePrefix` (`string`) | Prefix for the ARM deployment name (the final name adds region and timestamp). Default `mhh`. |
+| `DeploymentName` (`string`) | Keep the same name across re-runs, for example `lab`. |
+| `DeploymentNamePrefix` (`string`) | Use instead of `DeploymentName` to create a new deployment name on each attempt. Default `mhh`. |
+| `TemplateParameterObject` (`hashtable`) | Common template parameters, including secrets. Don't repeat these keys in variations. |
+| `TemplateParameterFile` (`string`) | Parameter file instead of `TemplateParameterObject`. Not available with variations. |
+| `Variations` | An ordered array of parameter hashtables or a scriptblock that receives the region and returns them. Requires `DeploymentName`. Return nothing to skip a region. |
+| `VariationKeys` (`string[]`) | The exact non-secret fields each variation must return and the helper restores on resume. Required for a scriptblock; inferred for an array. |
+| `MaxVariationsPerRegion` (`int`) | Limit new variations per region. Default `0` tries all. |
 | `MaxAttempts` (`int`, 0-50) | Caps how many **regions** are tried. Default `0` = one per region; same-region retries don't count. |
 | `CleanupTimeoutSeconds` (`int`, 60-3600) | How long to wait for a resource-group delete before retrying it. Default `600`. |
 | `CleanupRetryBudget` (`int`, 0-5) | Extra delete attempts when an RG is slow to disappear. Default `2`. |
 | `SameRegionRetryBudget` (`int`, 0-5) | Extra submissions into the same RG on transient errors before rotating. Default `1`. |
-| `Tag` (`hashtable`) | Tags for the RG, applied on every attempt and merged when the RG is reused. The helper adds its own `microhack-attempt-*` keys on top. |
+| `Tag` (`hashtable`) | Tags to apply when creating or reusing the RG. |
 | `PreDeployHook` (`scriptblock`) | Runs once the RG is ready, before the deployment, with the chosen location as its argument — e.g. `Register-AzResourceProvider`. Best-effort: if it throws, the deployment still runs. |
 | `AssumeRetryableOnUnknown` (`switch`) | Treat unknown ARM error codes as retryable instead of fatal. Off by default; leave it off so real template bugs fail fast. |
 
@@ -1445,6 +1426,8 @@ per-attempt summary. Credentials are refreshed automatically between attempts.
 | `LocationUsed` | The region the deployment actually succeeded in. |
 | `DeploymentName` | Full ARM deployment name. |
 | `Outputs` | Hashtable of template outputs (`name → value`), flattened for direct use. |
+| `Skipped` / `Resumed` | With `-DeploymentName`: whether the helper returned a previous success or succeeded on an in-place retry. |
+| `Values` | With `-DeploymentName`: the selected variation's parameters, for example `$result.Values.vmSize`. |
 | `DeploymentResult` | Raw `PSResourceGroupDeployment` object. |
 | `Attempts` | One record per try: region, phase, outcome, classification and duration. |
 | `ReusedExistingResourceGroup` | `$true` when the successful deployment went into an RG that already existed. |
@@ -1453,62 +1436,23 @@ Feed `Outputs` into `HackboxCredential` hashtables: that is the typical bridge
 between your Bicep `output` blocks and the user's dashboard. Publish only what
 the participant should see.
 
-**Example: RG-scoped Bicep deployment with region fallback:**
-
-These examples assume you have implemented `main.bicep` with a `userObjectId`
-parameter and resource locations derived from `resourceGroup().location`.
-Adapt the parameter names to your template; the template in this folder is a
-placeholder.
+**Example: deploy a participant's lab.** This assumes `main.bicep` accepts
+`userObjectId` and the platform supplies `$ResourceGroupName`.
 
 ```powershell
-param(
-    [Parameter(Mandatory=$true)]
-    [ValidateSet('subscription','resourcegroup','resourcegroup-with-subscriptionowner')]
-    [string]$DeploymentType,
-
-    [Parameter(Mandatory=$true)]
-    [string]$SubscriptionId,
-
-    [string]$ResourceGroupName = "",
-    [string[]]$PreferredLocation = @(),
-    [string[]]$AllowedEntraUserIds = @()
-)
-
-if ($DeploymentType -eq 'subscription') {
-    $ResourceGroupName = 'myrg'
-}
-
 $result = Invoke-MhhDeploymentWithRegionFallback `
     -PreferredLocations      $PreferredLocation `
     -ResourceGroupName       $ResourceGroupName `
     -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
     -TemplateFile            (Join-Path $PSScriptRoot 'main.bicep') `
-    -TemplateParameterObject @{
-        userObjectId = $AllowedEntraUserIds[0]
-    } `
-    -DeploymentNamePrefix    'lab'
+    -DeploymentName          'lab' `
+    -TemplateParameterObject @{ userObjectId = $AllowedEntraUserIds[0] }
 
 @{ HackboxCredential = @{ name = "Region"; value = $result.LocationUsed; note = "" } }
 @{ HackboxCredential = @{ name = "Lab Resource Group"; value = $ResourceGroupName; note = "" } }
 ```
 
-**Example: setting static tags on the resource group via `-Tag`:**
-
-For plain, known-upfront tag values, pass `-Tag` directly: the helper applies
-them on every attempt, whether it creates the RG or reuses an existing one. No
-follow-up tagging call is required.
-
-```powershell
-$result = Invoke-MhhDeploymentWithRegionFallback `
-    -PreferredLocations      $PreferredLocation `
-    -ResourceGroupName       $ResourceGroupName `
-    -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
-    -TemplateFile            (Join-Path $PSScriptRoot 'main.bicep') `
-    -TemplateParameterObject @{
-        userObjectId = $AllowedEntraUserIds[0]
-    } `
-    -Tag                     @{ 'some-tag' = 'myvalue' }
-```
+To tag the group, add `-Tag @{ 'some-tag' = 'myvalue' }` to the call.
 
 **When *not* to use it:**
 
@@ -1517,9 +1461,7 @@ $result = Invoke-MhhDeploymentWithRegionFallback `
   [region-iteration pattern](#authoring-guidelines) instead.
 - You need a `subscription`-scoped deployment (`New-AzDeployment`). This helper
   is RG-scoped only.
-- You must preserve resources across **all** retries. Initial reuse is
-  non-destructive, but recycle and region changes can delete the entire RG.
-  The template must be able to rebuild a complete lab.
+- Your template cannot rebuild the entire lab after a retry.
 
 ### `Test-MhhDeploymentFailureRetryable`
 
@@ -1640,6 +1582,174 @@ A delete that never completes throws; most other problems are collected in
 `Errors` so the remaining steps still run. Check `Errors` and
 `SoftDeletedResidual` before you redeploy the same names, and keep per-lab
 resource names unique inside the subscription.
+
+### `Get-MhhVmSizes`
+
+Checks which VM sizes fit your quota in a region **without creating any VMs**.
+Pass every size your lab can use. The result is always an array, even for one
+size, so loop over it with `foreach`.
+
+| Situation | Result |
+| --- | --- |
+| At least one size fits | All sizes with `Status = 'Fits'`, best first (see `-Order`). |
+| None fit, some could not be verified | The `Unknown` sizes, in the order you passed them. |
+| Every size is blocked | An empty array, or an `AllVmSizesBlocked` error with `-ThrowWhenEmpty`. |
+
+**Example: deploy three VMs, trying the size with the most quota headroom first.**
+Use the region passed to `-Variations` for the quota check. Your template gets
+the region from the resource group, so `location` isn't a variation key.
+
+```powershell
+$zones = @()   # regional (recommended); use @('1', '2', '3') for zonal VMs
+
+$result = Invoke-MhhDeploymentWithRegionFallback `
+    -PreferredLocations    $PreferredLocation `
+    -ResourceGroupName     $ResourceGroupName `
+    -RgOwnerEntraObjectIds $AllowedEntraUserIds `
+    -TemplateFile          (Join-Path $PSScriptRoot 'main.bicep') `
+    -DeploymentName        'lab-vms' `
+    -VariationKeys         'vmSize', 'vmCount', 'zones' `
+    -Variations {
+        param($Location)
+
+        $sizes = Get-MhhVmSizes -Location $Location `
+            -Sizes @('Standard_D4s_v5', 'Standard_D4as_v5', 'Standard_D4ds_v5') `
+            -Count 3 -Zones $zones -Order Headroom -Refresh
+
+        foreach ($size in $sizes) {
+            @{
+                vmSize  = $size.VmSize
+                vmCount = $size.VmCount
+                zones   = @($size.Placement.Zones)
+            }
+        }
+    }
+
+Write-Host "Lab uses $($result.Values.vmSize) in $($result.LocationUsed)."
+```
+
+Omit `-ThrowWhenEmpty` inside `-Variations` so a blocked region is skipped.
+The example tries `Unknown` sizes if none are confirmed. To require a confirmed
+fit, add `if ($size.Status -ne 'Fits') { continue }` inside `foreach`.
+
+**Zones.** Pass `Placement.Zones` to your template: empty means regional,
+otherwise deploy into exactly those zones. Use `-Zones` only if your VMs must be
+zonal. A template can map the list to VM zones like this:
+
+```bicep
+param location string = resourceGroup().location
+param vmSize string
+param vmCount int
+param zones string[] = []
+
+resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = [
+  for i in range(0, vmCount): {
+    name: 'lab-vm-${i}'
+    location: location
+    zones: empty(zones) ? null : [zones[i % length(zones)]]
+    properties: {
+      hardwareProfile: { vmSize: vmSize }
+      // osProfile, storageProfile and networkProfile as usual
+    }
+  }
+]
+```
+
+Resources tied to a VM's zone, such as zonal public IPs and data disks, must use
+the same zone.
+
+| Parameter | Description |
+| --- | --- |
+| `Location` (`string`, required) | Azure region to check. |
+| `Sizes` (`string[]`, required) | VM size names, in preference order. |
+| `Count` (`int`, 1-10000) | Number of VMs that must fit together. Default `1`. |
+| `Order` (`Preference` or `Headroom`) | `Preference` keeps your order. `Headroom` puts the size with the most spare quota first. Default `Preference`. |
+| `Priority` (`Regular` or `Spot`) | Check quota for `Regular` or `Spot` VMs. Default `Regular`. |
+| `Zones` (`string[]`, `1`, `2`, `3`) | Zones the VMs must use. Omit for a regional deployment. A size that cannot use every listed zone is blocked. |
+| `RequiredCapabilities` (`hashtable`) | Capabilities the size must have, for example `@{ AcceleratedNetworkingEnabled = 'True' }`. An array value accepts any of its entries. |
+| `ReservedVCpus` (`int`, 0-1000000) | vCPUs that other deployments are about to use. Default `0`. |
+| `RequireAvailableUntil` (`datetime`) | Reject sizes that retire before this date. |
+| `ThrowWhenEmpty` (`switch`) | For a standalone check, throw `AllVmSizesBlocked` with the reason for each size instead of returning an empty array. |
+| `SuppressUnknown` (`switch`) | Assume no SKU restrictions when Azure reports none for the entire region. Other checks still apply. |
+| `SubscriptionId` (`string`) | Subscription to check. Defaults to the current Az context. |
+| `Refresh` (`switch`) | Read from Azure again instead of reusing earlier results. |
+
+**Return value:** an array with one entry per VM size. The fields you will use
+most:
+
+| Field | Description |
+| --- | --- |
+| `VmSize` | The size name. |
+| `Status` | `Fits` or `Unknown` (could not be verified). |
+| `Reason` | Why the size fits, or what could not be verified. |
+| `Location` | Region to deploy into. |
+| `VmCount` | Number of VMs that fit together. |
+| `Placement.Zones` | Zones to deploy into. Empty means regional. |
+| `Warnings` | Notes about this size, if any. |
+
+`Fits` means quota is available, not that Azure will accept the deployment. A
+busy region can still fail, which is why the example retries.
+
+### `Get-MhhFoundryModelCapacity`
+
+Finds the largest capacity you can deploy for **one model, version and SKU in
+one region**, without deploying anything. The example asks for `50` units and
+accepts as few as `10`. Pass the returned `Capacity`, not `Target`, to your
+template.
+
+```powershell
+$modelPlan = Get-MhhFoundryModelCapacity `
+    -Location 'swedencentral' `
+    -Model 'gpt-4.1-mini' `
+    -Version '2025-04-14' `
+    -Sku 'GlobalStandard' `
+    -Target 50 `
+    -Minimum 10
+
+if (-not $modelPlan.Ok) {
+    throw "$($modelPlan.Reason.Message) Another region may help: $($modelPlan.Reason.RegionChangeHelps)"
+}
+
+$capacityToDeploy = $modelPlan.Capacity
+Write-Host "Deploy $capacityToDeploy units; quota used: $($modelPlan.Quota.Current) of $($modelPlan.Quota.Limit)"
+$modelPlan.Warnings | ForEach-Object { Write-Warning $_ }
+```
+
+| Parameter | Description |
+| --- | --- |
+| `Location` (`string`, required) | Azure region to check. |
+| `Model` (`string`, required) | Model name, for example `gpt-4.1-mini`. |
+| `Version` (`string`, required) | Model version. |
+| `Sku` (`string`, required) | Deployment SKU, such as `Standard`, `GlobalStandard` or `DataZoneStandard`. |
+| `Target` (`long`, 1-100000000) | Capacity you want, in the SKU's deployment units (thousands of tokens per minute for the example above, PTUs for provisioned SKUs). |
+| `Minimum` (`long`, 1-100000000) | Lowest capacity you accept. Default `1`; must not exceed `Target`. |
+| `SubscriptionId` (`string`) | Subscription to check. Defaults to the current Az context. |
+| `ModelFormat` (`string`) | Model format. Default `OpenAI`. |
+| `AccountKind` (`string`) | Limit the check to `AIServices` or `OpenAI` accounts. |
+| `RequireAvailableUntil` (`datetime`) | Reject a SKU that is deprecated before this date. |
+| `Refresh` (`switch`) | Read from Azure again instead of reusing earlier results. |
+
+**Return value:**
+
+| Field | Description |
+| --- | --- |
+| `Ok` | `$true` when at least `Minimum` fits. |
+| `Status` | `Fits`, `Blocked` (a known limit) or `Unknown` (could not be verified). |
+| `Capacity` | Largest capacity you can deploy, up to `Target`. `0` when blocked, `$null` when unknown. |
+| `Reason` | `$null` on success. Otherwise `Code`, `Message` and `RegionChangeHelps` (`$true` = another region may help, `$false` = it won't, `$null` = unknown). |
+| `Quota` | Quota `Current` and `Limit`. Can be `$null`. |
+| `Confidence` | `High`, `Medium`, `Low` or `None`. |
+| `Warnings` | Notes about account limits and the model's lifecycle. |
+
+The capacity is rounded down to a size Azure accepts. For example, with a
+target of `50`, `37` units available and a step of `10`, the result is `30`. If
+`-Minimum` were `35`, the status would be `Blocked` (the next valid size, `40`,
+does not fit) with `Reason.Code = 'QuotaExhausted'`.
+
+Quota is not physical capacity: a busy region can still reject the deployment.
+For provisioned (PTU) SKUs, availability cannot be checked, so `Confidence` is
+`Low`. `Global*` and `DataZone*` quota is shared across regions, so changing
+region won't fix a shortage there. For regional SKUs, another region may help.
 
 ## Authoring guidelines
 

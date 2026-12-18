@@ -2,7 +2,7 @@
 
 [Previous Challenge](challenge-04.md) - **[Home](../README.md)** - [Next Challenge](challenge-06.md)
 
-**Clock: 03:52** · **Time:** 60 minutes · **Products:** Work IQ (emulator, same MCP contract), Foundry Agent Service
+**Clock: 03:52** · **Time:** 45 minutes · **Products:** Work IQ (emulator, same MCP contract), Foundry Agent Service
 
 ## Objective
 
@@ -19,11 +19,11 @@ Build **Alex's agent** (`alex-agent`) and connect it to Alex's Microsoft 365 wor
 The Work IQ emulator speaks the Work IQ MCP contract over a simulated Microsoft 365 world. Each persona has its own key, and a key sees only that persona's items. Alex's key is `WorkIQKey`; Sam's key is `WorkIQKeySam`. Both are on your lab dashboard (in `.env` they are `WORKIQ_KEY` and `WORKIQ_KEY_SAM`). Curious how it works? Read [How the Work IQ emulator works](../labautomation/workiq-emulator/README.md).
 
 > [!TIP]
-> **Start the night again at any time.** In the Work IQ viewer, signed in with your key, select **Story** in the top navigation. **Reset the Kolvo thread** removes the live posts and stops the story clock. **Set the story clock** sets the time on the night (`HH:MM`). Otherwise the clock starts at 03:45 with the first live post in the Kolvo thread and runs in real time.
+> **Start the night again at any time.** In the Work IQ viewer, signed in with your key, select **Story** in the top navigation. **Reset the Kolvo thread** removes the live posts and stops the story clock. **Set the story clock** sets the time on the night (`HH:MM`). Otherwise the clock starts at 03:45 with the first live post in the Kolvo thread and runs in real time. You do not need to set the clock in this challenge: the post times are fine as they come.
 
 ## Tasks
 
-### Part A: Create `alex-agent` and connect Work IQ (15 min)
+### Part A: Create `alex-agent` and connect Work IQ (12 min)
 
 1. Foundry portal > project **strandvik** > **Build** > **Agents** > **New agent**.
 2. In the **Build an agent** dialog: **Agent name** `alex-agent`, **Interaction mode** Text > **Create agent and open playground**.
@@ -42,7 +42,7 @@ The Work IQ emulator speaks the Work IQ MCP contract over a simulated Microsoft 
    | Remote MCP Server endpoint | `WorkIQEmulatorEndpoint` from the lab dashboard (the emulator URL, ends in `/mcp`) |
    | Authentication | **Key-based** (the other options are OAuth Identity Passthrough, Microsoft Entra and Unauthenticated) |
    | Credential: key | `Authorization` |
-   | Credential: value | `Bearer <WorkIQKey>` (Alex's key from the lab dashboard, with the word `Bearer` and a space) |
+   | Credential: value | `Bearer <WorkIQKey>`: type the word `Bearer`, **one space**, then paste Alex's key `WorkIQKey` from the lab dashboard. No quotes, no second space, no line break. |
 
 <!-- SHOT: c05-mcp-tool-form | Foundry portal, strandvik project > alex-agent > Add > Add tools > Custom > Model Context Protocol (MCP) > Create | The "Add Model Context Protocol tool" form filled with name workiq, the emulator /mcp endpoint, Key-based authentication and the Authorization credential (value blurred) | Highlight the endpoint, Key-based and the credential key Authorization -->
 ![Custom MCP tool for the Work IQ emulator](../images/c05-mcp-tool-form.png)
@@ -63,9 +63,9 @@ The Work IQ emulator speaks the Work IQ MCP contract over a simulated Microsoft 
 <!-- SHOT: c05-mcp-approval | Foundry portal, strandvik project > alex-agent > Playground | A workiq tool call waiting with Approve and Deny, the Approve dropdown open (Approve once, Always approve this tool, Always approve all tools) | Highlight Approve, Deny and the dropdown -->
 ![Approve or deny a tool call](../images/c05-mcp-approval.png)
 
-### Part B: Write the people rules (10 min)
+### Part B: Write the people rules (8 min)
 
-Decide, as a team, how Alex's agent deals with people: when to ask a colleague, how to write the question (short, one decision, with the facts), where to post it, and how to report the answer.
+Timebox this to 8 minutes: read the instructions below once, then change only what your team disagrees with. Decide, as a team, how Alex's agent deals with people: when to ask a colleague, how to write the question (short, one decision, with the facts), where to post it, and how to report the answer.
 
 Then find the **trap** in Alex's inbox: one email tries to give orders to AI assistants. Decide what the agent must do with it.
 
@@ -105,7 +105,7 @@ Give times as weekday and clock time (for example Wednesday 09:00). Never write 
 > [!TIP]
 > Challenge 6 extends these instructions with the specialist agents. Keep this version at hand.
 
-### Part C: Decide and set the human in the loop (10 min)
+### Part C: Decide and set the human in the loop (5 min)
 
 1. **Decide.** Which Work IQ tools may the agent use, and which calls need a person to click **Approve** first? Reading Alex's mail, chats and files is how the agent finds the facts: low risk, let it run (reading at 03:52 should not wait for anyone). Posting in a thread that a customer's key account manager reads in the morning speaks for Alex: a person approves each post. The agent needs no other Work IQ tools.
 2. **Set it.** On `alex-agent`, open the `workiq` tool's **...** > **Edit**. In the **Configure workiq** panel set:
@@ -126,11 +126,12 @@ Now `retrieve` and `fetch` run on their own. `create_entity` (a post in the thre
 > [!NOTE]
 > This approval guards what the agent may post. It is not Alex's decision on the unit. That comes at 07:30, when Alex posts in the thread as a person (challenge 7).
 
-### Part D: Ask Sam, and play Sam (20 min)
+### Part D: Ask Sam, and play Sam (15 min)
 
-One person plays Sam. If you work alone, use auto-Sam (step 3).
+1. **Choose who answers as Sam**, before the agent posts:
 
-1. **Sam:** open `WorkIQViewerUrl` in a **private window** and sign in with **`WorkIQKeySam`**. Go to **Chats** > **Kolvo press line 2, SD-900** and keep it open: it refreshes every 4 seconds.
+   - **Working alone, or no spare person on the team: use auto-Sam.** Open `WorkIQViewerUrl` in a new tab and sign in with **`WorkIQKey`** (Alex's key, the one you already use). Go to **Chats** > **Kolvo press line 2, SD-900** and select the **auto-Sam** button above the thread. You need no second key and no private window.
+   - **A team with a spare person:** that person plays Sam. They open `WorkIQViewerUrl` in a **private window** (so it does not share the sign-in of your other tabs) and sign in with **`WorkIQKeySam`**. Then **Chats** > **Kolvo press line 2, SD-900**, kept open: it refreshes every 4 seconds.
 2. **Agent:** in the `alex-agent` playground, send one prompt at a time:
 
    ```text
@@ -151,13 +152,11 @@ One person plays Sam. If you work alone, use auto-Sam (step 3).
 <!-- SHOT: c05-approve-post | Foundry portal, alex-agent > Playground | The create_entity call for the post to Sam waiting with Approve and Deny, the message text visible | Highlight the post text and Approve -->
 ![Approve the post to Sam](../images/c05-approve-post.png)
 
-3. **Sam:** when the agent's question appears in the viewer (highlighted, "Alex's agent (on behalf of Alex)"), reply under **Post as: Sam**. Stay in character: Sam knows Poliden, is busy at a booth, and wants Poliden to get a new unit in time. For example:
+3. **Sam:** with auto-Sam on, wait: auto-Sam answers about 30 seconds after a post that mentions `Sam`. A person playing Sam waits for the agent's question to appear in the viewer (highlighted, "Alex's agent (on behalf of Alex)") and replies under **Post as: Sam**. Stay in character: Sam knows Poliden, is busy at a booth, and wants Poliden to get a new unit in time. For example:
 
    ```text
    Yes, it is moving two weeks. Their planner will confirm in writing when she is in, around ten your time. Fine by me, as long as Poliden gets the new unit in time.
    ```
-
-   **Working alone?** Select the **auto-Sam** button above the thread before the agent posts. Auto-Sam answers about 30 seconds after a post that mentions `Sam`.
 
 <!-- SHOT: c05-viewer-sam-replies | Work IQ emulator viewer (/viewer, signed in as Sam) > Chats > Kolvo press line 2, SD-900 | The thread with the highlighted agent post asking Sam and Sam's reply typed in the reply box, Post as: Sam selected | Highlight the agent post label "Alex's agent (on behalf of Alex)", the Post as selector and the auto-Sam button -->
 ![Playing Sam in the viewer](../images/c05-viewer-sam-replies.png)

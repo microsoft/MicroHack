@@ -2,11 +2,11 @@
 
 [Previous Challenge](challenge-02.md) - **[Home](../README.md)** - [Next Challenge](challenge-04.md)
 
-**Clock: 03:10** · **Time:** 75 minutes · **Products:** Fabric IQ (lakehouse, ontology, data agent), Foundry Agent Service
+**Clock: 03:10** · **Time:** 45 minutes · **Products:** Fabric IQ (lakehouse, ontology, data agent), Foundry Agent Service
 
 ## Objective
 
-Build a **Parts agent** that answers stock questions from Strandvik's business data through **Fabric IQ**. You turn your paper map of the business into an ontology on paper, put it in a Fabric data agent over the lakehouse, and connect that data agent to a Foundry prompt agent. The Parts agent must know that a unit on a shelf can still belong to somebody else: a reserved unit has an owner.
+Build a **Parts agent** that answers stock questions from Strandvik's business data through **Fabric IQ**. You check your paper map of the business against an ontology on paper, put it in a Fabric data agent over the lakehouse, and connect that data agent to a Foundry prompt agent. The Parts agent must know that a unit on a shelf can still belong to somebody else: a reserved unit has an owner.
 
 ## Context
 
@@ -18,9 +18,11 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
 
 ## Tasks
 
-### Part A: Design the ontology on paper (20 min)
+### Part A: Review the ontology on paper (10 min)
 
-1. Turn your paper map from challenge 1 into an **ontology design** in a text file: entity types, their key and useful properties, and the **relationships** between them. Start from this minimum and add what you need (for example ServiceContract, Technician, TechnicianSlot, ExternalAgent):
+Timebox this to 10 minutes. Your paper map from challenge 1 already holds the business; here you check it against the minimum ontology below, which the data agent gets in Part B.
+
+1. Read the minimum **ontology design** as a team: entity types, their key and useful properties, and the **relationships** between them. Compare it with your map. Add a line only if your map has something the night needs that is missing here.
 
    ```text
    Ontology (how Strandvik's business fits together)
@@ -42,7 +44,7 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
    ```
 
 2. Mark the relationships that tell an agent "ask this person first".
-3. Write three to five **example questions** with the answer you expect. One must be:
+3. Write three **example questions** with the answer you expect. One must be:
 
    ```text
    Which SD-900 units could replace SD9-K-0412 on Kolvo press line 2?
@@ -50,10 +52,12 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
 
 4. Agree the Parts agent's **may / may not**: it may check stock, units, reservations and owners. It may never sell, reserve, release or move a unit, or say a reserved unit is available.
 
+**Stretch** (only if you have time left): extend the design with more entity types, for example ServiceContract, Technician, TechnicianSlot and ExternalAgent, and their relationships.
+
 > [!NOTE]
 > The main path is the **ontology on paper**: the data agent reads the lakehouse tables, and your design lives in its instructions. If your tenant shows an **Ontology (preview)** item, see [Go further](#go-further). Tell the coach which path you used.
 
-### Part B: Create the Fabric data agent (15 min)
+### Part B: Create the Fabric data agent (10 min)
 
 1. Fabric portal > your workspace > open the lakehouse `strandvik_lakehouse`. In the ribbon select **Add to data agent** > **New data agent**.
 
@@ -65,8 +69,8 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
 <!-- SHOT: c03-new-data-agent | Fabric portal, lakehouse > Add to data agent > New data agent | Name dialog with strandvik_parts_data entered | Highlight the name field and Create -->
 ![Name the data agent](../images/c03-new-data-agent.png)
 
-3. The data agent editor opens and sets itself up for a few seconds. In the explorer tree on the left (**Sources**), under `strandvik_lakehouse` > **Schemas** > **dbo** > **Tables**, tick the 7 tables (widen the explorer, or use **Search data**, if the names are cut off): `drive_units`, `machines`, `reservations`, `people`, `account_owners`, `customers`, `sites`.
-4. Select **Agent instructions** in the ribbon. In its Markdown editor, replace the template text: paste your ontology on paper from Part A under the heading `Ontology (how Strandvik's business fits together)`. Then paste these rules below it:
+3. The data agent editor opens and sets itself up for a few seconds. The first time, Fabric may show tour or "what is new" dialogs: close them (**Skip** or **X**). In the explorer tree on the left (**Sources**), under `strandvik_lakehouse` > **Schemas** > **dbo** > **Tables**, tick the 7 tables (widen the explorer, or use **Search data**, if the names are cut off): `drive_units`, `machines`, `reservations`, `people`, `account_owners`, `customers`, `sites`.
+4. Select **Agent instructions** in the ribbon. If the editor does not take your typing or paste, select **Edit** at the top first. In its Markdown editor, replace the template text: paste the ontology on paper from Part A (with your additions, if any) under the heading `Ontology (how Strandvik's business fits together)`. Then paste these rules below it:
 
    ```text
    You answer questions about Strandvik Drives' drive units, the machines they run on, customers, sites and reservations.
@@ -89,7 +93,7 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
 > [!TIP]
 > Fabric items do not open, or the data agent never answers? The Fabric capacity may be paused. Ask the coach to resume it.
 
-### Part C: Add example queries and test (15 min)
+### Part C: Add example queries and test (10 min)
 
 1. In the editor select **Setup** > **Example queries**. The pane has **Add**, **Import from JSON** and **Export all**.
 
@@ -132,7 +136,7 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
 > [!TIP]
 > Example queries with exact answers help more than long prose. If the agent calls a reserved unit "available", sharpen the reservation rule. If it offers an SD-700, check the `required_model` rule: a unit is only a candidate if its model matches the machine's `required_model` in `machines`.
 
-### Part D: Publish the data agent (5 min)
+### Part D: Publish the data agent (3 min)
 
 1. Top bar > **Publish**. In the dialog add a short description such as `Strandvik ERP: drive units, machines, reservations and owners`. Leave **Also publish to Microsoft Copilot** off > **Publish**.
 2. After publishing, a **Draft / Published** switcher appears at the top of the editor.
@@ -143,7 +147,7 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
 > [!IMPORTANT]
 > Foundry can only use a **published** data agent.
 
-### Part E: Build the Parts agent in Foundry (20 min)
+### Part E: Build the Parts agent in Foundry (12 min)
 
 1. Foundry portal > project **strandvik** > **Build** > **Agents** > **New agent**. In the **Build an agent** dialog: **Agent name** `strandvik-parts`, **Interaction mode** Text > **Create agent and open playground**.
 2. The default model is `model-router`: switch **Model** to `gpt-5.4-mini`. If a default **Web search** tool is attached, remove it (**Actions for Web search** > **Remove**): the Parts agent answers from data only.
@@ -195,7 +199,7 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
 ![strandvik-parts in the playground](../images/c03-parts-agent-playground.png)
 
 > [!NOTE]
-> The first Fabric call is slow (about 96 seconds in testing). Wait for it before you retry. The tool runs with the signed-in user's permissions, so your lab user needs access to the workspace.
+> The first Fabric call is slow (about 60 to 100 seconds in testing). Wait for it before you retry. The tool runs with the signed-in user's permissions, so your lab user needs access to the workspace.
 
 ## Success criteria
 
@@ -211,12 +215,12 @@ Build a **Parts agent** that answers stock questions from Strandvik's business d
 |---|---|
 | Fabric items do not open, or the data agent never answers | The Fabric capacity is paused. Ask the coach to resume it |
 | No **Data agent** in the workspace **+ New item** list | Expected. Create the data agent from the lakehouse ribbon: **Add to data agent** > **New data agent** |
-| Data agent "cannot find table" | Open the lakehouse SQL analytics endpoint and **Refresh** its metadata |
+| Data agent "cannot find table" | Open the lakehouse SQL analytics endpoint and select the ribbon icon **Sync metadata from the Lakehouse** |
 | Data agent lists SD9-R-0733 as "available" | Check the reservation rule in the agent instructions and import the example queries |
 | Data agent lists SD7-R-0388 | Check the `required_model` rule |
 | Fabric IQ tool not in **Configured** | Refresh the Foundry page. The data agent must be published (Part D) |
 | OneLake Catalog picker shows no data agent | It is filtered to **Semantic model**. Change the **Type** filter to **Data agent**. Check that the data agent is published |
-| Playground seems stuck on the first question | The first Fabric call is slow (about 96 seconds in testing). Wait before retrying |
+| Playground seems stuck on the first question | The first Fabric call is slow (about 60 to 100 seconds in testing). Wait before retrying |
 | Fabric IQ tool call fails with an auth error | Sign in to the Foundry portal and Fabric with the same lab user. The user must be a member of the workspace |
 | Answers show a calendar date | Check that the weekday line is in the instructions, then **Save** and ask again |
 

@@ -2,7 +2,7 @@
 
 [Previous Solution](../challenge-04/solution-04.md) - **[Back to Challenge 5](../../challenges/challenge-05.md)** - **[Home](../../README.md)** - [Next Solution](../challenge-06/solution-06.md)
 
-**Clock: 03:52** · **Duration:** 60 minutes
+**Clock: 03:52** · **Duration:** 45 minutes
 
 ## Goal
 
@@ -23,7 +23,7 @@ The emulator is an Azure Function that speaks the Work IQ MCP contract (`retriev
 
 ### Key-based credential (Part A)
 
-The emulator expects the header `Authorization: Bearer <WORKIQ_KEY>`. In the MCP form that is **Key-based** authentication with key `Authorization` and value `Bearer <key>` (the word, a space, the key). Most 401s are a missing `Bearer ` or Sam's key pasted by mistake.
+The emulator expects the header `Authorization: Bearer <WORKIQ_KEY>`. In the MCP form that is **Key-based** authentication with key `Authorization` and value `Bearer <key>` (the word, a space, the key). Most 401s are a missing `Bearer `, a double space, or Sam's key pasted by mistake.
 
 ### MCP approval (Part C)
 
@@ -34,6 +34,8 @@ The default is **Never auto-approve tools**, so every call waits. The target set
 Alex's agent knows **there is a reason to ask** (W1), but not **the answer** (W2 is Sam's mail). It has to ask a person. That is the permission model doing its job. The same agent with Sam's key would see W2, and that is why Alex's agent must never get Sam's key.
 
 ### Auto-Sam and the story clock
+
+Recommend **auto-Sam** to everyone working alone and to teams without a spare person: they switch it on in the viewer signed in with Alex's key, in a normal tab, so they juggle one key and no private window. In the recording run, juggling two keys and a private window to play Sam, plus setting the story clock, cost a first-timer several minutes. A human Sam (private window, `WorkIQKeySam`) is for teams with a spare person, or a coach. Part B reading is timeboxed to 8 minutes: in the recording run reading and agreeing the 40-line instructions took 10 to 15.
 
 Auto-Sam answers about 30 seconds after a post that mentions `Sam`. About the Poliden unit, reservation, stop, Rotterdam or RSV-2291 it gives the scripted answer below. The reply always lands after the agent's turn ended, so the agent needs a second prompt ("Did Sam answer?").
 

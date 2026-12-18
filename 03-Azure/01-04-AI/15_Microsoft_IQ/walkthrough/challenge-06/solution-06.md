@@ -2,7 +2,7 @@
 
 [Previous Solution](../challenge-05/solution-05.md) - **[Back to Challenge 6](../../challenges/challenge-06.md)** - **[Home](../../README.md)** - [Next Solution](../challenge-07/solution-07.md)
 
-**Clock: 04:10** · **Duration:** 75 minutes
+**Clock: 04:10** · **Duration:** 65 minutes
 
 ## Goal
 
@@ -16,15 +16,25 @@ Foundry portal Workflows are being retired and classic connected agents are gone
 
 ### Why the Cloud Shell script grants the role (Part C)
 
-Same as challenge 2: each target needs incoming A2A, and the caller's **agent identity** needs **Foundry Agent Consumer**. Neither the Foundry **Assign Azure roles** dialog nor the Azure IAM member picker can find an agent identity yet. Teams run `enable-a2a.py` three times, one per specialist, always with their lab's resource group because several labs share the subscription:
+Same as challenge 2: each target needs incoming A2A, and the caller's **agent identity** needs **Foundry Agent Consumer**. Neither the Foundry **Assign Azure roles** dialog nor the Azure IAM member picker can find an agent identity yet. Teams run `enable-a2a.py` three times, one per specialist, one line at a time:
 
 ```bash
-python3 enable-a2a.py --agent strandvik-parts --caller strandvik/alex-agent --resource-group <your lab resource group> --scope agent --description "<your text>"
-python3 enable-a2a.py --agent strandvik-logistics --caller strandvik/alex-agent --resource-group <your lab resource group> --scope agent --description "<your text>"
-python3 enable-a2a.py --agent strandvik-service --caller strandvik/alex-agent --resource-group <your lab resource group> --scope agent --description "<your text>"
+python3 enable-a2a.py --agent strandvik-parts --caller strandvik/alex-agent --scope agent
+python3 enable-a2a.py --agent strandvik-logistics --caller strandvik/alex-agent --scope agent
+python3 enable-a2a.py --agent strandvik-service --caller strandvik/alex-agent --scope agent
 ```
 
-The options are the same as in challenge 2 (`--agent` the specialist, `--caller` the agent allowed to call it, `--resource-group` the lab's group from the dashboard, `--description` the team's card text, `--scope agent` least privilege). The script looks up `alex-agent`'s identity and grants the role on that one specialist. Look for `granted` (or `already granted, nothing to do`) under `Foundry Agent Consumer for alex-agent on agent ...`. Each specialist gets its default card when the team leaves `--description` out. An ephemeral Cloud Shell session loses the file, so teams download it again. The role needs 3 to 6 minutes before it works.
+The options are the same as in challenge 2 (`--agent` the specialist, `--caller` the agent allowed to call it, `--scope agent` least privilege, optional `--description` for the team's card text, and `--resource-group` only if the script reports "More than one lab found"). The script looks up `alex-agent`'s identity and grants the role on that one specialist. Look for `granted` (or `already granted, nothing to do`) under `Foundry Agent Consumer for alex-agent on agent ...`. Each specialist gets its default card when the team leaves `--description` out. An ephemeral Cloud Shell session loses the file, so teams download it again. The role needs 3 to 6 minutes before it works.
+
+**Cloud Shell token expired.** After a long challenge 5, Cloud Shell can report an expired token or session. The fix that worked in the recording run: reload the Azure portal page and open a new Cloud Shell (then `curl` the script again). `az login` inside Cloud Shell is not needed.
+
+### Warm up Fabric before the A2A tools (Part E, step 1)
+
+In the 15 December 2026 recording run the first A2A call from `alex-agent` to `strandvik-parts` timed out because Fabric was cold: the Parts agent's Fabric step took 27 to 168 seconds that afternoon. One direct question to `strandvik-parts` in its own playground, answered before the A2A tools are added, avoids the timeout. Make sure teams do it, also after lunch.
+
+### Short on time: two specialists
+
+If a team is behind, let it skip the Logistics agent (Part B) and orchestrate `strandvik-parts` and `strandvik-service` only: two script runs, two A2A tools, and in Alex's instructions the logistics line becomes "strandvik-service also answers routes, times and costs from LOG-03" (LOG-03 is in the Service agent's knowledge base). The proposal and the "never" test stay the same. The learning goal (A2A orchestration across specialists, identity per call) holds; Web IQ is then only discussed.
 
 ### Why Parts uses OAuth Identity Passthrough (Part E)
 
@@ -73,7 +83,11 @@ Final confirmation from Alex by 07:30.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `tool_user_error` on every `alex-agent` run | One specialist unreachable, `alex-agent` lacks the role, or the role is younger than 4 minutes | Remove A2A tools until it works, add back one at a time; check the script output (`granted` for each specialist); wait |
-| A2A tool works for one specialist, not another | That specialist has no incoming A2A | Run `enable-a2a.py --agent <specialist> --caller strandvik/alex-agent --resource-group <your lab resource group>` for it; check the card prints |
+| `tool_user_error` persists after 6 minutes | One of the three script runs never executed (several lines pasted at once into a fresh Cloud Shell), so one specialist has no incoming A2A or no grant | Re-run `enable-a2a.py` for each specialist, one line at a time, until all three say `granted` or `already granted`; wait 6 minutes; new chat. In a recent run this was the whole cause of a long detour |
+| "Connection name must be unique" when adding an A2A tool | Removing a tool keeps its RemoteA2A connection in the project | Use a new name (for example `strandvik-parts-a2a-2`) |
+| A2A tool works for one specialist, not another | That specialist has no incoming A2A | Run `enable-a2a.py --agent <specialist> --caller strandvik/alex-agent` for it; check the card prints |
+| First A2A call to Parts times out | Fabric was cold (its first call can take one to three minutes) | Ask `strandvik-parts` the replacement question in its own playground, wait for the answer, then start a new chat in `alex-agent` |
+| Cloud Shell: token expired or "run az login" | Long-lived Cloud Shell session | Reload the Azure portal page, open a new Cloud Shell, `curl` the script again |
 | `tool_server_error` from the Parts agent | The Parts A2A tool uses agent identity; Fabric needs a person | Recreate `strandvik-parts-a2a` with **OAuth Identity Passthrough** |
 | Parts answers "no data found for SD9-K-0412" | The question named only the serial | Ask with customer and machine; the full turn 1 prompt works |
 | Alex's agent answers from memory | Weak routing in instructions | Keep "Who knows what" and "Order of work"; name the tools exactly |

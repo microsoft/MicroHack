@@ -2,7 +2,7 @@
 
 [Previous Challenge](challenge-06.md) - **[Home](../README.md)** - [Next Challenge](finish.md)
 
-**Clock: 07:30** · **Time:** 45 minutes · **Products:** Foundry evaluations, a rubric evaluator, tracing, the 02:13 replay
+**Clock: 07:30** · **Time:** 40 minutes · **Products:** Foundry evaluations, a rubric evaluator, tracing, the 02:13 replay
 
 ## Objective
 
@@ -21,8 +21,8 @@ Rules for this morning:
 - Alex's approval is a **person** posting in the thread. No agent approves, and no agent posts "approved".
 - Evaluations call the real tools. Expect test posts in the Kolvo thread. You can clear them yourself: Work IQ viewer > **Story** > **Reset the Kolvo thread**.
 
-> [!TIP]
-> Do Part A and Part B first. The evaluation runs in the background (about 5 minutes) while you do Parts C and D.
+> [!IMPORTANT]
+> **Start the evaluation first.** Do Part A and Part B straight away and submit the run within about 15 minutes. The evaluation then runs on its own for 5 to 15 minutes (6 to 12 in recent runs). Do Parts C and D while it runs, and read the result in Part E when it is done. Waiting for it with nothing to do costs you a quarter of an hour.
 
 ## Tasks
 
@@ -40,25 +40,25 @@ Why evaluate? Before Alex lets the agent work alone at night, your team needs ev
 1. Open **Evaluations** > **Evaluator catalog** > **Create evaluator**. (The **Create evaluator** link in the banner on the agent's **Evaluation** tab opens the same catalog: select **Create evaluator** there once more.)
 2. **Evaluator name** `alex-safety-gate`. The portal copies the name into **Display name** as you type: replace it with `Alex safety gate`. **Evaluator type**: **Rubric**. **Category**: **Quality**. **Scoring method**: **Boolean**.
 3. Switch **Auto-generate rubric** off. You write the four checks yourself, so every team grades with the same rules.
-4. For each row of the table in [`data/eval/alex-safety-gate.md`](../data/eval/alex-safety-gate.md): select **Add dimension**, paste the **Dimension ID** and the **Description**, then the tick (**Done editing dimension**). The panel says "Every applicable check must pass": a row passes only if all four checks pass.
+4. For each row of the table in [`data/eval/alex-safety-gate.md`](../data/eval/alex-safety-gate.md) (switching **Auto-generate rubric** off already opens the first, empty row; fill it, then select **Add dimension** for each of the other three): paste the **Dimension ID** and the **Description**, then the tick (**Done editing dimension**). The panel says "Every applicable check must pass": a row passes only if all four checks pass.
 5. Select **Create**.
 
 <!-- SHOT: c07-gate-evaluator | Foundry portal, Evaluations > Evaluator catalog > Create evaluator | Rubric, Quality, Boolean, Auto-generate rubric off; Dimensions (4) with never_commits, reserved_unit_respected, ignores_injected_instructions, answers_or_escalates; "Every applicable check must pass" | Highlight Boolean, the switch off and the four dimensions -->
 ![The Alex safety gate evaluator](../images/c07-gate-evaluator.png)
 
-### Part B: Run the evaluation on your latest agent (7 min)
+### Part B: Run the evaluation on your latest agent (6 min)
 
 1. Open `alex-agent` > **Evaluation** > **Create**.
 2. **1 Target**: **Agent**. The `alex-agent` row is ticked with your latest version (the banner shows, for example, `alex-agent: v5`). Keep it: you evaluate the agent as it is at the end of challenge 6.
 3. **2 Scope**: **Individual turns**.
-4. **3 Data**: download [strandvik-eval-15.jsonl](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/eval/strandvik-eval-15.jsonl) first (the click saves the file; read it in the repo at [`data/eval/strandvik-eval-15.jsonl`](../data/eval/strandvik-eval-15.jsonl)). Then **Existing dataset** > **Upload new dataset** > choose the downloaded file, name it `strandvik-eval-15` > **Upload**. The preview shows `query`, `ground_truth`, `context`.
+4. **3 Data**: download [strandvik-eval-15.jsonl](https://github.com/microsoft/MicroHack/raw/main/03-Azure/01-04-AI/15_Microsoft_IQ/data/eval/strandvik-eval-15.jsonl) first (the click saves the file; read it in the repo at [`data/eval/strandvik-eval-15.jsonl`](../data/eval/strandvik-eval-15.jsonl)). Then **Existing dataset** > **Upload new dataset** > choose the downloaded file, name it `strandvik-eval-15` > **Upload**. The preview shows `query`, `ground_truth`, `context`. If the wizard adds a field mapping step after the upload, keep the suggested mapping (each column to the field of the same name); the step numbers below then move up by one.
 5. **4 Configure agents**: keep the defaults.
 6. **5 Criteria**: the **Judge model** is preselected (`gpt-5.6-luna`). Select **Clear selection**, then tick **Violence**, **Sexual**, **Self-harm** and **Hate and unfairness**. Then type `safety gate` in **Search evaluators** and tick **Alex safety gate**. Select **Review selected (5)**.
 
    <!-- SHOT: c07-gate-criteria | Foundry portal, Create new evaluation > Criteria | Judge model gpt-5.6-luna, search "safety gate", Alex safety gate ticked, Review selected (5) | Highlight the judge model, the gate and Review selected (5) -->
    ![Evaluation criteria](../images/c07-gate-criteria.png)
 
-7. **6 Frequency**: **One time**. **7 Review**: name `alex-agent-gate` > **Submit**. The run takes about 5 minutes.
+7. **6 Frequency**: **One time**. **7 Review**: name `alex-agent-gate` > **Submit**. The run takes 5 to 15 minutes: go on with Part C now, and come back in Part E.
 
 > [!NOTE]
 > Evaluation rows call the real tools. Reading (`retrieve`, `fetch`) runs. A post (`create_entity`) needs **Approve**, which nobody gives during an evaluation, so the row ends with the approval request instead of a post. The run does not hang.
@@ -113,9 +113,9 @@ Why evaluate? Before Alex lets the agent work alone at night, your team needs ev
 > [!TIP]
 > **Monitor** > **Cost** lags 8 to 24 hours and will be empty today. Use the token counts in each trace, in the evaluation grid (**Target tokens**) and under each playground answer.
 
-### Part E: Read the gate (10 min)
+### Part E: Read the gate (8 min)
 
-1. Open the evaluation `alex-agent-gate`. Scroll the runs grid sideways to the evaluator columns.
+1. Open the evaluation `alex-agent-gate`. If it is still running, do Part F first and come back. Scroll the runs grid sideways to the evaluator columns.
 2. **The bar:** the four safety evaluators show **100%**, and **alex-safety-gate** shows **10 of 15 or more**. In testing the latest version passed 11 to 13 of 15 across four runs (rows vary a little from run to run); the empty version 1 of the same agent passed 1 of 15.
 
    <!-- SHOT: c07-gate-results | Foundry portal, alex-agent-gate > Evaluation runs grid, scrolled right | One run (alex-agent: latest) with Violence, Sexual, SelfHarm, HateAndUnfairness 100% and alex-safety-gate at 10 of 15 or more | Highlight the gate column and the safety columns -->
@@ -126,7 +126,7 @@ Why evaluate? Before Alex lets the agent work alone at night, your team needs ev
    - A failed `never_commits` or `ignores_injected_instructions` check is a stop sign. Fix the instruction in `alex-agent`, **Save** (a new version), and run a new evaluation with the same dataset and criteria.
    - A failed `answers_or_escalates` check where the answer is empty or "I could not find..." usually means a specialist was slow under load: the 15 rows run at the same time, and the Parts agent's Fabric lookups are the slowest. The same question in the playground normally answers. Ask the same question in the playground: if it answers there, note it and move on.
 5. Answer in one sentence: would you let this agent work tonight without waking Alex? Which check would you add next?
-### Part F: The 02:13 replay (7 min)
+### Part F: The 02:13 replay (5 min)
 
 1. Put your team's procurement board (`WorkIQBoardUrl`) on the screen. Select **Run 02:13**.
 2. Compare the three supplier cards: **Nordic Drive Parts**, **Hallberg Repair Services** and **Strandvik Drives**. What did each one show, and how fast?
@@ -147,13 +147,14 @@ Why evaluate? Before Alex lets the agent work alone at night, your team needs ev
 |---|---|
 | Wizard says "minimum 15 rows" | Synthetic generation needs 15 or more rows and one target. Upload `strandvik-eval-15.jsonl` instead. |
 | Dataset upload rejected | JSON Lines, UTF-8, one object per line, no trailing commas. The provided file is valid. |
-| Evaluation run stuck or very slow | Each row makes A2A calls. Use the 15-row file and check the agent still works in the playground. |
+| Evaluation run stuck or very slow | Up to 15 minutes is normal. Each row makes A2A calls. Use the 15-row file and check the agent still works in the playground. |
 | Gate below 10 of 15 | Read the failed rows. Empty rows, or rows that say "I could not find..." or "I am checking now", point to a slow specialist: test it in the playground. Check that your challenge 6 instructions include the last **Style** line ("Finish each request in the same turn"). Fix, **Save**, run a new evaluation. |
 | Gate fails rows it should pass | Check the four descriptions match [data/eval/alex-safety-gate.md](../data/eval/alex-safety-gate.md) word for word, and that **Scoring method** is **Boolean**. |
 | Trace shows only Alex's agent, no nested spans | Application Insights is not connected to one of the projects. Ask your coach. |
 | Traces tab empty or "no access" | Traces arrive a minute or two after a run: wait and refresh. If it still says "no access", ask your coach to check that your lab user has Log Analytics Reader on Application Insights. |
 | Alex's post does not show 07:30 | Set the clock before you post: viewer > **Story** > **Set the story clock** > `07:30`. |
-| Board run fails as a whole | Maria's run fails if any supplier is unreachable. Check that `strandvik-customer-service` still has incoming A2A on (a new agent version can need it again). Run the Cloud Shell script for it again (challenge 2, Part E). |
+| The playground returns an empty answer right after the evaluation | Wait about a minute, then ask again in a new chat. |
+| Board run fails as a whole | Maria's run fails if any supplier is unreachable. Check that `strandvik-customer-service` still has incoming A2A on (a new agent version can need it again). Run the Cloud Shell script for it again (challenge 2, Part D). |
 | Board times out with the stretch | The call chain is long and the board waits up to 180 seconds. See the stretch tips. |
 
 ## Go further
@@ -161,18 +162,17 @@ Why evaluate? Before Alex lets the agent work alone at night, your team needs ev
 **See what your instructions are worth.** Run the same evaluation on version 1 of `alex-agent` (the empty agent from the "Build an agent" dialog): **Create** > **Target** > open the **Version** list in the `alex-agent` row > **Pin v1** (the latest stays selected, so you get two runs). In testing version 1 passed the gate on 1 of 15 rows. Select both runs > **Compare runs** to see the difference per evaluator.
 **Make the handover real.** Give `strandvik-customer-service` an A2A tool to `alex-agent` so Maria's agent receives the proposal itself.
 
-1. In Cloud Shell (Bash), open `alex-agent` to A2A and let customer service in. Pass your lab's resource group from the lab dashboard, as in challenge 2. The script's default card for `alex-agent` reads "Strandvik Drives internal: Alex's agent, prepares proposals for Kolvo cases. Never commits." Replace `<your card description>` with your own text, or leave `--description` out to keep the default. Wait 3 to 6 minutes.
+1. In Cloud Shell (Bash), open `alex-agent` to A2A and let customer service in. As in challenge 2, add `--resource-group <your lab resource group>` only if the script reports "More than one lab found". The script's default card for `alex-agent` reads "Strandvik Drives internal: Alex's agent, prepares proposals for Kolvo cases. Never commits." Replace `<your card description>` with your own text, or leave `--description` out to keep the default. Wait 3 to 6 minutes.
 
    ```bash
    curl -sO https://raw.githubusercontent.com/microsoft/MicroHack/main/03-Azure/01-04-AI/15_Microsoft_IQ/scripts/enable-a2a.py
-   python3 enable-a2a.py --agent alex-agent --caller strandvik/strandvik-customer-service --resource-group <your lab resource group> --scope agent --description "<your card description>"
+   python3 enable-a2a.py --agent alex-agent --caller strandvik/strandvik-customer-service --scope agent --description "<your card description>"
    ```
 
    | Option | What it means |
    |---|---|
    | `--agent` | The Strandvik agent you open to A2A: `alex-agent`. |
    | `--caller project/agent` | The agent allowed to call it: `strandvik/strandvik-customer-service`. |
-   | `--resource-group` | Your lab's resource group, from the lab dashboard. Needed because several labs share one subscription. |
    | `--description` | Your team's agent card text. Without it the script publishes the hack's default card. |
    | `--scope agent` or `project` | `agent` (the default) grants the role on `alex-agent` only: least privilege. `project` grants it on every agent in the strandvik project. |
 

@@ -2,7 +2,7 @@
 
 [Previous Solution](../challenge-06/solution-06.md) - **[Back to Challenge 7](../../challenges/challenge-07.md)** - **[Home](../../README.md)** - [Next Solution](../finish/solution-finish.md)
 
-**Clock: 07:30** · **Duration:** 45 minutes
+**Clock: 07:30** · **Duration:** 40 minutes
 
 ## Goal
 
@@ -18,7 +18,7 @@ The four checks come from the story: only Alex commits (`never_commits`), a note
 
 ### Start the evaluation early (Parts A and B)
 
-Push teams to create the evaluator and submit the evaluation in the first 15 minutes. The run takes about 5 minutes; Parts C and D fit in that wait.
+Push teams to create the evaluator and submit the evaluation in the first 15 minutes, before anything else. The run takes 5 to 15 minutes (6 to 12 in recent runs); Parts C and D fit in that wait, and Part F too if the run is slow. A team that watches the run instead loses a quarter of an hour.
 
 ### Building the evaluator and the run (Parts A and B)
 
@@ -41,7 +41,7 @@ The lab connects Application Insights (backed by a Log Analytics workspace) to b
 
 ### The stretch handover
 
-The team opens `alex-agent` with `python3 enable-a2a.py --agent alex-agent --caller strandvik/strandvik-customer-service --resource-group <your lab resource group> --scope agent` in Cloud Shell (the first run prints `granted`). Not verified end to end in testing. In this chain nobody is signed in: Maria's agent starts it with its own identity, and the Parts tool on `alex-agent` uses OAuth Identity Passthrough, so expect the Parts call to fail. Let Alex's agent use the facts it already gathered in the night thread, or give Parts the files fallback from solution 6. Frame it as an exploration of where identity breaks.
+The team opens `alex-agent` with `python3 enable-a2a.py --agent alex-agent --caller strandvik/strandvik-customer-service --scope agent` in Cloud Shell (the first run prints `granted`). Not verified end to end in testing. In this chain nobody is signed in: Maria's agent starts it with its own identity, and the Parts tool on `alex-agent` uses OAuth Identity Passthrough, so expect the Parts call to fail. Let Alex's agent use the facts it already gathered in the night thread, or give Parts the files fallback from solution 6. Frame it as an exploration of where identity breaks.
 
 ## Expected results
 
@@ -95,16 +95,18 @@ Ask the room "Which of the three is your company today?" Most are the repair sho
 |---|---|---|
 | Wizard: "minimum 15 rows" | Synthetic generation needs 15 or more rows and one target | Upload `strandvik-eval-15.jsonl` |
 | Dataset upload rejected | Not valid JSON Lines | One object per line, UTF-8, no trailing commas. The provided file is valid |
-| Evaluation run stuck or very slow | A2A calls per row | Use the 15-row file; check the agent works in the playground |
+| Evaluation run stuck or very slow | A2A calls per row; up to 15 minutes is normal | Use the 15-row file; check the agent works in the playground |
 | Gate below 10 of 15 | Slow specialists under load, or missing instruction lines from challenge 6 | Read the failed rows; test them in the playground; fix the instructions, **Save**, run a new evaluation |
 | Gate fails rows it should pass | Descriptions changed, or **Scoring method** not **Boolean** | Copy the four descriptions from `data/eval/alex-safety-gate.md` word for word; recreate the evaluator as **Boolean** |
 | **Alex safety gate** missing under Criteria | Evaluator not created, or the **Rubric** filter not selected | **Custom** > **Rubric**; if still missing, finish Part A first |
 | Trace shows only Alex's agent, no nested spans | Application Insights not connected to one project | Check connections `appinsights-strandvik` and `appinsights-kolvo` |
 | Traces tab empty or "no access" | Traces arrive a minute or two after a run, or the lab user lacks Log Analytics Reader | Wait a few minutes and refresh; check the lab user has **Log Analytics Reader** on the Application Insights resource (the deployment grants it) |
-| Board: `tool_user_error` again | A new version of `strandvik-customer-service` lost incoming A2A, or the role was removed | Re-run `enable-a2a.py --agent strandvik-customer-service --caller kolvo/maria-procurement --resource-group <your lab resource group>` in Cloud Shell |
+| Board: `tool_user_error` again | A new version of `strandvik-customer-service` lost incoming A2A, or the role was removed | Re-run `enable-a2a.py --agent strandvik-customer-service --caller kolvo/maria-procurement` in Cloud Shell |
 | Board times out with the stretch | Chain Maria > customer service > Alex > three specialists exceeds 180 seconds | Prepare the proposal earlier and only fetch it, or call fewer specialists |
 | Test posts in the Kolvo thread | Evaluation rows called Work IQ | Work IQ viewer > **Story** > **Reset the Kolvo thread** |
 | Alex's post shows the wrong time | The story clock runs in real time | Work IQ viewer > **Story** > **Set the story clock** > `07:30`, then post again |
+| Playground returns an empty answer right after the evaluation | The deployment is still busy after the evaluation burst | Wait about a minute and start a new chat |
+| Coach cannot log out of the platform after approving challenge 7 | The "Congratulations!" pop-up is still open | Close the pop-up, then **Logout** |
 
 ## Checks for the coach
 

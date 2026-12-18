@@ -1782,7 +1782,7 @@ region won't fix a shortage there. For regional SKUs, another region may help.
 
    1. OpenTofu state does not survive a rescheduled deployment,
    2. OpenTofu has currently no region-fallback or failure-classification helper.
-  3. A running OpenTofu process cannot be refreshed by the wrapper. With workload identity, a command that outlives its credential can fail with `AADSTS700024` and leave partial resources.
+   3. A running OpenTofu process cannot be refreshed by the wrapper. With workload identity, a command that outlives its credential can fail with `AADSTS700024` and leave partial resources.
 
    If you do use it, **never shell out to `tofu` directly, always use  `Invoke-MhhTofuCommand`**; a bare `tofu` misses the isolated working directory,
   the authentication and the credential refresh. See

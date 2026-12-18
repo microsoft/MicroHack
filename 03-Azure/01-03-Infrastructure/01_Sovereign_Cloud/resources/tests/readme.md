@@ -36,55 +36,18 @@ From this directory, run `Invoke-Pester ./visual-attestation.tests.ps1 -Output D
 
 A fresh Codespace smoke test is still required to validate the devcontainer build, Docker daemon, `confcom` policy generation and Azure deployment together; the mocked tests do not establish end-to-end Codespaces support.
 
-## Participant K3s installation checks
+## Shared Challenge 5/7 platform checks
 
-### Quota-safe deployment retries
+Run `Invoke-Pester ./shared-platform.tests.ps1,./shared-aks.tests.ps1,./global-localbox.tests.ps1 -Output Detailed`.
+These offline tests need no Azure login. They cover:
 
-Run `Invoke-Pester ./quota-reuse.tests.ps1,./shared-aks.tests.ps1,./global-localbox.tests.ps1 -Output Detailed`.
-Shared and participant quota checks reserve only the missing compute for the current
-participants. Discovery uses their stable resource names and ownership tags, reads
-actual K3s VM and AKS scale-set instance power states, and caps credit at the lab's
-one K3s VM and two nodes per pool. Deallocated, missing, unrelated and unconfirmed
-instances receive no credit; desired AKS node counts alone are not allocation evidence.
-Unrelated usage, including LocalBox, remains part of the subscription's used quota.
-Inventory failures stop the deployment rather than masquerading as an empty inventory.
+- **Compute preflight** ([`shared-platform.ps1`](../../labautomation/shared-platform.ps1)): the first offered size with quota wins per pool; skipped candidates report `not offered`, `restricted` (with the reason code) or `quota short` (with available and needed vCPUs); quota used by an earlier pool in the same family counts; the regional vCPU limit applies; only AMD SEV-SNP sizes are proposed for the confidential pool; preferred regions come first and fallbacks stay in the EU/EEA and UK.
+- **Participant isolation inputs:** stable lowercase namespace names, Pod Security baseline, a quota that allows both Challenge 5 LoadBalancers and their node ports, the cross-lab network policy, no privileged pod or host path in any participant manifest, and the node-local attestation agent.
+- **In-cluster setup bundle:** LF-only script, pinned vCluster chart, one namespace and local port per site, every participant listed once, and the attestation agent only in the first batch.
+- **Challenge 5 script** (`shared-aks.tests.ps1`): deploys only into the participant namespace with an explicit context, converts the kubeconfig with `kubelogin`, stops when the participant cannot deploy, accepts any SEV-SNP pool size, and cleans up only named applications.
+- **Event hook** (`global-localbox.tests.ps1`): the shared platform runs once, before LocalBox; its failure still deploys LocalBox and publishes **Shared AKS Status: Not ready**.
 
-Retries preserve the saved subscription region and confidential SKU, even if preferred
-regions are reordered. Conflicting resources, invalid selection tags, or existing labs
-without participant identities stop with an error instead of choosing another region.
-Fresh subscriptions still evaluate the configured candidates and request their full
-aggregate compute requirement. These checks do not repair failed K3s extensions,
-skip Console stages, or change the deployment helper's resource-group fallback behavior.
-
-### Bounded K3s downloads
-
-Run `Invoke-Pester ./k3s-install.tests.ps1 -Output Detailed` on a host with Bash.
-These offline tests execute the actual Bicep-embedded installation script with
-mocked download, installer, service and Kubernetes commands. They cover successful
-installation, checksum/binary download failures, three-attempt exhaustion,
-20/40-second backoff, timeout propagation, stable-version selection across retries,
-installer cleanup, partial/existing installations, delayed node registration,
-API failures and node readiness failures. They do not download or install K3s.
-
-The extension retries each release lookup, installer download and installer
-execution at most three times. Lookup/download attempts have 60-second curl
-limits and 75-second process limits; each installer attempt has a 600-second
-process limit, followed by forced termination after a 15-second grace period if
-needed. The stable channel is resolved once successfully per extension execution,
-then the same version is used for all installer attempts. Upstream checksum
-verification remains enabled. Registration is checked up to 24 times, with
-5-second request limits and 5-second delays, followed by a bounded Ready check.
-Persistent failures remain extension failures. No retry deletes infrastructure.
-
-The 9 November event exercised the bounded installer, but three extensions still
-exhausted their attempts. An unchanged ARM redeployment surfaced the same old
-failure rather than executing the installer again. A separately authorized
-`forceUpdateTag` update triggered new executions; all three then installed on
-attempt 1/3, and service/Ready-node checks passed before the successful Console
-retry. This validates the [targeted recovery workflow](../hosted-events/readme.md#retry-a-failed-install-k3s-extension),
-not a guarantee that automatic retries overcome every download outage. Test
-with the reviewed content revision imported into Console.
-
+The live counterpart is [`test-shared-platform.ps1`](../test-shared-platform.ps1) (see [Shared platform health](#shared-platform-health)). The end-to-end validation for this design (10 December 2026, North Europe, one participant, every pool on `Standard_EC*as_v5` because the validation subscription had no v6 confidential quota) passed all six live health checks, Challenge 5 with an `azure-compliant-cvm` token from the unprivileged UI, and Challenge 7 on both virtual-cluster sites including the edge-only test.
 ## MetalLB preparation checks
 
 Run `Invoke-Pester ./localbox-metallb-recovery.tests.ps1,./localbox-automation.tests.ps1 -Output Detailed`
@@ -591,37 +554,23 @@ Use a group-member kubeconfig to exercise Entra-based access. An explicitly supp
 
 After an intentional scale operation, the manifest must contain the new expected worker count. Preparation defaults to one control-plane node and three workers. Use `-NodeCount` to override the worker count; preparation does not silently scale an existing cluster whose configuration differs.
 
-## Participant lab inventory
+## Shared platform health
 
-Create a local JSON inventory with one entry for every lab to validate. Use the actual successful `sovereign-lab-*` deployment name, not the subscription-level RBAC deployment name. Paths must resolve on the test machine.
-
-```json
-{
-  "Labs": [
-    {
-      "SubscriptionId": "00000000-0000-0000-0000-000000000001",
-      "ResourceGroupName": "rg-your-lab",
-      "DeploymentName": "sovereign-lab-your-successful-deployment",
-      "AksKubeconfig": "C:\\LocalBox\\azure-aks.kubeconfig",
-      "K3sKubeconfig": "C:\\LocalBox\\k3s.kubeconfig"
-    }
-  ]
-}
-```
-
-For manual deployments without retained deployment records, replace `DeploymentName` with an `Outputs` object containing the plain nonsecret output values from [sovereign-lab.bicep](../../labautomation/sovereign-lab.bicep). Missing required outputs fail. The runner does not treat whatever happens to exist as the expected inventory.
+[`test-shared-platform.ps1`](../test-shared-platform.ps1) checks the event's shared Challenge 5/7 cluster from a local checkout. `ControlPlane` reads ARM only: Entra-only AKS with Azure RBAC, the Azure Policy pod security baseline (Deny, `cc-system` excluded), workload identity, Istio, the system and autoscaling general pools, and a tainted Ubuntu AMD SEV-SNP pool. `Full` also needs an organizer kubeconfig (Azure Kubernetes Service RBAC Cluster Admin) converted with `kubelogin convert-kubeconfig --login azurecli`, and checks Ready nodes and system workloads, one ready attestation agent per confidential node behind a node-local Service, and, for every participant namespace, Pod Security baseline, the quota, the network policy and a ready virtual cluster with its kubeconfig secret.
 
 ```powershell
-./test-sovereign-cloud.ps1 -Scope ParticipantLabs -InventoryPath './inventory.json' `
-    -Mode Full -AllowGuestRunCommand -GitHubRef $ref
+az aks get-credentials --subscription '<subscription-id>' --resource-group rg-sovereign-shared `
+    --name '<Shared AKS Cluster>' --file ./shared-aks.yaml
+kubelogin convert-kubeconfig --login azurecli --kubeconfig ./shared-aks.yaml
+./test-shared-platform.ps1 -SubscriptionId '<subscription-id>' -ClusterName '<Shared AKS Cluster>' `
+    -Kubeconfig ./shared-aks.yaml -ParticipantCount 50
 ```
 
-`-AllowGuestRunCommand` permits Azure VM Run Command on the selected K3s VM solely to check K3s service state, DNS and HTTPS egress. This transport is an Azure management action and requires scoped Run Command permission even though the guest commands are read-only. It can create transient Run Command execution artifacts. Without consent, that mandatory Full check fails; it is not silently skipped.
+`-ParticipantCount` also asserts that exactly three lab namespaces exist per participant. Results go to `health-results/shared-platform-health.xml`. Challenge 5 applications, the attestation exchange and Challenge 7 tunnels are participant smoke tests (see the [hosted-event checklist](../hosted-events/readme.md#remaining-event-validation)), not claims of this health check.
 
-Participant baseline checks cover K3s VM power/agent/install/runtime health, two system and two labeled Ubuntu confidential AKS nodes, OIDC/workload identity/Istio and upgrade settings, and private networking/NSG/NAT/Bastion configuration. They no longer require a standalone CVM or custom attestation provider. Challenge 4 ACI/ACR, Challenge 5 applications, Bastion interactive access and actual signed attestation exchanges are participant smoke tests, not claims made by baseline ARM health checks.
+### Legacy participant lab inventory
 
-For both paths together, use `-Scope All`, supply the participant inventory and LocalBox manifest/kubeconfig/Windows credential. Use an operator context authorized for all specified scopes, not a newly broadened managed identity.
-
+`test-sovereign-cloud.ps1 -Scope ParticipantLabs` and `sovereign-lab.health.tests.ps1` check the **per-participant** AKS, K3s VM and Bastion labs of events provisioned before the shared platform. They are kept unchanged because the LocalBox guest package pins them by commit and digest (see [source pins](../hosted-events/readme.md#source-pins-and-upstream-promotion)); retire them together with the next pin update. New events have no such labs; use the shared platform health check instead.
 ## Results
 
 - `health-results/health.xml`: NUnit-format Pester test report with failure detail.
@@ -647,7 +596,7 @@ Use your explicit kubeconfig path instead when testing a dedicated file. Secure 
 
 ```powershell
 Invoke-Pester ./tests/prepare-localbox.tests.ps1 -Output Detailed
-Invoke-Pester ./tests/shared-aks.tests.ps1 -Output Detailed
+Invoke-Pester ./tests/shared-aks.tests.ps1,./tests/shared-platform.tests.ps1 -Output Detailed
 ```
 
-Run from the resources directory. These suites test LocalBox validation/reconciliation and shared-AKS workload targeting, namespace ownership, cleanup safety, pool compatibility and quota contracts. They need no Azure login or infrastructure. Do not run the entire tests folder by default: the two `*.health.tests.ps1` suites require runner-supplied data and live access.
+Run from the resources directory. These suites test LocalBox validation/reconciliation, Challenge 5 workload targeting on the shared cluster, cleanup safety, pool compatibility, and the shared platform's compute preflight and isolation inputs. They need no Azure login or infrastructure. Do not run the entire tests folder by default: the `*.health.tests.ps1` suites require runner-supplied data and live access.

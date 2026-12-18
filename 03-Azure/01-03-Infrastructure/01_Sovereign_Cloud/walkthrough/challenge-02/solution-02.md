@@ -163,8 +163,11 @@ az storage account create \
   -l $LOCATION \
   --sku Standard_GRS \
   --kind StorageV2 \
-  --https-only true
+  --https-only true \
+  --min-tls-version TLS1_2
 ```
+
+> **Note:** Without `--min-tls-version`, the Azure CLI creates the account with **TLS1_0** (the portal defaults to 1.2). Challenge 3 checks this setting.
 
 > **Tip:** Use `--allow-blob-public-access false` and private endpoints when locality and data exfiltration policies apply.
 
@@ -276,7 +279,7 @@ az keyvault key show --vault-name "$KEYVAULT_NAME" --name cmk-storage-rsa-4096 \
   --query key.kid -o tsv
 ```
 
-In the workspace's **Logs** pane, switch to **KQL mode** and run the following, replacing the vault-name placeholder:
+In the workspace's **Logs** pane, switch to **KQL mode** and run the following, replacing the vault-name placeholder. Close the welcome dialog and the **Queries hub** if they open. If a callout offers **Analyze with Agent**, select **Use Query**; if Logs opens as a chat-style **Agent** view, turn the **Agent** toggle off. Then switch the **Simple mode** drop-down to **KQL mode**:
 
 ```kusto
 AzureDiagnostics

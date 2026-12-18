@@ -1,0 +1,53 @@
+{
+  "$comment": "Compute candidates for the shared Challenge 5/7 AKS platform (shared-platform.ps1). Sizes are tried in order per pool; any size offered to the subscription in the region with enough family quota wins. Every confidential size is AMD SEV-SNP and supported for AKS confidential node pools. Regions: the Console preferred locations first, then fallbackLocations (EU/EEA and UK only).",
+  "fallbackLocations": [
+    "swedencentral",
+    "spaincentral",
+    "northeurope",
+    "westeurope",
+    "uksouth",
+    "francecentral",
+    "germanywestcentral",
+    "italynorth",
+    "polandcentral",
+    "norwayeast",
+    "switzerlandnorth"
+  ],
+  "pools": {
+    "system": [
+      { "size": "Standard_D4s_v5", "vcpus": 4 },
+      { "size": "Standard_D4as_v5", "vcpus": 4 },
+      { "size": "Standard_D4ds_v5", "vcpus": 4 },
+      { "size": "Standard_D4s_v6", "vcpus": 4 },
+      { "size": "Standard_D4as_v6", "vcpus": 4 },
+      { "size": "Standard_D4ads_v6", "vcpus": 4 },
+      { "size": "Standard_E2as_v5", "vcpus": 2 },
+      { "size": "Standard_EC2as_v5", "vcpus": 2 },
+      { "size": "Standard_DC2as_v6", "vcpus": 2 }
+    ],
+    "general": [
+      { "size": "Standard_D8s_v5", "vcpus": 8 },
+      { "size": "Standard_D8as_v5", "vcpus": 8 },
+      { "size": "Standard_D8ds_v5", "vcpus": 8 },
+      { "size": "Standard_D8s_v6", "vcpus": 8 },
+      { "size": "Standard_D8as_v6", "vcpus": 8 },
+      { "size": "Standard_D8ads_v6", "vcpus": 8 },
+      { "size": "Standard_E8as_v5", "vcpus": 8 },
+      { "size": "Standard_EC8as_v5", "vcpus": 8 },
+      { "size": "Standard_DC8as_v6", "vcpus": 8 }
+    ],
+    "confidential": [
+      { "size": "Standard_DC8as_v6", "vcpus": 8 },
+      { "size": "Standard_DC8ads_v6", "vcpus": 8 },
+      { "size": "Standard_EC8as_v6", "vcpus": 8 },
+      { "size": "Standard_EC8ads_v6", "vcpus": 8 },
+      { "size": "Standard_DC8as_v5", "vcpus": 8 },
+      { "size": "Standard_DC8ads_v5", "vcpus": 8 },
+      { "size": "Standard_EC8as_v5", "vcpus": 8 },
+      { "size": "Standard_EC8ads_v5", "vcpus": 8 },
+      { "size": "Standard_DC4as_v6", "vcpus": 4 },
+      { "size": "Standard_DC4as_v5", "vcpus": 4 },
+      { "size": "Standard_EC4as_v5", "vcpus": 4 }
+    ]
+  }
+}

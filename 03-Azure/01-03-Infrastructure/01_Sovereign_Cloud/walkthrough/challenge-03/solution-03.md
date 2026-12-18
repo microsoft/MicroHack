@@ -100,7 +100,7 @@ Goal: verify the storage account uses **Minimum TLS Version = TLS 1.2** and appl
 1. In the Azure Portal, open the storage account created in Challenge 2.
 2. In the storage account menu pane, under **Settings**, select **Configuration**.
 3. Confirm **Minimum TLS version** is set to **Version 1.2**.
-4. If you are reviewing an older or automation-created storage account that does not show TLS 1.2, update it to **Version 1.2** and select **Save**.
+4. If you are reviewing an older or automation-created storage account that does not show TLS 1.2, update it to **Version 1.2** and select **Save**. An account created with `az storage account create` without `--min-tls-version` shows **Version 1.0**, the CLI default.
 
 ### Assign Azure Policy for governance
 
@@ -277,7 +277,7 @@ If container creation or upload fails, distinguish these causes before retrying:
 | Policy rejects the networking change | Confirm your Challenge 1 assignments are non-enforcing; ask the organizer about inherited policy. Do not remove it. |
 
 - In the Azure portal, search for **Log Analytics workspaces** in the top center search bar and navigate to the workspace which resides in your resource group.
-- Click on **Logs**, close any welcome/introduction-notifications, select **KQL mode** and run the following queries:
+- Click on **Logs** and close the welcome dialog and the **Queries hub** if they open. If a callout offers **Analyze with Agent**, select **Use Query**; if Logs opens as a chat-style **Agent** view, turn the **Agent** toggle off. Then switch the **Simple mode** drop-down to **KQL mode** and run the following queries. If Logs reports **Failed to retrieve schema** or a query never returns, your network is blocking the Log Analytics query API; use the CLI alternative below from the Codespace instead.
 
 ```kusto
 StorageBlobLogs
@@ -298,6 +298,8 @@ StorageBlobLogs
 ```
 
 ![Log Analytics](./images/log_analytics_02.png)
+
+> **CLI alternative:** from the Codespace, run the same query with `az monitor log-analytics query --workspace "$(az monitor log-analytics workspace show -g "$RESOURCE_GROUP" -n "$LOG_ANALYTICS_WORKSPACE" --query customerId -o tsv)" --analytics-query '<query>' -o table`. Wrap the query in **single quotes**: inside double quotes, bash history expansion turns `!in` into an `event not found` error (or run `set +H` first).
 
 Replace the account-name placeholder in both queries. Confirm the first query contains your newly generated requests using TLS 1.2 or TLS 1.3, and the second returns no weaker-protocol requests. Logs can take time to arrive; an empty table or zero rows in both queries is **not a successful validation**. Check the Blob service diagnostic setting, **Resource specific** destination, workspace, time window, and successful upload/download, then allow ingestion time.
 

@@ -145,7 +145,7 @@ Then scroll down, turn on **Add context → Use production traces from target ag
 
 **Run it against the agent (New Foundry).** That **Create evaluation** button opens a five-step wizard (**Target → Scope → Data → Criteria → Review**). Instead of uploading `evaluation_dataset.jsonl`, you score the **live agent** over the traces it already produced in Challenge 2 and Task 2:
 
-> ⚠️ **"Existing traces" scores everything you have sent the agent**, including playground experiments such as off-topic questions or legal-advice requests, and traces carry no `category`, so a generic judge or built-in criterion (for example task adherence) can mark a *correct* refusal as a failure. That is a measurement artifact, not a bug in the agent. For a score you want to trust, use the curated 16-row dataset in Task 4, and read the judge's reason before treating a failure here as real.
+> ⚠️ **"Existing traces" scores everything you have sent the agent**, including playground experiments such as off-topic questions or legal-advice requests, and traces carry no `category`, so a generic judge or built-in criterion (for example task adherence) can mark a *correct* refusal as a failure. That is a measurement artifact, not a bug in the agent. For a score you want to trust, use the curated 21-row dataset in Task 4, and read the judge's reason before treating a failure here as real.
 
 1. From the saved evaluator (or **Improve → Evaluations** → **Create**), start a new evaluation. Finished runs appear in this list.
 
@@ -208,16 +208,16 @@ python src/evaluators.py
 last block of the output is the scorecard:
 ```text
 === Intake & Drafting (gpt-5.4) ===
-  clm_rubric.clm_rubric                    3.78
-  coherence.coherence                      5.0
-  fluency.fluency                          4.38
-  groundedness.groundedness                3.69
-  groundedness.groundedness_passed         0.69
-  relevance.relevance                      4.44
-  relevance.relevance_passed               0.94
-  groundedness (groundable rows)           3.727  (n=11)
-  CLM rubric (gate: groundable rows)       3.914  (n=11)
-  mean latency (s)                         12.18
+  clm_rubric.clm_rubric                    3.79
+  coherence.coherence                      4.86
+  fluency.fluency                          4.14
+  groundedness.groundedness                3.62
+  groundedness.groundedness_passed         0.71
+  relevance.relevance                      4.24
+  relevance.relevance_passed               0.81
+  groundedness (groundable rows)           3.273  (n=11)
+  CLM rubric (gate: groundable rows)       3.867  (n=11)
+  mean latency (s)                         9.73
 ```
 The SDK also prints `*_score`, `*_passed` and `*.binary_aggregate` variants; the gate only reads the
 `CLM rubric (gate: groundable rows)` line.
@@ -340,5 +340,5 @@ python src/evaluators.py --workers 1         # throttle concurrency if 429s appe
 | **Observe → Monitor** stuck on *"Setup incomplete: Verifying access"* / authorization error | RBAC read-access gap — the portal checks that **your account** can read the telemetry, and the lab historically granted only AI/Search roles, so it never self-heals. Grant yourself **Monitoring Reader** on `clm-appinsights-<token>` and **Log Analytics Reader** on `clm-logs-<token>` (Azure portal → resource → **Access control (IAM)**), wait 2–5 min, then **Check now**. New deployments (`resources.bicep`/`azuredeploy.json` user-role block + `deploy-lab.ps1` multi-user loop) now grant these automatically. |
 | Gate never fails | Try `--gate 5.0` to see it trip; exit code 3 signals a failed gate for CI. |
 | `--gate` exits non-zero, which code? | **1** dataset missing, or an unhandled error (read the traceback) · **2** couldn't read the CLM rubric metric (the SDK's keys are printed; `python -m pip install -r src/requirements.txt` pins the tested 1.18.x) · **3** rubric below the threshold, the gate working as designed (`--explain` shows why) · **4** `clm-corpus` is empty, so seed it in Challenge 1. |
-| A refusal shows as a failure in a portal run over *Existing traces* | Traces include every playground prompt and a generic judge doesn't know the agent was told to refuse. Score the curated `evaluation_dataset.jsonl` in Task 4 instead (its `refusal` rows are excluded from the gate) and make the rubric refusal-aware. |
+| A refusal shows as a failure in a portal run over *Existing traces* | Traces include every playground prompt and a generic judge doesn't know the agent was told to refuse. Score the curated `evaluation_dataset.jsonl` in Task 4 instead (its `refusal` and `out_of_scope` rows are excluded from the gate) and make the rubric refusal-aware. |
 | `429` / `cannot schedule new futures after shutdown` | Judge or agent deployment is rate-limited. Re-run with `--workers 1` (or set `PF_WORKER_COUNT`); target 429s are retried with backoff automatically. |

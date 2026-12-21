@@ -11,7 +11,7 @@ scores each response against weighted, contract-specific dimensions (cite the ri
 clause, flag the deviation, recommend the standard fallback, defer authority to a
 human) — a truer measure of a drafting agent than any single generic metric. The gate
 averages the rubric over the *groundable* rows only (grounded_qa + clause_risk); the
-refusal and tool_call rows are validated by behaviour, so they don't skew it.
+refusal, out_of_scope and tool_call rows are validated by behaviour, so they don't skew it.
 
 Usage:
     python src/evaluators.py                 # evaluate the drafting model (gpt-5.4)

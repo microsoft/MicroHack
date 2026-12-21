@@ -191,7 +191,7 @@ of the challenge, what "done" looks like, where teams get stuck, and the hint to
     `--gate 5.0`) · **4** empty `clm-corpus` index (seed it).
   - *A refusal shows as a failure in the portal run* → the "Existing traces" option scores everything typed into
     the playground, legal-advice tests included, and traces carry no `category`. Point them at the curated
-    `evaluation_dataset.jsonl` (it has `refusal` rows) for any score worth trusting.
+    `evaluation_dataset.jsonl` (it has `refusal` and `out_of_scope` rows) for any score worth trusting.
   - *Bake-off is slow* → it runs the dataset **twice** (once per model). Trim the JSONL while iterating.
 - **Commands worth demoing:** `evaluators.py --bakeoff` and `evaluators.py --gate 5.0` (watch it fail
   on purpose — exit code 3).

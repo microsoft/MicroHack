@@ -11,11 +11,11 @@ If something isn't working as expected, please let your coach know.
 
 > **⏱️ Duration:** ~30 min
 
-> **📋 Prerequisites:**
+> **📋 Prerequisites:** set these up **before the event**. The [before-you-arrive checklist](../docs/before-you-arrive.md) has the install links, and `python src/scripts/preflight.py` verifies everything below:
 > - An **Azure subscription** your lab was provisioned in *(or, if self-hosting, one with rights to create a Foundry project and deploy GPT models)*.
-> - A **GitHub account** (to clone the repo).
+> - **The lab files:** **clone the repo** (needs **Git** and a free **GitHub account**) **or** download and extract the **student ZIP** (no GitHub account or Git needed). Both work; see [Task 1](#task-1--get-the-lab-files-and-set-up-your-environment-7-min).
 > - **VS Code** with the **Python** extension.
-> - Installed locally: **Python 3.11+**, **Git**, the **Azure CLI** (`az`), and the **Azure Developer CLI** (`azd`). *(Node 20+ only for the optional Teams publish in Challenge 4.)*
+> - Installed locally: **Python 3.11+** and the **Azure CLI** (`az`) **2.87.0 or newer**. The **Azure Developer CLI** (`azd`) is only needed if you self-host with `azd up`.
 
 > 🧩 **How to use this challenge:** for a MicroHack event your Azure resources are **provisioned for
 > you** — you just point your `.env` at them (Task 3) and **confirm you understand what got created**:
@@ -31,7 +31,7 @@ If something isn't working as expected, please let your coach know.
 
 ## 🧭 Context
 
-You run everything from a local clone of this repo in **VS Code**, inside a Python **virtual environment** (Python 3.11+, plus the Azure CLI, `azd`, and — optionally — Node). For a MicroHack event the resources below are **already provisioned** into **one
+You run everything from a local copy of the lab files (a clone of this repo, or the extracted student ZIP) in **VS Code**, inside a Python **virtual environment** (Python 3.11+, plus the Azure CLI, and `azd` only if you self-host). For a MicroHack event the resources below are **already provisioned** into **one
 resource group** and their endpoints appear on your **lab dashboard**; you copy them into `.env` in
 Task 3. *(Self-hosting? One **`azd up`** — Bicep in [`infra/`](../labautomation/infra/) — provisions the
 same resource group and autofills `.env`.)*
@@ -131,11 +131,20 @@ text at crawl time); regenerate the PDFs with `python src/scripts/make_corpus_pd
 - [ ] You can sign in to the [Azure Portal](https://portal.azure.com) with the account your lab was provisioned for (or, if self-hosting, one that can **create resources**).
 - [ ] *(Self-hosting only)* Your Azure subscription can deploy **GPT** models (ask your coach if unsure).
 
-### Task 1 · Clone the project and set up your environment (~7 min)
+### Task 1 · Get the lab files and set up your environment (~7 min)
 
-**No fork needed for the main hack (Challenges 1–5)** — the code you run lives in this repo. Clone it, open it in **VS
-Code**, and create a Python **virtual environment** for the dependencies; because you work off the source repo, `git pull`
-always gets the latest fixes. *(The **one exception** is the optional **Challenge 6** CI bonus — it runs in **GitHub Actions**, so it needs **your own fork**; you'll create it there, not now.)*
+**No fork needed for the main hack (Challenges 1–5)** — the code you run lives in this repo. **Get the lab files one of two ways (both are fine; pick one and stick with it):**
+
+| | **Option A: clone the repo** | **Option B: student ZIP** |
+|---|---|---|
+| **Needs** | **Git** and a free **GitHub account** | Nothing extra (no Git, no GitHub account) |
+| **How** | `git clone <repo-url>` (copy the URL from the green **Code** button on the repo page), then `cd` into the folder | Download the **student ZIP** from your coach / the MicroHack platform and **extract** it |
+| **Updating later** | `git pull` | Download the latest ZIP again and copy your `.env` into it |
+
+Then open the folder (the repo root, the one containing `README.md`) in **VS Code** and create a Python **virtual environment** for the dependencies. *(The **one exception** to "no GitHub account" is the optional **Challenge 6** CI bonus — it runs in **GitHub Actions**, so it needs a **GitHub account and your own fork**; you'll create it there, not now.)*
+
+> [!NOTE]
+> Wherever a challenge says **`git pull`** to get the latest fixes, **ZIP users** re-download the latest student ZIP instead (and keep their `.env`).
 
 1. **Clone the repo and open the hack folder** in a **VS Code Terminal** (`` Ctrl+` ``). Every command in
    this hack runs from the hack folder, which the challenges call the **repo root**:
@@ -266,14 +275,18 @@ everything. First pick a region that offers **all three** models — this repo's
 **`swedencentral`** (`gpt-5.4`, `gpt-5.6-sol`, `gpt-5.4-nano`), so use it unless you know another works.
 
 > [!IMPORTANT]
-> **Preflight (30 seconds, saves 10 minutes):** confirm your checkout has the current model pins
+> **Preflight (30 seconds, saves 10 minutes):** confirm your copy of the lab files has the current model pins
 > *before* you provision:
 > ```bash
 > grep -nE "gptOrchestratorVersion|gptMiniModel|gptMiniVersion|gpt56solVersion" labautomation/infra/resources.bicep
 > ```
+> ```powershell
+> Select-String -Path labautomation/infra/resources.bicep -Pattern "gptOrchestratorVersion|gptMiniModel|gptMiniVersion|gpt56solVersion"
+> ```
 > ✅ You should see orchestrator `gpt-5.4` `2026-03-05`, renewal `gpt-5.4-nano` `2026-03-17`, and
-> clause-risk `gpt-5.6-sol` `2026-07-09`. ❌ If you see older values, run `git pull` first — deploying an
-> old template is what triggers `DeploymentModelNotSupported` / `ServiceModelDeprecating`.
+> clause-risk `gpt-5.6-sol` `2026-07-09`. ❌ If you see older values, run `git pull` first (**ZIP users:** re-download
+> the latest student ZIP) — deploying an old template is what triggers `DeploymentModelNotSupported` /
+> `ServiceModelDeprecating`.
 
 ```bash
 cd src                  # azure.yaml (the azd project) lives here
@@ -288,9 +301,15 @@ It provisions for **5–10 minutes**, assigns the RBAC roles the later challenge
 `azd env set DEPLOY_SQL true` (+ `azd env set SQL_ADMIN_PASSWORD '<StrongP@ssw0rd!>'`) or Bing web
 grounding with `azd env set DEPLOY_BING true` before `azd up`.
 
-> **Prefer not to use `azd`?** `LOCATION=swedencentral ./labautomation/deploy.sh` (add `--with-sql` /
-> `--with-bing`; on native **Windows** use `./labautomation/deploy.ps1`) provisions the same
-> resources and writes `.env` too. If it fails with `DeploymentModelNotSupported`, a model/version
+> **Prefer not to use `azd`?** The deploy script provisions the same resources and writes `.env` too
+> (add `--with-sql` / `--with-bing`; in PowerShell `-WithSql` / `-WithBing`):
+> ```bash
+> LOCATION=swedencentral ./labautomation/deploy.sh                 # Linux / macOS / WSL / Cloud Shell
+> ```
+> ```powershell
+> $env:LOCATION = 'swedencentral'; ./labautomation/deploy.ps1      # Windows: needs PowerShell 7+ (run it with `pwsh`)
+> ```
+> If it fails with `DeploymentModelNotSupported`, a model/version
 > isn't offered in your region — see [🛠️ Troubleshooting](#️-troubleshooting).
 
 </details>
@@ -352,17 +371,14 @@ Path B (local-PDF) — it needs no SharePoint, no admin consent, and works in ev
 > It skips SharePoint entirely and extracts the local `src/data/**/*.pdf` corpus straight into the
 > `clm-corpus` index — the **same Foundry IQ grounding** the agents use.
 >
-> 1. **Blank the five `SHAREPOINT_*` values in `.env`** (the fallback triggers when any of the
->    site / app id / secret / tenant is empty). One command does it:
+> 1. **Check `.env`:** `AZURE_SEARCH_ENDPOINT=` must still be set from Task 3. You do **not** need to
+>    edit the `SHAREPOINT_*` values: the `--local` flag in the next step makes the script ignore them
+>    (they're blank by default anyway), so there's no shell-specific command to run.
+> 2. **Seed the corpus** (same command on Windows PowerShell, macOS and Linux):
 >    ```bash
->    sed -i -E 's/^(SHAREPOINT_SITE_URL|SHAREPOINT_APP_ID|SHAREPOINT_APP_SECRET|SHAREPOINT_TENANT_ID)=.*/\1=/' .env
+>    python src/scripts/seed_corpus.py --local
 >    ```
->    (Confirm `AZURE_SEARCH_ENDPOINT=` is still set from Task 3's deploy.)
-> 2. **Seed the corpus:**
->    ```bash
->    python src/scripts/seed_corpus.py
->    ```
->    You should see `· SharePoint settings not set — using the LOCAL-PDF fallback` followed by
+>    You should see `· --local: using the LOCAL-PDF fallback` followed by
 >    `✓ uploaded 14/14 local PDF(s) into 'clm-corpus'`, then confirmations for knowledge source
 >    **`clm-corpus-ks`** and knowledge base **`clm-contracts-kb`**. *(This needs the **Search Index Data
 >    Contributor** role, which provisioning already granted you — if a doc fails, wait a minute for
@@ -631,10 +647,10 @@ Smoke test: ✅ PASS
 
 | Symptom | Fix |
 |---------|-----|
-| `DeploymentModelNotSupported` / `deployment failed` for a model | *(Self-provision path only — provisioned labs don't deploy.)* **First: is your checkout current?** Run the [preflight grep](#task-3--connect-to-your-provisioned-resources) — it must show `gpt-5.4`+`2026-03-05`, `gpt-5.6-sol`+`2026-07-09`, and `gpt-5.4-nano`+`2026-03-17`. If you see `gpt-5.3-chat`, `2026-03-03`, `2025-11-01`, renewal `gpt-5.4-nano` `2025-04-14`, or `gpt-4o-mini`, run `git pull`, then redeploy. **Otherwise** the model **name or version** isn't offered in your region: list what *is* available with `az cognitiveservices model list --location <region> --output table`, then update the model/version in [`infra/resources.bicep`](../labautomation/infra/resources.bicep) (and `labautomation/deploy.sh`). This repo is pre-pinned for `swedencentral`; if you changed regions, switch back or re-pin. |
-| `ServiceModelDeprecating` for `gpt-4o-mini` (or another model) | Your checkout pins a **deprecating model**. The repo now uses `gpt-5.4-nano` `2026-03-17` for the renewal agent — run `git pull`. If you deliberately changed a version, pick a current one from `az cognitiveservices model list --location <region> --output table` (avoid ones with a near/past `deprecation.inference` date). |
-| `Project can only be created under AIServices Kind account with allowProjectManagement set to true` | Fixed in the template (`account.properties.allowProjectManagement: true`). If you hit it, your checkout is behind — run `git pull` and redeploy. |
-| SharePoint: *"Tenant does not have a SPO license"*, or you can't grant the app's Graph **admin consent** (only Global Reader / **"Grant admin consent" greyed out**) | Only happens if you're **not** an admin of the tenant — in your own sandbox tenant the Path A script self-grants consent. If you hit it, it's **not** a failure: use the **local-PDF fallback (Path B)** — leave the `SHAREPOINT_*` values blank in `.env` and run `python src/scripts/seed_corpus.py`. It extracts `src/data/**/*.pdf` and populates `clm-corpus` directly (needs the Search Index Data Contributor role, granted during provisioning) — the **same index** the SharePoint path builds, so Challenges 2–6 are unaffected. See [Task 5, Path B](#task-5--seed-the-corpus). |
+| `DeploymentModelNotSupported` / `deployment failed` for a model | *(Self-provision path only — provisioned labs don't deploy.)* **First: is your checkout current?** Run the [preflight grep](#task-3--connect-to-your-provisioned-resources) — it must show `gpt-5.4`+`2026-03-05`, `gpt-5.6-sol`+`2026-07-09`, and `gpt-5.4-nano`+`2026-03-17`. If you see `gpt-5.3-chat`, `2026-03-03`, `2025-11-01`, renewal `gpt-5.4-nano` `2025-04-14`, or `gpt-4o-mini`, run `git pull` (**ZIP users:** re-download the latest student ZIP), then redeploy. **Otherwise** the model **name or version** isn't offered in your region: list what *is* available with `az cognitiveservices model list --location <region> --output table`, then update the model/version in [`infra/resources.bicep`](../labautomation/infra/resources.bicep) (and `labautomation/deploy.sh`). This repo is pre-pinned for `swedencentral`; if you changed regions, switch back or re-pin. |
+| `ServiceModelDeprecating` for `gpt-4o-mini` (or another model) | Your checkout pins a **deprecating model**. The repo now uses `gpt-5.4-nano` `2026-03-17` for the renewal agent — run `git pull` (ZIP users: re-download the latest student ZIP). If you deliberately changed a version, pick a current one from `az cognitiveservices model list --location <region> --output table` (avoid ones with a near/past `deprecation.inference` date). |
+| `Project can only be created under AIServices Kind account with allowProjectManagement set to true` | Fixed in the template (`account.properties.allowProjectManagement: true`). If you hit it, your checkout is behind — run `git pull` (ZIP users: re-download the latest student ZIP) and redeploy. |
+| SharePoint: *"Tenant does not have a SPO license"*, or you can't grant the app's Graph **admin consent** (only Global Reader / **"Grant admin consent" greyed out**) | Only happens if you're **not** an admin of the tenant — in your own sandbox tenant the Path A script self-grants consent. If you hit it, it's **not** a failure: use the **local-PDF fallback (Path B)** — run `python src/scripts/seed_corpus.py --local` (it ignores any `SHAREPOINT_*` values, so there's nothing to edit in `.env`). It extracts `src/data/**/*.pdf` and populates `clm-corpus` directly (needs the Search Index Data Contributor role, granted during provisioning) — the **same index** the SharePoint path builds, so Challenges 2–6 are unaffected. See [Task 5, Path B](#task-5--seed-the-corpus). |
 | `account project create` unavailable | The CLI project command is preview. Create the project in the **Foundry portal**, then set `AZURE_AI_PROJECT_ENDPOINT` in `.env` manually (Overview → Endpoint). |
 | `az login` doesn't open a browser (headless / remote terminal) | Use `az login --use-device-code`. |
 | Search / quota errors | Ensure the subscription has quota for Basic Search + the model SKUs; request quota if needed. |
@@ -645,7 +661,7 @@ Smoke test: ✅ PASS
 
 ```bash
 # seed_corpus.py is idempotent — safe to re-run
-python src/scripts/seed_corpus.py
+python src/scripts/seed_corpus.py --local     # Path B (default); drop --local only if you use the SharePoint corpus (Path A)
 
 # confirm the index has documents
 az search service show --name <clmsearch****> --resource-group rg-clm-microhack --query name

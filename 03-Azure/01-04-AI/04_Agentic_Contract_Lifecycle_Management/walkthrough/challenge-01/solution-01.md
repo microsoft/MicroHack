@@ -8,7 +8,7 @@ contract corpus the later challenges ground on.
 
 ## Expected end state
 
-- Repo cloned and opened in VS Code, a Python virtual environment (`.venv`) created, and dependencies from `src/requirements.txt` installed.
+- Lab files in place (repo cloned **or** student ZIP extracted) and opened in VS Code, a Python virtual environment (`.venv`) created, and dependencies from `src/requirements.txt` installed.
 - `az login --use-device-code` completed and the target subscription selected.
 - **MicroHack event:** resources are **already provisioned** — you point `.env` at your
   **lab-dashboard** values. **Self-hosting:** one `azd up` (Bicep in
@@ -26,8 +26,8 @@ contract corpus the later challenges ground on.
 
 ## 🛠️ Task-by-task walkthrough
 
-### Task 1 · Clone the project and set up your environment
-No fork for the main hack — the code lives in this repo. Clone it, open it in **VS Code**, then in a terminal at the repo root create a virtual environment and install the dependencies:
+### Task 1 · Get the lab files and set up your environment
+No fork for the main hack — the code lives in this repo. Get the lab files: **clone it** (needs Git + a GitHub account) **or extract the student ZIP** (no Git or GitHub account needed; both are fine). Then open the folder in **VS Code**, and in a terminal at the repo root create a virtual environment and install the dependencies:
 ```bash
 python -m venv .venv
 source .venv/bin/activate             # Windows (PowerShell): .venv\Scripts\Activate.ps1
@@ -79,7 +79,8 @@ The model names + `AZURE_SEARCH_INDEX` (`clm-corpus`) / `AZURE_SEARCH_CONNECTION
 cd src                  # azure.yaml (the azd project) lives here
 azd auth login          # separate from az login above
 azd up                  # env name, subscription, region = Sweden Central (offers all three models)
-# — or the scripted path — LOCATION=swedencentral ./labautomation/deploy.sh   (deploy.ps1 on Windows; from repo root)
+# — or the scripted path — LOCATION=swedencentral ./labautomation/deploy.sh   (from repo root)
+#   Windows (PowerShell 7+):  $env:LOCATION='swedencentral'; ./labautomation/deploy.ps1
 ```
 The `postprovision` hook → [`src/scripts/write_env.py`](../../src/scripts/write_env.py) reads the deployment outputs (`azd env get-values`, or `--deployment` for the ARM path) and writes every env var the agents use — filling constants from a `DEFAULTS` map when an output is absent, so you can skip the manual paste above:
 ```python
@@ -137,10 +138,9 @@ az cognitiveservices account deployment list -g <rg> -n clmfoundry<token> -o tab
 <img src="../../images/challenge-01/steps/08-foundry-deployments.png" alt="Foundry portal Models page, Deployments tab: gpt-5.6-sol, gpt-5.4-nano and gpt-5.4, each Succeeded" width="80%">
 
 ### Task 5 · Seed the corpus
-**Path B (local-PDF) is the default — works in any tenant, no SharePoint, no admin consent.** Blank the `SHAREPOINT_*` values so the fallback triggers, then extract the local PDFs straight into `clm-corpus`:
+**Path B (local-PDF) is the default — works in any tenant, no SharePoint, no admin consent.** The `--local` flag forces the local-PDF fallback and ignores any `SHAREPOINT_*` values (they're blank by default), so there's nothing to edit in `.env` and the command is identical on Windows PowerShell, macOS and Linux. It extracts the local PDFs straight into `clm-corpus`:
 ```bash
-sed -i -E 's/^(SHAREPOINT_SITE_URL|SHAREPOINT_APP_ID|SHAREPOINT_APP_SECRET|SHAREPOINT_TENANT_ID)=.*/\1=/' .env
-python src/scripts/seed_corpus.py          # → "uploaded 14/14 local PDF(s) into 'clm-corpus'"
+python src/scripts/seed_corpus.py --local  # → "uploaded 14/14 local PDF(s) into 'clm-corpus'"
 python src/scripts/seed_sql.py             # optional — only if you deployed Azure SQL
 ```
 
@@ -226,7 +226,7 @@ Smoke test: ✅ PASS
 |------|------|
 | [`labautomation/infra/`](../../labautomation/infra/) | Bicep templates + `azuredeploy.json` for the Foundry project, models, Search, SQL, App Insights |
 | [`labautomation/deploy.sh`](../../labautomation/deploy.sh) · `.ps1` | Scripted provisioning that autofills `.env` |
-| [`src/scripts/seed_corpus.py`](../../src/scripts/seed_corpus.py) | Seeds the `clm-corpus` index — **Path B local-PDF (default)** or SharePoint crawl |
+| [`src/scripts/seed_corpus.py`](../../src/scripts/seed_corpus.py) | Seeds the `clm-corpus` index — **Path B local-PDF (default; `--local` forces it)** or SharePoint crawl |
 | [`src/scripts/setup_sharepoint_corpus.py`](../../src/scripts/setup_sharepoint_corpus.py) | Optional Path A — one-command SharePoint corpus (Entra app + consent + site + upload + index) |
 | [`src/scripts/seed_sql.py`](../../src/scripts/seed_sql.py) | Optional: seeds contract-status rows in Azure SQL |
 | [`src/scripts/smoke_test.py`](../../src/scripts/smoke_test.py) | Gate — confirms each distinct model deployment answers |
@@ -238,5 +238,5 @@ Smoke test: ✅ PASS
 |---------|-------------|
 | A model isn't offered in your region | *(Self-host only — provisioned labs don't deploy.)* Pick a region with `gpt-5.4`, `gpt-5.6-sol`, and `gpt-5.4-nano`; verify in the Foundry model catalog. |
 | `az login` doesn't open a browser (headless / remote terminal) | Use `az login --use-device-code` and paste the code at [microsoft.com/devicelogin](https://microsoft.com/devicelogin). |
-| SharePoint (Path A): *"Tenant does not have a SPO license"* / **"Grant admin consent" greyed out** | You're not a tenant admin — expected. Use **Path B** (blank `SHAREPOINT_*`, run `python src/scripts/seed_corpus.py`); it builds the identical `clm-corpus` index. |
-| Corpus / index empty | Re-run `python src/scripts/seed_corpus.py` (idempotent); if a doc 403s, wait a minute for Search-role propagation and retry. |
+| SharePoint (Path A): *"Tenant does not have a SPO license"* / **"Grant admin consent" greyed out** | You're not a tenant admin — expected. Use **Path B**: `python src/scripts/seed_corpus.py --local`; it builds the identical `clm-corpus` index. |
+| Corpus / index empty | Re-run `python src/scripts/seed_corpus.py --local` (idempotent; omit `--local` only on the SharePoint path); if a doc 403s, wait a minute for Search-role propagation and retry. |

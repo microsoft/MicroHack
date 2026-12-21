@@ -27,6 +27,7 @@ helpers live in [`clm_common/`](clm_common/); every entry-point script adds `src
 | [`safety_eval.py`](safety_eval.py) | Safety evaluation + CLM guardrail gate | 6 |
 | [`data/`](data/) | The CLM corpus + eval datasets (see [`data/README.md`](data/README.md)) | 1 |
 | [`scripts/`](scripts/) | Build-time asset generators (corpus PDFs, banner, icons, diagrams) | — |
+| [`scripts/preflight.py`](scripts/preflight.py) | Pre-event readiness check: Python, Azure CLI (≥ 2.87.0), `az login`, Git, `azd`; standard library only, so it runs before `pip install` (see [`../docs/before-you-arrive.md`](../docs/before-you-arrive.md)) | 1 |
 
 ## Run it
 

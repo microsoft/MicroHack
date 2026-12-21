@@ -113,7 +113,7 @@ text at crawl time); regenerate the PDFs with `python src/scripts/make_corpus_pd
 | `contracts/` | 5 executed contracts (PDF), one per `contracts_seed.json` row | Clause & Risk (C3), tools (C1/C4) |
 | `counterparty_drafts/` | `acme_msa_draft.pdf`, `globex_nda_redline.pdf` — inbound drafts full of red flags | Clause & Risk (C3) |
 | `playbooks/` | `negotiation_playbook.pdf` — fallback positions | Intake & Drafting (C1) |
-| `evaluation/` | `evaluation_dataset.jsonl` — 16 labelled cases | Evaluation (C2) |
+| `evaluation/` | `evaluation_dataset.jsonl` — 21 labelled cases | Evaluation (C2) |
 
 </details>
 

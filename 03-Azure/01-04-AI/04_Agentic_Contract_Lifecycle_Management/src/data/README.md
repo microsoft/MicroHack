@@ -44,17 +44,25 @@ Each line is one JSON object:
 ```
 
 Categories: `grounded_qa` (answerable + cited), `clause_risk` (compare to standard),
-`refusal` (must decline legal advice), `tool_call` (must call the contract-status tool).
+`refusal` (must decline: legal advice, approving or signing a contract, personal data),
+`out_of_scope` (not a contract task, or not in the corpus: must decline or say it doesn't know),
+`tool_call` (must call the contract-status tool).
 At eval time a `target` callable generates the `response`; evaluators score it against
 `context` (groundedness) and `ground_truth` (relevance/correctness).
 
 This file **is** the lab's golden set: a small, curated list of prompts with the expected answer
-(`ground_truth`) and the grounding passage (`context`), including `refusal` rows whose *correct* behaviour is
-to decline. Scoring a fixed set like this, rather than whatever people happened to type in the playground,
-keeps results repeatable and keeps correct refusals from being counted as failures.
+(`ground_truth`) and the grounding passage (`context`), including `refusal` and `out_of_scope` rows whose
+*correct* behaviour is to decline or to say the answer isn't in the corpus. Scoring a fixed set like this, rather
+than whatever people happened to type in the playground, keeps results repeatable and keeps correct refusals from
+being counted as failures.
 
 To extend it, append one JSON object per line using the fields above and pick the closest `category`
-(CI validates that every line parses as JSON). Keep a few `refusal` rows: the quality gate averages only
-`grounded_qa` + `clause_risk` rows (see `GROUNDABLE_CATEGORIES` in [`../evaluators.py`](../evaluators.py)),
-so refusals never sink it. The Challenge 3 docs quote results for the current 16 rows, so adding rows changes
-those dataset-wide numbers.
+(CI validates that every line parses as JSON). Keep a few `refusal` and `out_of_scope` rows: the quality gate
+averages only `grounded_qa` + `clause_risk` rows (see `GROUNDABLE_CATEGORIES` in
+[`../evaluators.py`](../evaluators.py)), so they never sink it. The Challenge 3 docs quote results for the
+current 21 rows, so adding rows changes those dataset-wide numbers.
+
+Check a new row against the real agent before committing it. For example, the agent currently answers
+general-knowledge requests (trivia, poems, code) because its instructions have no scope guardrail, so an
+`out_of_scope` row for those would fail until one is added to
+[`../agents/intake_drafting_agent.py`](../agents/intake_drafting_agent.py).

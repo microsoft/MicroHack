@@ -55,7 +55,7 @@ Observability turns the agent from a black box into something you can **see** an
 | **OpenTelemetry + Azure Monitor Distro** | The open standard for traces/metrics/logs; the Agent Framework emits **spans** per agent run, model call and tool call. [`tracing_setup.py`](../src/tracing_setup.py) calls `configure_azure_monitor(...)`, tags every span with the Foundry project id, and enables content recording **on import** (import it first or content won't be captured). | Turns a multi-step run into an inspectable trace instead of a wall of prints. → [Enable OpenTelemetry](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable) |
 | **Application Insights + Log Analytics** | The Azure Monitor APM service that stores & queries the telemetry (workspace-based, provisioned in Challenge 1); connection string in `APPLICATIONINSIGHTS_CONNECTION_STRING`. Trace views, latency/token metrics, KQL. | The durable sink your traces land in: the data behind the portal's Traces and Monitor views. → [Application Insights](https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview) |
 | **Foundry Observability** (portal **Observe → Traces** + **Observe → Monitor**) | The agent-aware Foundry UI: **Traces** lists every run with agent, duration, tokens and estimated cost and opens a span-by-span trajectory; **Monitor** charts runs, tokens and errors for the project. No KQL required. | The fastest way to *look at* what the agent actually did on a run. → [Observability in Foundry](https://learn.microsoft.com/en-us/azure/foundry/concepts/observability) |
-| **Azure AI Evaluation SDK** (`azure-ai-evaluation`) | [`evaluators.py`](../src/evaluators.py) scores responses with LLM-judged **Groundedness / Relevance / Coherence / Fluency** over the 16-row dataset, plus a domain **`clm_rubric`**. Gate `--gate 3.0` exits 3 if rubric < 3.0; `--bakeoff` compares gpt-5.4 vs -nano. | Tracing shows *what happened*; evaluation shows *how good it was* — and fails a bad build before it ships. → [Evaluation](https://learn.microsoft.com/en-us/azure/foundry/concepts/observability) |
+| **Azure AI Evaluation SDK** (`azure-ai-evaluation`) | [`evaluators.py`](../src/evaluators.py) scores responses with LLM-judged **Groundedness / Relevance / Coherence / Fluency** over the 21-row dataset, plus a domain **`clm_rubric`**. Gate `--gate 3.0` exits 3 if rubric < 3.0; `--bakeoff` compares gpt-5.4 vs -nano. | Tracing shows *what happened*; evaluation shows *how good it was* — and fails a bad build before it ships. → [Evaluation](https://learn.microsoft.com/en-us/azure/foundry/concepts/observability) |
 
 ## ✅ Tasks
 
@@ -163,11 +163,11 @@ thing in the portal — no code — so a non-engineer can own the quality bar.
 4. Review the dimensions and weights, keep or set the **pass threshold**, and **Save evaluator**.
 
 > [!TIP]
-> **Make the rubric refusal-aware.** Some dataset rows (`category: refusal`) are *correct* only when the agent
-> **declines**, for example a request for legal advice. In the rubric dimension that covers the legal-advice
-> boundary, state that a brief refusal pointing to qualified counsel is the **correct** answer and earns full
-> marks, and that grounding and citation dimensions don't apply to a refusal. Otherwise a generic judge can
-> mark the agent *down* for doing exactly what its instructions say.
+> **Make the rubric refusal-aware.** Some dataset rows (`category: refusal` or `out_of_scope`) are *correct* only
+> when the agent **declines**, for example a request for legal advice or for something outside its role. In the
+> rubric dimension that covers the legal-advice boundary, state that a brief refusal pointing to qualified counsel
+> is the **correct** answer and earns full marks, and that grounding and citation dimensions don't apply to a
+> refusal. Otherwise a generic judge can mark the agent *down* for doing exactly what its instructions say.
 
 **Run it against the agent (New Foundry, no dataset upload).** To score the **live agent**
 over its recent traces instead of a static file, use the **Evaluations** hub:
@@ -177,7 +177,7 @@ over its recent traces instead of a static file, use the **Evaluations** hub:
 > off-topic questions or requests for legal advice. Unlike the curated dataset, traces carry no `category`
 > to tell the judge that a refusal was the right answer, so a generic judge or built-in criterion (for example
 > **task adherence**) can mark a *correct* refusal as a failure. That is a measurement artifact, not a bug in
-> your agent. For a score you want to trust, use the curated 16-row dataset in Task 4, and read the judge's
+> your agent. For a score you want to trust, use the curated 21-row dataset in Task 4, and read the judge's
 > **reason** (**View details**) before treating a failure here as real.
 
 1. **Improve → Evaluations** → **Evaluations** tab → **Create** (top-right), or **Create
@@ -205,14 +205,14 @@ Docs: [Rubric evaluators](https://learn.microsoft.com/azure/foundry/concepts/eva
 ### Task 4 · Run the evaluation (~10 min)
 
 💻 **Code · your terminal.** This runs the *same* `clm_rubric` you built in the portal in Task 3 — now
-over the full 16-row dataset from code.
+over the full 21-row dataset from code.
 
-Run it over the 16-row dataset (`src/data/evaluation/evaluation_dataset.jsonl`):
+Run it over the 21-row dataset (`src/data/evaluation/evaluation_dataset.jsonl`):
 ```bash
 python src/evaluators.py
 ```
 You'll get a scorecard for the gpt-5.4 drafting agent. Each dataset row is a traced agent run too:
-after a few minutes **Observe → Traces** lists 16 runs under the agent `eval-intake-gpt-5.4`.
+after a few minutes **Observe → Traces** lists 21 runs under the agent `eval-intake-gpt-5.4`.
 
 > 💡 The four LLM judges run concurrently. If you hit `429` rate-limits on a
 > shared judge deployment, lower the batch concurrency (defaults to `2`):
@@ -225,24 +225,24 @@ The run takes a few minutes and logs a per-evaluator *Run Summary* first; the sc
 block:
 ```text
 === Intake & Drafting (gpt-5.4) ===
-  clm_rubric.clm_rubric                    3.78
-  coherence.coherence                      5.0
-  fluency.fluency                          4.38
-  groundedness.groundedness                3.69
-  groundedness.groundedness_passed         0.69
-  relevance.relevance                      4.44
-  relevance.relevance_passed               0.94
-  groundedness (groundable rows)           3.727  (n=11)
-  CLM rubric (gate: groundable rows)       3.914  (n=11)
-  mean latency (s)                         12.18
+  clm_rubric.clm_rubric                    3.79
+  coherence.coherence                      4.86
+  fluency.fluency                          4.14
+  groundedness.groundedness                3.62
+  groundedness.groundedness_passed         0.71
+  relevance.relevance                      4.24
+  relevance.relevance_passed               0.81
+  groundedness (groundable rows)           3.273  (n=11)
+  CLM rubric (gate: groundable rows)       3.867  (n=11)
+  mean latency (s)                         9.73
 ```
 *(The scorecard also prints `*_score`, `*_passed` and `*.binary_aggregate` variants of each metric.)*
 
 > ℹ️ The four generic judges (`groundedness`, `relevance`, `coherence`, `fluency`) are
-> dataset-wide means over **all 16** rows. **`clm_rubric`** is the domain rubric you built in
+> dataset-wide means over **all 21** rows. **`clm_rubric`** is the domain rubric you built in
 > Task 3. The two **`… (groundable rows)`** lines average only the `grounded_qa` +
-> `clause_risk` rows — where the correct answer is drawn from the corpus. The 3
-> `refusal` + 2 `tool_call` rows are graded by *behaviour*, so they're excluded there —
+> `clause_risk` rows — where the correct answer is drawn from the corpus. The 6
+> `refusal`, 2 `out_of_scope` and 2 `tool_call` rows are graded by *behaviour*, so they're excluded there —
 > and the **quality gate uses the `CLM rubric (gate: groundable rows)` number**.
 
 > 📸 **What you'll see:** the scorecard as the last block of the run.
@@ -336,10 +336,10 @@ Quality gate: CLM rubric=3.8 (groundable rows) threshold=5.0
 | **Observe → Monitor** stuck on *"Setup incomplete: Verifying access"* (or an authorization error) | This is an **RBAC read-access gap**, not an ingestion delay — it never self-heals, so it "stays like this for a while." The connection exists, but the portal separately checks whether **your signed-in account** can *read* the telemetry, and the lab historically granted only AI/Search roles. **Fix:** in the **Azure portal**, open **`clm-appinsights-<token>`** → **Access control (IAM)** → **Add role assignment** → **Monitoring Reader** → your account; then open the workspace **`clm-logs-<token>`** (App Insights here is workspace-based, so trace/dependency data lives there) → **IAM** → **Log Analytics Reader** → your account. Wait 2–5 min for propagation, then click **Check now**. *(Optional: the greyed-out "Estimated cost" tile needs **Cost Management Reader** on the subscription.)* New deployments grant these automatically. |
 | Evaluator auth error | The judge is an **Azure OpenAI** deployment. Set `AZURE_OPENAI_ENDPOINT`/`AZURE_OPENAI_DEPLOYMENT` (or rely on the derived project endpoint + AAD). |
 | Gate can't read the `clm_rubric` (or `groundedness`) key (exit code **2**) | The gate prints the keys the SDK returned (`Metric keys returned by the SDK: […]`). SDK versions name a metric `<metric>` or `<metric>.<metric>` (e.g. `clm_rubric.clm_rubric`), so first make sure you run the tested **1.18.x** (`python -m pip install -r src/requirements.txt` pins it) and re-run. If the printed list has no `clm_rubric` entry at all, scroll up for evaluator errors (auth or `429`s), fix those or add `--workers 1`, and re-run. |
-| `ImportError: Blocked import of regex / defusedxml / … from current working directory …` when running `evaluators.py` (or `safety_eval.py` / `red_team.py`) | This is **NLTK's import guard** (`nltk/inisec.py`, pulled in by `azure-ai-evaluation`), *not* an eval error — it fires before any row is scored. It blocks its helper libs (`regex`, `defusedxml`, …) whenever they resolve to a path **inside the current working directory**, and because the hack's virtualenv lives **inside the repo** (`./.venv`) every site-package counts as "inside cwd". **`-P` / `PYTHONSAFEPATH` do _not_ help** — the guard checks `Path.cwd()`, not `sys.path`. `git pull` the latest scripts (ZIP users: re-download the latest student ZIP): they now pre-import the eval SDK from a throwaway temp directory, so the guard is bypassed automatically. If you can't pull, just run from **any directory outside the repo**, e.g. `cd /tmp && python <path-to-the-hack-folder>/src/evaluators.py` (the scripts resolve their data/paths absolutely, so a different cwd is safe). |
-| Gate fails at `--gate 3.0` with a low score (e.g. `CLM rubric=2.0`) | **Diagnose, don't guess.** **(1)** Confirm `clm-corpus` actually has documents: Azure portal → your Search service → **Indexes → `clm-corpus`** (check the document count), or run `python src/kb_setup.py`. A score near 2.0 almost always means the index is **empty or not connected**, so the agent can't cite the right clauses — re-run Challenge 1 seeding (`src/scripts/seed_corpus.py`). **(2)** If it *is* seeded but the score is still under the bar, run **`python src/evaluators.py --explain`** — it prints each groundable row's **CLM rubric + groundedness score** and the LLM judge's own reason, so you can see exactly which rows fall short and why. The gate already excludes `refusal`/`tool_call` rows, so a low number means the **groundable** rows (grounded_qa + clause_risk) are underperforming. |
+| `ImportError: Blocked import of regex / defusedxml / … from current working directory …` when running `evaluators.py` (or `safety_eval.py` / `red_team.py`) | This is **NLTK's import guard** (`nltk/inisec.py`, pulled in by `azure-ai-evaluation`), *not* an eval error — it fires before any row is scored. It blocks its helper libs (`regex`, `defusedxml`, …) whenever they resolve to a path **inside the current working directory**, and because the hack's virtualenv lives **inside the repo** (`./.venv`) every site-package counts as "inside cwd". **`-P` / `PYTHONSAFEPATH` do _not_ help** — the guard checks `Path.cwd()`, not `sys.path`. `git pull` the latest scripts (ZIP users: re-download the latest student ZIP): they now pre-import the eval SDK from a throwaway temp directory, so the guard is bypassed automatically. If you can't pull, just run from **any directory outside the repo**, e.g. bash: `cd /tmp && python <path-to-the-hack-folder>/src/evaluators.py`, PowerShell: `cd $env:TEMP; python <path-to-the-hack-folder>\src\evaluators.py` (the scripts resolve their data/paths absolutely, so a different cwd is safe). |
+| Gate fails at `--gate 3.0` with a low score (e.g. `CLM rubric=2.0`) | **Diagnose, don't guess.** **(1)** Confirm `clm-corpus` actually has documents: Azure portal → your Search service → **Indexes → `clm-corpus`** (check the document count), or run `python src/kb_setup.py`. A score near 2.0 almost always means the index is **empty or not connected**, so the agent can't cite the right clauses — re-run Challenge 1 seeding (`src/scripts/seed_corpus.py`). **(2)** If it *is* seeded but the score is still under the bar, run **`python src/evaluators.py --explain`** — it prints each groundable row's **CLM rubric + groundedness score** and the LLM judge's own reason, so you can see exactly which rows fall short and why. The gate already excludes the `refusal`, `out_of_scope` and `tool_call` rows, so a low number means the **groundable** rows (grounded_qa + clause_risk) are underperforming. |
 | `--gate` exits with a non-zero code, which one? | The exit code tells you why: **1** = the dataset file is missing, *or* an unhandled error (read the Python traceback above it; usually auth or `.env`, see *Evaluator auth error*); **2** = the gate couldn't read the CLM rubric metric (the SDK's key names are printed, see the *can't read the `clm_rubric` key* row); **3** = the rubric is **below your threshold**, so the gate did its job (see the low-score row above); **4** = the `clm-corpus` index is **empty**, so seed it (Challenge 1) and re-run. A deliberate `--gate 5.0` is *supposed* to exit 3. If you're stuck, send your coach the last 15 lines of output. |
-| A refusal (e.g. legal advice) shows as a **failure** in a portal evaluation of *Existing traces* | Traces include every playground prompt, and a generic judge doesn't know the agent was *told* to refuse. Use the curated 16-row dataset in Task 4 for the numbers that matter (its `refusal` rows are excluded from the gate for exactly this reason), and make the rubric refusal-aware, see the tip in Task 3. |
+| A refusal (e.g. legal advice) shows as a **failure** in a portal evaluation of *Existing traces* | Traces include every playground prompt, and a generic judge doesn't know the agent was *told* to refuse. Use the curated 21-row dataset in Task 4 for the numbers that matter (its `refusal` and `out_of_scope` rows are excluded from the gate for exactly this reason), and make the rubric refusal-aware, see the tip in Task 3. |
 | `429` rate-limits / `cannot schedule new futures after shutdown` | The judge/agent deployment is throttled. Re-run with `--workers 1` (or set `PF_WORKER_COUNT`); the target auto-retries 429s with backoff, so a slower run still completes. |
 | Bake-off is slow | It runs the dataset twice (once per model). Trim the JSONL while iterating. |
 

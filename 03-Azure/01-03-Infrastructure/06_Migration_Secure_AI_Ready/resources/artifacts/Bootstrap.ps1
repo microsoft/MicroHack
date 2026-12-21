@@ -160,9 +160,25 @@ function Initialize-LabDataDisk {
         throw "Expected exactly one non-system data disk; found $($dataDisks.Count). No disk was changed."
     }
     $disk = $dataDisks[0]
-    $scsiDisks = @(Get-CimInstance -ClassName Win32_DiskDrive -Filter "Index = $($disk.Number)")
-    if ($scsiDisks.Count -ne 1 -or $null -eq $scsiDisks[0].SCSILogicalUnit -or $scsiDisks[0].SCSILogicalUnit -ne 0) {
+    $diskDrives = @(Get-CimInstance -ClassName Win32_DiskDrive -Filter "Index = $($disk.Number)")
+    if ($diskDrives.Count -ne 1) {
         throw "Cannot identify disk $($disk.Number) as the expected LUN 0 data disk. No disk was changed."
+    }
+    $drive = $diskDrives[0]
+    $guestLun = 0
+    if ($disk.BusType -eq 'NVMe') {
+        # Azure Premium SSD v2 reports the Ultra model.
+        if (([string]$drive.Model).Trim() -notin @('Virtual_Disk NVMe Premium', 'Virtual_Disk NVMe Ultra')) {
+            throw "Disk $($disk.Number) is not an Azure remote NVMe data disk (model '$($drive.Model)'). No disk was changed."
+        }
+        # Windows reports Azure remote NVMe LUNs as the Azure LUN plus one.
+        $guestLun = 1
+    }
+    elseif ($disk.BusType -ne 'SCSI') {
+        throw "Disk $($disk.Number) uses unsupported bus type '$($disk.BusType)'. No disk was changed."
+    }
+    if ($null -eq $drive.SCSILogicalUnit -or $drive.SCSILogicalUnit -ne $guestLun) {
+        throw "Cannot identify disk $($disk.Number) as Azure LUN 0 (bus '$($disk.BusType)', Windows LUN '$($drive.SCSILogicalUnit)', expected '$guestLun'). No disk was changed."
     }
 
     $volumes = @(Get-Volume | Where-Object DriveLetter -eq 'F')

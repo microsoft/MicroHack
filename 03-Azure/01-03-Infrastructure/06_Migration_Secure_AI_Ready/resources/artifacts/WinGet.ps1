@@ -36,7 +36,8 @@ function Install-LabPSResource {
         }
     }
     if (-not (& $matchingModule)) {
-        Install-PSResource -Name $Name -Version $Version -Prerelease:($parts.Count -eq 2) `
+        Write-Host "Installing required module $Name $Version from PSGallery."
+        Install-PSResource -Name $Name -Version $Version -Repository PSGallery -Prerelease:($parts.Count -eq 2) `
             -Scope AllUsers -Quiet -AcceptLicense -TrustRepository -ErrorAction Stop
         if (-not (& $matchingModule)) { throw "Required module $Name $Version was not installed." }
     }

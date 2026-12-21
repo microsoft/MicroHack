@@ -22,11 +22,17 @@ Per lab, `main.bicep` deploys:
 
 No VMs and no Fabric capacity are used.
 
-Before deploying, `deploy-lab.ps1` reads the model quota of each preferred region
-(the CognitiveServices `usages` API). It sizes each model as
-`min(desired, floor(free / labs still to deploy))`. If a region cannot give a model its
-minimum, the script skips that region and tries the next one. Capacity, quota and
-unsupported-region errors during the deployment also move to the next region. A rerun keeps
-the capacity a lab already has.
+`deploy-lab.ps1` makes one `Invoke-MhhDeploymentWithRegionFallback` call for all preferred
+regions, with fixed capacity tiers as variations: 150K/100K TPM, then 100K/60K, then 50K/30K
+(chat/embedding). For each region it checks the model catalog and quota with
+`Get-MhhFoundryModelCapacity` and offers only the tiers that currently fit; a region that
+cannot fit the last tier is skipped. If a deployment fails on capacity or quota, the helper
+tries the next tier, then the next region. The template takes its region from the resource
+group, so a fallback really moves the lab.
+
+The stable deployment name `lab` makes reruns safe: a lab that deployed is returned as is,
+and a failed or interrupted run is retried in place first. A resource group that has
+resources but no `lab` deployment (for example a lab created by an older version of this
+script) is not touched; the run stops instead.
 
 The lab is designed for `labsPerSubscription` = 5. It has not been load-tested beyond that.

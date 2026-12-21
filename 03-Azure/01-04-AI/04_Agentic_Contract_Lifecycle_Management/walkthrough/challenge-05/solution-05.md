@@ -66,7 +66,7 @@ Select **Publish** → **Teams & Microsoft 365 Copilot** (provisions an **Azure 
 
 **Can't find the agent in Teams (after direct publish):**
 - Check **Apps → Your agents** in Teams.
-- Wait 1–2 minutes for it to appear after publishing.
+- Wait 1–2 minutes for it to appear after publishing, then refresh or fully restart Teams.
 - Verify publishing completed successfully in the Foundry portal.
 
 **Can't upload the app (manual / Download & customize):**
@@ -75,7 +75,7 @@ Select **Publish** → **Teams & Microsoft 365 Copilot** (provisions an **Azure 
 - Verify the icons are the correct sizes (**192×192** and **32×32**).
 
 **Agent doesn't respond:**
-- Wait ~30 s after installation for the bot to initialize.
+- Wait ~30 s after installation for the bot to initialize, then refresh or fully restart Teams and send the message again. A first message that fails right after publishing is usually timing, not a broken deployment.
 - Confirm the **Azure Bot Service** was created (shown during publishing).
 - Test the agent in the Foundry **Playground** first.
 
@@ -96,7 +96,7 @@ Select **Publish** → **Teams & Microsoft 365 Copilot** (provisions an **Azure 
 
 | Symptom | Cause / fix |
 |---------|-------------|
-| Published, but "nothing in Teams" | Publish with **Individual scope → Submit**, then look under **Apps → Your agents** (wait 1–2 min). If direct publish 400s, use **Download & customize** and sideload the zip. |
+| Published, but "nothing in Teams" | Publish with **Individual scope → Submit**, then look under **Apps → Your agents** (wait 1–2 min, then refresh or restart Teams). If direct publish 400s, use **Download & customize** and sideload the zip. |
 | Can't sideload the Teams app | Many corp tenants block sideloading — use a coach-provided tenant. |
 | App ID collision on re-publish | Delete the stale Azure Bot from the earlier attempt, then re-publish (Foundry provisions a fresh one). |
 | `Microsoft.BotService` errors / **`MissingSubscriptionRegistration`** (409) on the bot dropdown | The provider isn't registered on the **subscription**. The lab's shared deploy hook (`shared-deploy-lab.ps1`) registers it once per subscription before the labs; if it's still missing, a **subscription Owner** runs once (subscription-wide): `az provider register --namespace Microsoft.BotService`. In an RG-scoped lab the participant (RG-Owner) can't self-register — ask the coach / lab admin. Wait for `Registered` (~1–2 min), then reopen the publish dialog. |

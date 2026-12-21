@@ -18,7 +18,7 @@ tips. Participants never see this file; it's for the people running the room.
 >   [before-you-arrive checklist](before-you-arrive.md) ahead and have teams run
 >   `python src/scripts/preflight.py`. After that: region/model availability, Container Apps capacity (Ch4),
 >   RBAC propagation (retry first), and Teams sideload rights + publish timing (Ch5).
-> - **Tech talk:** the deck is long; see [Tech talk: keep it to what the lab uses](#tech-talk-keep-it-to-what-the-lab-uses).
+> - **Tech talk:** the deck ships trimmed to 49 visible slides for a 60-minute slot; see [Tech talk: keep it to what the lab uses](#tech-talk-keep-it-to-what-the-lab-uses).
 
 ---
 
@@ -88,22 +88,39 @@ team is 20+ min behind at a checkpoint, hand them a hint (below) rather than let
 
 ### Tech talk: keep it to what the lab uses
 
-`docs/marketing/TechTalk_ContractLifecycleManagement.pptx` has **128 slides (23 hidden by default, so 105
-visible)** for a 60-minute slot (about 35 seconds a slide). The facilitators at the last event found it
-overwhelming and repetitive, suggested cutting about half, and ended up running a shorter, interactive session
-instead. Aim for **~45 to 50 visible slides**:
+`docs/marketing/TechTalk_ContractLifecycleManagement.pptx` now ships **trimmed for a 60-minute slot: 49 of its
+128 slides are visible and 79 are hidden** (about 70 seconds a slide, instead of 105 visible slides at about 35
+seconds). The facilitators at the last event found the full deck overwhelming and repetitive, suggested cutting
+about half, and ended up running a shorter, interactive session instead.
 
-- **Hide, don't delete** (Slide Sorter → right-click → *Hide Slide*) so the master stays intact.
-- **Open with the CLM story.** The use-case slides ("Today's Use Case" → "What does our agentic CLM workflow look
-  like?") don't start until slide 119; move them up front or open with them.
-- **Introduce agents in a few slides, not 13.** Slides 14 to 26 run from automation → agentic → components →
-  evolution → orchestration → harness. Keep what Ch2 to Ch4 need (what an agent is, tools, orchestration) and cut the rest.
-- **Drop duplicates and leftovers:** slides 5/6 and 7/8 repeat the same title (likely animation builds, so keep one of
-  each), and slide 107 is an unfinished *"Click to edit Master title style"* placeholder.
-- **Follow the lab's order:** Foundry control plane → models → tools & MCP → Foundry IQ → hosting & publishing →
-  tracing & evaluation → the lab environment and challenges. Skip what the lab doesn't touch (e.g. Work IQ,
-  Voice Live, model leaderboards, the agent optimizer).
-- Slide numbers refer to the deck as of this commit. If the deck is maintained centrally, make the cut there too.
+Nothing was deleted, so the master is intact. In Slide Sorter, select a slide and use right-click → *Hide Slide*
+to toggle it. The visible slides follow the lab's order:
+
+| Section | Visible slides |
+|---|---|
+| Introduction and the business problem | 1, 2, 4, 6, 8, 9 |
+| Agentic AI and agent patterns (what an agent is, tools, orchestration) | 15, 17, 19, 23, 25 |
+| Build: platform, code first, models | 28, 29, 35, 36, 40, 42, 43, 46, 47 |
+| Build: tools and MCP, Foundry IQ, orchestration | 53, 56, 58, 63, 70, 71, 77, 85 |
+| Deploy and publish | 87, 90, 91 |
+| Operate: observability, guardrails, evaluation | 92, 93, 94, 99, 101, 103, 104, 108, 109, 110 |
+| Recap and today's use case (CLM) | 116, 119, 120, 121, 122, 125, 126, 128 |
+
+What was hidden, and why:
+
+- **Duplicates and leftovers:** the earlier builds of repeated slides (for example 5 and 7), and slide 107, an
+  unfinished *"Click to edit Master title style"* placeholder.
+- **Theory and statistics** (slides 10 to 14, 16, 18, 20 to 22, 24, 26, 27): Ch2 to Ch4 only need what an agent
+  is, tools and orchestration.
+- **What the lab doesn't touch:** Work IQ (64 to 69), Voice Live, Bing grounding, memory, the model router and
+  leaderboards, the agent optimizer, and the closing marketing slides (117, 118).
+- Two slides that were already hidden but match the lab are **visible again:** 58 (host your own MCP server on
+  Azure Container Apps, Ch4) and 77 (Foundry IQ in Foundry Agent Service, Ch2).
+
+**Tips:** the CLM use case (slide 119 onward) comes last and leads straight into the lab. To open with it instead,
+start the show at slide 119 or drag the *Today's Use Case* section to the front in Slide Sorter. Before the
+event, replace the speaker and date placeholders on slide 1. The previous version of the deck, with 105 visible
+slides, is in the repo history.
 
 ---
 

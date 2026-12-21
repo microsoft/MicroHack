@@ -227,6 +227,41 @@ else {
 }
 Write-Host "Arc and Azure IoT Operations control-plane region: $arcControlPlaneLocation"
 
+# Updates a lab that already exists, in its own region, with a plain incremental deployment. Unlike
+# Invoke-MhhDeploymentWithRegionFallback in the platform's MicrohackJobRunner 1.9.0, it never deletes the
+# resource group when an attempt fails, so a transient error on a rerun cannot wipe a working lab.
+# It returns the helper's LocationUsed and Outputs fields.
+# TODO: once the platform image ships the helper's -DeploymentName parameter (a safe in-place rerun), call
+# the helper with a stable -DeploymentName instead and remove this function.
+function Invoke-LabInPlaceDeployment {
+    param(
+        [Parameter(Mandatory = $true)][string]$ResourceGroupName,
+        [Parameter(Mandatory = $true)][string]$Location,
+        [Parameter(Mandatory = $true)][string]$TemplateFile,
+        [Parameter(Mandatory = $true)][hashtable]$TemplateParameterObject,
+        [Parameter(Mandatory = $true)][string]$Name
+    )
+    $lastError = ''
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
+        try {
+            $result = New-AzResourceGroupDeployment -Name $Name -ResourceGroupName $ResourceGroupName -Mode Incremental `
+                -TemplateFile $TemplateFile -TemplateParameterObject $TemplateParameterObject -ErrorAction Stop
+            if ($result.ProvisioningState -eq 'Succeeded') {
+                $outputs = @{}
+                if ($result.Outputs) { foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value } }
+                return [pscustomobject]@{ Success = $true; LocationUsed = $Location; DeploymentName = $Name; Outputs = $outputs; DeploymentResult = $result }
+            }
+            $lastError = "deployment '$Name' ended in state '$($result.ProvisioningState)'"
+        }
+        catch { $lastError = $_.Exception.Message }
+        if ($attempt -eq 1) {
+            Write-Warning "Updating the lab in '$Location' failed; retrying once in place in 60 seconds. $lastError"
+            Start-Sleep -Seconds 60
+        }
+    }
+    throw "This lab could not be updated in '$Location'. Its resources were kept; re-run the deployment. Last error: $lastError"
+}
 # Round 1 deploys the first usable size of every region, with region fallback. If every region fails
 # (for example AllocationFailed), the next round tries the next usable size in each region.
 $deploymentResult = $null
@@ -238,22 +273,29 @@ for ($round = 0; $null -eq $deploymentResult; $round++) {
     foreach ($region in $roundRegions) { $vmSizeByLocation[$region] = $sizesByRegion[$region][$round] }
     Write-Host "Edge host size per region (round $($round + 1)): $(($roundRegions | ForEach-Object { "$_=$($vmSizeByLocation[$_])" }) -join ', ')"
     Update-MhhToken | Out-Null
+    $templateParameters = @{
+        edgeProfile         = 'fast-k3s'
+        adminUsername       = $adminUsername
+        adminPasswordOrKey  = $adminPassword
+        authType            = 'password'
+        deployBastion       = $true
+        participantObjectId = $participantObjectId
+        vmSizeByLocation    = $vmSizeByLocation
+        arcControlPlaneLocation = $arcControlPlaneLocation
+    }
     try {
-        $deploymentResult = Invoke-MhhDeploymentWithRegionFallback `
-            -PreferredLocations    $roundRegions `
-            -ResourceGroupName     $effectiveResourceGroup `
-            -RgOwnerEntraObjectIds $AllowedEntraUserIds `
-            -TemplateFile          $templatePath `
-            -TemplateParameterObject @{
-                edgeProfile         = 'fast-k3s'
-                adminUsername       = $adminUsername
-                adminPasswordOrKey  = $adminPassword
-                authType            = 'password'
-                deployBastion       = $true
-                participantObjectId = $participantObjectId
-                vmSizeByLocation    = $vmSizeByLocation
-                arcControlPlaneLocation = $arcControlPlaneLocation
-            }
+        $deploymentResult = if ($existingVm) {
+            Invoke-LabInPlaceDeployment -ResourceGroupName $effectiveResourceGroup -Location $existingVm.Location `
+                -TemplateFile $templatePath -TemplateParameterObject $templateParameters -Name 'edgeai'
+        }
+        else {
+            Invoke-MhhDeploymentWithRegionFallback `
+                -PreferredLocations    $roundRegions `
+                -ResourceGroupName     $effectiveResourceGroup `
+                -RgOwnerEntraObjectIds $AllowedEntraUserIds `
+                -TemplateFile          $templatePath `
+                -TemplateParameterObject $templateParameters
+        }
     }
     catch {
         if ("$($_.Exception.Message)" -notmatch 'RegionFallbackExhausted') { throw }

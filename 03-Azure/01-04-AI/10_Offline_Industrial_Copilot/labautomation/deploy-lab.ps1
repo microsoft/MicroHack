@@ -121,6 +121,7 @@ function Get-LabVmSizesForRegion {
 $regionsToTry = @($PreferredLocation | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
 
 $sizesByRegion = [ordered]@{}
+$existingLabRegion = $null
 if($deployVm) {
     # A rerun keeps the size and the region of a VM that already exists, so the lab is not resized under the participant.
     # Only that region is tried: in any other region the helper would recreate the resource group.
@@ -134,6 +135,7 @@ if($deployVm) {
             Where-Object { $_.Name -eq "vm-oic-$($resourceSuffix.Substring(0, 8))" } | Select-Object -First 1
     }
     if($existingVm) {
+        $existingLabRegion = $existingVm.Location
         $regionsToTry = @($existingVm.Location)
     }
     foreach($region in $regionsToTry) {
@@ -158,9 +160,53 @@ if($deployVm) {
         throw "No preferred region ($($regionsToTry -join ', ')) offers one of $($vmSizeCandidates -join ', ') with 8 free vCPUs of quota. Set `$deployVm = `$false if participants bring their own laptops."
     }
 } else {
+    # Without a VM, the Machine Learning workspace marks an existing lab, which stays in its region.
+    $workspaceRead = Invoke-AzRestMethod -Method GET -Path "/subscriptions/$SubscriptionId/resourceGroups/$effectiveResourceGroup/providers/Microsoft.MachineLearningServices/workspaces/mlw-oic-${resourceSuffix}?api-version=2024-04-01"
+    if($workspaceRead.StatusCode -notin 200, 404) {
+        throw "Could not check whether this lab already exists (HTTP $($workspaceRead.StatusCode)); nothing was changed, re-run."
+    }
+    if($workspaceRead.StatusCode -eq 200) {
+        $existingLabRegion = (($workspaceRead.Content | ConvertFrom-Json).location -replace ' ', '').ToLowerInvariant()
+        $regionsToTry = @($existingLabRegion)
+    }
     foreach($region in $regionsToTry) { $sizesByRegion[$region] = @("") }
 }
 
+# Updates a lab that already exists, in its own region, with a plain incremental deployment. Unlike
+# Invoke-MhhDeploymentWithRegionFallback in the platform's MicrohackJobRunner 1.9.0, it never deletes the
+# resource group when an attempt fails, so a transient error on a rerun cannot wipe a working lab.
+# It returns the helper's LocationUsed and Outputs fields.
+# TODO: once the platform image ships the helper's -DeploymentName parameter (a safe in-place rerun), call
+# the helper with a stable -DeploymentName instead and remove this function.
+function Invoke-LabInPlaceDeployment {
+    param(
+        [Parameter(Mandatory = $true)][string]$ResourceGroupName,
+        [Parameter(Mandatory = $true)][string]$Location,
+        [Parameter(Mandatory = $true)][string]$TemplateFile,
+        [Parameter(Mandatory = $true)][hashtable]$TemplateParameterObject,
+        [Parameter(Mandatory = $true)][string]$Name
+    )
+    $lastError = ''
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
+        try {
+            $result = New-AzResourceGroupDeployment -Name $Name -ResourceGroupName $ResourceGroupName -Mode Incremental `
+                -TemplateFile $TemplateFile -TemplateParameterObject $TemplateParameterObject -ErrorAction Stop
+            if ($result.ProvisioningState -eq 'Succeeded') {
+                $outputs = @{}
+                if ($result.Outputs) { foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value } }
+                return [pscustomobject]@{ Success = $true; LocationUsed = $Location; DeploymentName = $Name; Outputs = $outputs; DeploymentResult = $result }
+            }
+            $lastError = "deployment '$Name' ended in state '$($result.ProvisioningState)'"
+        }
+        catch { $lastError = $_.Exception.Message }
+        if ($attempt -eq 1) {
+            Write-Warning "Updating the lab in '$Location' failed; retrying once in place in 60 seconds. $lastError"
+            Start-Sleep -Seconds 60
+        }
+    }
+    throw "This lab could not be updated in '$Location'. Its resources were kept; re-run the deployment. Last error: $lastError"
+}
 # Round 1 deploys the first usable size of every region, with region fallback. If every region fails
 # (for example AllocationFailed), the next round tries the next usable size in each region.
 $deployment = $null
@@ -176,13 +222,18 @@ for($round = 0; $null -eq $deployment; $round++) {
     $templateParameters.vmSizeByLocation = $vmSizeByLocation
     Update-MhhToken | Out-Null
     try {
-        $deployment = Invoke-MhhDeploymentWithRegionFallback `
-            -PreferredLocations $roundRegions `
-            -ResourceGroupName $effectiveResourceGroup `
-            -RgOwnerEntraObjectIds $AllowedEntraUserIds `
-            -Tag @{ CostControl = "Ignore"; SecurityControl = "Ignore" } `
-            -TemplateFile $template `
-            -TemplateParameterObject $templateParameters
+        $deployment = if($existingLabRegion) {
+            Invoke-LabInPlaceDeployment -ResourceGroupName $effectiveResourceGroup -Location $existingLabRegion `
+                -TemplateFile $template -TemplateParameterObject $templateParameters -Name 'oic'
+        } else {
+            Invoke-MhhDeploymentWithRegionFallback `
+                -PreferredLocations $roundRegions `
+                -ResourceGroupName $effectiveResourceGroup `
+                -RgOwnerEntraObjectIds $AllowedEntraUserIds `
+                -Tag @{ CostControl = "Ignore"; SecurityControl = "Ignore" } `
+                -TemplateFile $template `
+                -TemplateParameterObject $templateParameters
+        }
     } catch {
         if("$($_.Exception.Message)" -notmatch "RegionFallbackExhausted") { throw }
         Write-Warning "Every region failed with the VM sizes of round $($round + 1). Trying the next size in each region."

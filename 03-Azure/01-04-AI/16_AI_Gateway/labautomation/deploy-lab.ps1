@@ -163,6 +163,41 @@ $rgRegion = $existingRegion
 if (-not $rgRegion) { $rgRegion = (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue).Location }
 $regionsToTry = @($regionPlans.Keys | Where-Object { $_ -eq $rgRegion }) + @($regionPlans.Keys | Where-Object { $_ -ne $rgRegion })
 
+# Updates a lab that already exists, in its own region, with a plain incremental deployment. Unlike
+# Invoke-MhhDeploymentWithRegionFallback in the platform's MicrohackJobRunner 1.9.0, it never deletes the
+# resource group when an attempt fails, so a transient error on a rerun cannot wipe a working lab.
+# It returns the helper's LocationUsed and Outputs fields.
+# TODO: once the platform image ships the helper's -DeploymentName parameter (a safe in-place rerun), call
+# the helper with a stable -DeploymentName instead and remove this function.
+function Invoke-LabInPlaceDeployment {
+    param(
+        [Parameter(Mandatory = $true)][string]$ResourceGroupName,
+        [Parameter(Mandatory = $true)][string]$Location,
+        [Parameter(Mandatory = $true)][string]$TemplateFile,
+        [Parameter(Mandatory = $true)][hashtable]$TemplateParameterObject,
+        [Parameter(Mandatory = $true)][string]$Name
+    )
+    $lastError = ''
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
+        try {
+            $result = New-AzResourceGroupDeployment -Name $Name -ResourceGroupName $ResourceGroupName -Mode Incremental `
+                -TemplateFile $TemplateFile -TemplateParameterObject $TemplateParameterObject -ErrorAction Stop
+            if ($result.ProvisioningState -eq 'Succeeded') {
+                $outputs = @{}
+                if ($result.Outputs) { foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value } }
+                return [pscustomobject]@{ Success = $true; LocationUsed = $Location; DeploymentName = $Name; Outputs = $outputs; DeploymentResult = $result }
+            }
+            $lastError = "deployment '$Name' ended in state '$($result.ProvisioningState)'"
+        }
+        catch { $lastError = $_.Exception.Message }
+        if ($attempt -eq 1) {
+            Write-Warning "Updating the lab in '$Location' failed; retrying once in place in 60 seconds. $lastError"
+            Start-Sleep -Seconds 60
+        }
+    }
+    throw "This lab could not be updated in '$Location'. Its resources were kept; re-run the deployment. Last error: $lastError"
+}
 # One helper call per region, each with the capacities sized for that region. A region the helper gives up on
 # (RegionFallbackExhausted) moves on to the next one; any other error stops the deployment.
 $deployment = $null
@@ -171,18 +206,26 @@ foreach ($region in $regionsToTry) {
     Write-Host "Deploying in '$region' with capacities (K TPM): $(($capacities.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', ')"
     Update-MhhToken | Out-Null
     try {
-        $deployment = Invoke-MhhDeploymentWithRegionFallback `
-            -PreferredLocations      @($region) `
-            -ResourceGroupName       $ResourceGroupName `
-            -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
-            -TemplateFile            (Join-Path $PSScriptRoot 'main.bicep') `
-            -TemplateParameterObject @{
-                suffix          = $suffix
-                userObjectId    = $AllowedEntraUserIds[0]
-                sourceBaseUrl   = $sourceBaseUrl
-                modelCapacities = $capacities
-            } `
-            -DeploymentNamePrefix    'lab'
+        $templateFile = Join-Path $PSScriptRoot 'main.bicep'
+        $templateParameters = @{
+            suffix          = $suffix
+            userObjectId    = $AllowedEntraUserIds[0]
+            sourceBaseUrl   = $sourceBaseUrl
+            modelCapacities = $capacities
+        }
+        $deployment = if ($existingRegion) {
+            Invoke-LabInPlaceDeployment -ResourceGroupName $ResourceGroupName -Location $region `
+                -TemplateFile $templateFile -TemplateParameterObject $templateParameters -Name 'lab'
+        }
+        else {
+            Invoke-MhhDeploymentWithRegionFallback `
+                -PreferredLocations      @($region) `
+                -ResourceGroupName       $ResourceGroupName `
+                -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
+                -TemplateFile            $templateFile `
+                -TemplateParameterObject $templateParameters `
+                -DeploymentNamePrefix    'lab'
+        }
         break
     }
     catch {

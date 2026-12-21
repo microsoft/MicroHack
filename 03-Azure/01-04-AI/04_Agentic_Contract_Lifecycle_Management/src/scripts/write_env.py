@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -44,9 +45,14 @@ DEFAULTS = {
 
 def _run(cmd: list[str], cwd: Path = REPO_ROOT) -> str:
     """Run a command (default cwd = repo root), exiting with a friendly message on error."""
+    # On Windows `az` is az.cmd, which subprocess cannot find from a bare "az";
+    # shutil.which applies PATHEXT, so resolve the executable first.
+    exe = shutil.which(cmd[0])
+    if not exe:
+        sys.exit(f"✗ {cmd[0]} not found on PATH.")
     try:
         proc = subprocess.run(
-            cmd,
+            [exe, *cmd[1:]],
             cwd=cwd,
             capture_output=True,
             text=True,

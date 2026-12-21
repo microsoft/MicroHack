@@ -1,0 +1,45 @@
+/* Presenter console layout (assets/presenter.js). Only applies in the ?presenter window. */
+
+html.wow-presenter, html.wow-presenter body { background: #0B0E13 !important; }
+html.wow-presenter .reveal { position: fixed !important; left: 16px; top: 84px; width: 54vw !important; height: calc(54vw * 0.5625) !important;
+  border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); }
+
+.pc { --say-size: 26px; --ok: #3DDC84; --warn: #FFB547; --over: #FF5A5F; --ink: #EDF2F7; --muted: #9AA4B2; --line: rgba(255, 255, 255, 0.12);
+  position: fixed; inset: 0; pointer-events: none; color: var(--ink); font: 16px/1.4 "Segoe UI", system-ui, sans-serif; }
+.pc > * { pointer-events: auto; }
+.pc h2, .pc h3, .pc p { margin: 0; }
+.pc h3 { font: 600 12px ui-monospace, Consolas, monospace; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+
+.pc-top { position: absolute; left: 16px; right: 16px; top: 12px; height: 60px; display: flex; align-items: center; gap: 24px; }
+.pc-where { display: flex; flex-direction: column; min-width: 220px; }
+.pc-chapter { font: 600 12px ui-monospace, Consolas, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: var(--warn); }
+.pc-pos { color: var(--muted); font-size: 14px; }
+.pc-timers { display: flex; gap: 12px; }
+.pc-t { display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: baseline; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); border-left: 4px solid var(--ok); background: rgba(255, 255, 255, 0.03); }
+.pc-t .pc-l { grid-column: 1 / -1; font: 600 11px ui-monospace, Consolas, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.pc-t b { font: 700 24px "Cascadia Mono", Consolas, ui-monospace, monospace; font-variant-numeric: tabular-nums; color: var(--ok); }
+.pc-t small { color: var(--muted); font-size: 13px; }
+.pc-t.warn { border-left-color: var(--warn); } .pc-t.warn b { color: var(--warn); }
+.pc-t.over { border-left-color: var(--over); } .pc-t.over b { color: var(--over); }
+.pc-stopped .pc-t b { opacity: 0.6; }
+.pc-buttons { margin-left: auto; display: flex; gap: 6px; }
+.pc-buttons button { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #151A22; color: var(--ink); font: 500 13px system-ui, sans-serif; cursor: pointer; }
+.pc-buttons button:hover, .pc-buttons button:focus-visible { border-color: var(--warn); outline: 2px solid var(--warn); outline-offset: 2px; }
+.pc-buttons button[aria-pressed="true"] { background: var(--over); border-color: var(--over); color: #111; }
+
+.pc-side { position: absolute; left: calc(54vw + 32px); right: 16px; top: 84px; bottom: 16px; display: flex; flex-direction: column; gap: 12px; }
+.pc-now, .pc-room, .pc-say, .pc-next { padding: 14px 18px; border: 1px solid var(--line); border-radius: 10px; background: #11161E; }
+.pc-title { font: 700 26px "Segoe UI", system-ui, sans-serif; }
+.pc-shows { margin-top: 4px !important; color: var(--muted); }
+.pc-room { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, #11161E); }
+.pc-room h3 { color: var(--warn); }
+.pc-room p { font-size: 20px; font-weight: 600; }
+.pc-say { flex: 1; min-height: 0; overflow: auto; }
+.pc-say-text { font-size: var(--say-size); line-height: 1.45; white-space: pre-wrap; }
+.pc-next { position: absolute; left: 16px; width: calc(54vw - 38px); top: calc(54vw * 0.5625 + 100px); }
+.pc-next p { font-size: 18px; color: var(--ink); }
+.pc-black { position: absolute; left: 16px; width: calc(54vw - 38px); bottom: 16px; padding: 10px 14px; border-radius: 8px; background: var(--over); color: #111; font-weight: 600; }
+.pc [hidden] { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) { .pc * { transition: none !important; animation: none !important; } }
+@media print { .pc { display: none !important; } }

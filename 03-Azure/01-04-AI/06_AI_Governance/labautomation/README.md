@@ -18,7 +18,7 @@ Adapted from the Citadel workshop (`azd up`), the lab deploys:
 | **Event Hub** | Event streaming for usage pipeline |
 | **Key Vault** | Hub secrets (API keys, Foundry credentials) |
 | **Storage Account** | Logic App workflow state |
-| **Logic App** | Usage ingestion workflow (if deployed) |
+| **Logic App (Standard)** | Usage ingestion: Event Hub → Cosmos DB (`ai-usage-container`, `pii-usage-container`); workflows in `logicapp/` are zip-deployed by `deploy-lab.ps1` |
 
 ### Spoke Resources (Folded into Same RG)
 | Resource | Purpose |
@@ -242,7 +242,7 @@ The platform injects `Get-MhhStableHash` and pre-creates the resource group, so
 
 ```powershell
 # Requires: az login + Connect-AzAccount to the test subscription,
-# and the Az.Accounts / Az.Resources modules installed.
+# and the Az.Accounts / Az.Resources / Az.Websites modules installed (Az.Websites publishes the Logic App workflows).
 ./run-local.ps1 -SubscriptionId <sub> -ResourceGroupName <rg> `
     -Location swedencentral -AllowedEntraUserIds <your-object-id>
 ```

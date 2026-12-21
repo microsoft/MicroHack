@@ -1,10 +1,10 @@
 # Challenge 5 - Govern MCP Servers
 
-[Previous challenge](solution-04.md) | **[Home](../README.md)** | [Next challenge](solution-06.md)
+[Previous challenge](../challenge-04/solution-04.md) | **[Home](../../README.md)** | [Next challenge](../challenge-06/solution-06.md)
 
 ## 🎯 Objective
 
-Introduce the **AI Gateway tier (preview)** for MCP access, generate an MCP interface from the Fraud Alert Manager API, build an **Alert Manager Agent**, and run alert creation in parallel with report generation.
+Put MCP access behind **Azure AI Gateway**, generate an MCP interface from the Fraud Alert Manager API, build an **Alert Manager Agent**, and run alert creation in parallel with report generation.
 
 ## 🧭 Context and Background
 
@@ -18,7 +18,7 @@ flowchart LR
 	ALERT --> AMCP[Fraud Alert Manager MCP]
 	AMCP --> API[Fraud Alert Manager API]
 
-	ORCH[Hosted orchestration] --> GATEWAY[AI Gateway tier]
+	ORCH[Hosted orchestration] --> GATEWAY[Azure AI Gateway]
 	GATEWAY --> FMCP[Financial Evidence MCP]
 	GATEWAY --> AMCP
 ```
@@ -35,63 +35,51 @@ source hackenv
 
 ### 1. Deploy the AI Gateway
 
-An **AI Gateway** is a centralized control point for securing and managing MCP traffic between AI agents and external services. It routes requests and responses through a governance layer that can enforce authentication, authorization, rate limiting, and other policies. This helps protect sensitive information, support compliance, and provide observability into AI-driven workflows.
-
-In Azure, API Management provides the AI Gateway. In this lab, you will deploy a dedicated API Management instance using the preview `AIGateway` SKU, then route MCP calls through this centralized governance layer.
+**Azure AI Gateway** is a centralized control point for securing and managing traffic between AI agents and models or tools. It routes requests through a governance layer that can enforce authentication, rate limits and other policies, and it gives you one place to observe AI traffic. Each gateway includes 10,000 free requests per month, which is plenty for this lab.
 
 #### Create the Gateway
 
-During the preview, you can create the `AIGateway` SKU through the **AI Gateway portal**, but not through the public Azure CLI or ARM REST API.
+Install the `aigateway` Azure CLI extension in the Codespace terminal, then create a gateway in your lab resource group and save it as the default for the next commands. A new gateway is ready in about a minute and a half.
 
-Open the [AI Gateway portal](https://ai.gateway.azure.com/) and sign in with the lab account. Create a new AI Gateway with these settings:
+```bash
+curl -fsSL https://aka.ms/aigateway-cli-install | bash
+az aig version
 
-- **Name**: enter a globally unique name
-- **Subscription**: the lab subscription
-- **Region**: `swedencentral`
-- **Resource group**: the existing lab resource group
-- **Enable managed identity**
+GW="aigw-fraud-$RANDOM"
+az aig create --resource-group "$rg" --name "$GW" --location swedencentral
+az configure --defaults group="$rg" aigateway="$GW"
+```
 
-![AI Gateway deployment screenshot](../../challenges/images/ai-gateway-deployment.png)
+Create a runtime API key for your agents and keep it in a variable:
+
+```bash
+az aig api-key create --name lab --display-name "Lab key" --state active
+gatewayApiKey=$(az aig api-key list-secrets --name lab --query primaryKey -o tsv)
+gatewayHost=$(az aig show --query properties.frontend.defaultHostname -o tsv)
+echo "https://$gatewayHost"
+```
+
+> **Portal alternative:** open the [AI Gateway portal](https://ai.gateway.azure.com/), sign in with the lab account and create the gateway in the lab subscription and resource group, in `swedencentral`. The portal also shows your runtime keys.
 
 ### 2. Proxy the Financial Evidence MCP
 
-The **AI Gateway** can proxy existing Model Context Protocol (MCP) servers. This applies access, authentication, and rate-limiting policies at the gateway without requiring changes to the MCP implementation.
+The **AI Gateway** can proxy existing Model Context Protocol (MCP) servers. This applies access, authentication and rate-limiting policies at the gateway without changing the MCP implementation.
 
-Next, onboard the existing `financial evidence` MCP to the AI Gateway. In the **AI Gateway** portal, open the **MCP servers** section and select **Add MCP server**:
+Register the existing Financial Evidence MCP with the gateway. The gateway calls the Function App with its system key, so the key stays in the gateway and never reaches the agent:
 
-![Add MCP server in the AI Gateway portal](../../challenges/images/add-mcp-server-in-ai-gateway-portal.png)
+```bash
+az aig mcp create --name financial-evidence-mcp \
+  --url "$financialEvidenceMcpEndpoint" \
+  --credentials "{\"type\":\"header\",\"headers\":{\"x-functions-key\":[\"$financialEvidenceMcpSystemKey\"]}}"
 
-The portal supports three backend types:
+az aig mcp show --name financial-evidence-mcp --query "properties.gatewayEndpoints[0].url" -o tsv
+```
 
-![Supported backend types in the AI Gateway portal](../../challenges/images/supported-backend-types-in-ai-gateway-portal.png)
+The last command prints the gateway URL of the MCP, in the form `https://<gateway-host>/default/toolservers/financial-evidence-mcp/mcp`. Callers authenticate with the runtime key in an `api-key` header.
 
-Select **MCP server**, then provide the details required to connect to the existing Financial Evidence MCP:
+You can test it in the **AI Gateway** portal: open **MCP servers**, select `financial-evidence-mcp`, then **Use** > **Try it** > **List tools**. Run **Get Bank Information** with bank ID `0121` and check that the bank details come back.
 
-- **Backend Name**: A friendly name for the MCP server, for instance, `financial-evidence-mcp`.
-- **URL**: The URL of the existing `financial evidence` MCP server. Use the value returned by `echo "$financialEvidenceMcpEndpoint"`
-- **Authentication**: set **API Key**, with:
-  - **Header Name**: `x-functions-key`
-  - **Value:** Use the value returned by `echo "$financialEvidenceMcpSystemKey"`.
-
-Select **Next**, validate the configuration, and select **Create** to add the MCP server to the **AI Gateway**.
-
-You can now test the MCP from the **AI Gateway**. Select **Use**:
-
-![Test the MCP from the AI Gateway](../../challenges/images/test-mcp-from-ai-gateway.png)
-
-Select the **Try it** tab, then select **List tools**. You should see all tools exposed by the Financial Evidence MCP:
-
-![List tools in the financial evidence MCP](../../challenges/images/list-tools-in-financial-evidence-mcp.png)
-
-Select the **Get Bank Information** operation, enter `0121` as the bank ID, and select **Run tool**:
-
-![Run Get Bank Information tool in the financial evidence MCP](../../challenges/images/run-get-bank-information-tool-in-financial-evidence-mcp.png)
-
-The result should display information for bank ID `0121`. Expand the `data` element to view the details:
-
-![View detailed bank information in the financial evidence MCP](../../challenges/images/view-detailed-bank-information-in-financial-evidence-mcp.png)
-
-You can now interact with the Financial Evidence MCP through the **AI Gateway**. Next, configure `EvidenceEnrichmentAgent` to use it.
+> The gateway prefixes each tool with the MCP server name, for example `financial-evidence-mcp_get_bank_information`. Agents still pick the right tools; the instructions do not need to change.
 
 #### Update the EvidenceEnrichmentAgent Configuration
 
@@ -99,12 +87,12 @@ Return to the **Microsoft Foundry** portal. Under **Build**, select **Agents**, 
 
 ![Remove existing tool from the EvidenceEnrichmentAgent](../../challenges/images/remove-existing-tool-from-evidenceenrichmentagent.png)
 
-Select **Save**, then open the **Tools** menu on the left side of the page.
+Select **Save**, then select **Tools** in the left navigation. The page opens on **Toolboxes**; select the **Tools** tab to see the `financial-evidence-mcp` connection.
 
 Select the `financial-evidence-mcp` tool and update its URL and authentication:
 
-- **Remote MCP Server endpoint**: Use the Financial Evidence MCP URL exposed through the **AI Gateway**.
-- **Credential**: Set the header name to `api-key` and use an existing key from your **AI Gateway** configuration.
+- **Remote MCP Server endpoint**: the gateway URL of `financial-evidence-mcp` from the previous step.
+- **Credential**: set the header name to `api-key` and the value to the runtime key (`echo "$gatewayApiKey"`).
 
 Then select **Update**.
 
@@ -122,42 +110,31 @@ Under the `EvidenceEnrichmentAgent` **Tools** section, verify that the `financia
 
 Test the agent and inspect its traces to verify that it uses `financial-evidence-mcp` through the **AI Gateway**.
 
-To explore additional gateway policies, open the **Policies** section for `financial-evidence-mcp`. Because the **AI Gateway** is in preview, some MCP features, including the **Monitoring** tab, may still be unavailable.
+To explore additional gateway policies, open **Policies** for `financial-evidence-mcp` in the **AI Gateway** portal, or list them with `az aig policy list`.
 
 
 ### 3. Generate an MCP from the Fraud Alert Manager API
 
-The **AI Gateway** can also expose an existing API as an MCP, bringing agent integration and policy management to APIs that were not originally designed as MCP servers.
+The **AI Gateway** can also expose an existing API as an MCP, bringing agent integration and policy management to APIs that were not designed as MCP servers.
 
-For this scenario, the Fraud Alert Manager API manages financial alerts so that operational users can review them and take action. A simple web interface is also available for validation.
-
-First, retrieve the API endpoint so that the AI Gateway can read its OpenAPI specification. The API runs on **Azure Container Apps**:
+The Fraud Alert Manager API manages financial alerts so that operational users can review them and act on them. It runs on **Azure Container Apps** and publishes an OpenAPI specification. Create an MCP server from that specification:
 
 ```bash
 endpoint=$(az containerapp show --name alert-manager --resource-group $rg --query properties.configuration.ingress.fqdn -o tsv)
-echo "https://$endpoint/openapi.json"
+
+az aig mcp create --name alert-manager-mcp \
+  --endpoints "[{\"kind\":\"openApi\",\"namespace\":\"alert-manager-mcp\",\"openApi\":{\"specSource\":{\"type\":\"url\",\"url\":\"https://$endpoint/openapi.json\"}}}]"
+
+az aig mcp show --name alert-manager-mcp --query "properties.gatewayEndpoints[0].url" -o tsv
 ```
-Copy the URL; you will use it to configure the MCP in the **AI Gateway**.
 
-Return to **MCP servers** in the **AI Gateway** portal. Follow the previous process using a different backend.
+The lab API needs no authentication of its own. The gateway generates one tool per API operation: `create_alert`, `list_alerts`, `get_alert`, `replace_alert`, `patch_alert`, `delete_alert` and `health`.
 
-Select **Add MCP server**, choose **OpenAPI Specification**, and complete the form with the following details:
+> **Portal alternative:** in the **AI Gateway** portal open **MCP servers** > **Add MCP server**, choose **OpenAPI Specification**, select **Fetch from URL**, paste `https://<alert-manager endpoint>/openapi.json` and set **Authentication** to **None**.
 
-- **Name**: Provide a name for the MCP server, e.g., `alert-manager-mcp`.
-- **Spec source**: Select **Fetch from URL**
-- **Spec URL**: Paste the URL you obtained from the previous step.
-- **Authentication**: Select **None** because the lab API does not require authentication.
+Try the new MCP server in the **AI Gateway** playground, for example by listing the existing alerts.
 
-![Add MCP server](../../challenges/images/add-mcp-server-from-api.png)
-
-Select **Next**, validate the configuration, and select **Create** to add the MCP server.
-
-Explore the new MCP server in the **AI Gateway** playground. For example, list the existing alerts:
-
-![List existing alerts](../../challenges/images/list-existing-alerts.png)
-
-
-Next, create `AlertManagerAgent` to interact with `alert-manager-mcp` through the **AI Gateway**, then add the agent to the full orchestration.
+Next, create `AlertManagerAgent` to work with `alert-manager-mcp` through the **AI Gateway**, then add the agent to the full orchestration.
 
 ### 4. Create the AlertManagerAgent
 
@@ -166,8 +143,8 @@ This is the fourth agent in the workflow. `AlertManagerAgent` uses `alert-manage
 Use the following configuration:
 
 - Use the agent instructions in `walkthrough/challenge-05/alert-manager-agent/instructions.md`.
-- Select the model: `gpt-5.6-luna`
-- Onboard the MCP in **Microsoft Foundry** following the usual steps for MCP integration. Remember to add authentication with **API Key**, using header name `api-key` and value a valid API key provided by the **AI Gateway**.
+- Select the model: `gpt-5.6-luna` (under **Deployments**, not `model-router`)
+- Onboard the MCP in **Microsoft Foundry** following the usual steps for MCP integration, with the gateway URL of `alert-manager-mcp`. Add authentication with **API Key**, header name `api-key` and the runtime key as the value.
 - Configure the MCP for the agent and enable auto-approval for all tools.
 - Save the agent configuration.
 
@@ -765,7 +742,7 @@ You can view the alert details or remove the alert to avoid duplicates in later 
 
 The final task is to add `AlertManagerAgent` to the orchestration so it can process transactions that require operational alerting.
 
-As in [Challenge 4](solution-04.md), update the orchestration to include and connect the new agent.
+As in [Challenge 4](../challenge-04/solution-04.md), update the orchestration to include and connect the new agent. 
 
 The source code is under the `walkthrough/challenge-05/orchestration` directory. The relevant files are:
 
@@ -778,8 +755,8 @@ Review the addition of the Alert Manager Agent:
     alert_manager_agent = get_foundry_agent(
         project_endpoint=project_endpoint,
         credential=credential,
-        agent_name="AlertManagerAgent",
-        agent_version="7",
+        env_prefix="ALERT_MANAGER_AGENT",
+        default_name="AlertManagerAgent",
     )
 ```
 
@@ -801,7 +778,9 @@ The workflow then runs the AML Report Agent and Alert Manager Agent as parallel 
     )
 ```
 
-> **Important:** Review your agent versions in case you need to update them before deployment.
+> **Important:** The orchestration uses the latest version of each agent. To pin a version, set it in `.env` (see Challenge 4).
+
+> **Tip:** to try the orchestration locally before you deploy it, create `$walkthroughHome/challenge-05/orchestration/src/.env` with `FOUNDRY_PROJECT_ENDPOINT` and run `$walkthroughHome/challenge-05/orchestration/run-agent.sh`, as in Challenge 4.
 
 Deploy the updated orchestration.
 
@@ -814,7 +793,7 @@ cp -Rf \
   "$hackFolder/"
 ```
 
-For the complete **Foundry Toolkit** deployment procedure, refer to [Challenge 4](solution-04.md). For this deployment:
+For the complete **Foundry Toolkit** deployment procedure, refer to [Challenge 4](../challenge-04/solution-04.md). For this deployment:
 
 - Keep **Deployment method** set to **Code** and **Package mode** set to **Remote**.
 - Set **Deploy to** to **Existing agent** because this deployment updates the orchestration with `AlertManagerAgent`.
@@ -874,4 +853,4 @@ Add per-agent quotas and compare their effects under a short concurrent workload
 
 ## 🧠 Conclusion
 
-You have placed MCP traffic behind a governance boundary and added operational alerting in parallel with report generation. Continue to [Challenge 6](solution-06.md) to add operational and business observability to the complete workflow.
+You have placed MCP traffic behind a governance boundary and added operational alerting in parallel with report generation. Continue to [Challenge 6](../challenge-06/solution-06.md) to add operational and business observability to the complete workflow.

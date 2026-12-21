@@ -1,0 +1,47 @@
+{
+  "id": "request-pipeline",
+  "theme": "nocturne",
+  "width": 1480,
+  "kicker": "Inside the gateway",
+  "title": "One request through Azure AI Gateway",
+  "subtitle": "Every model call passes the same checks in the same order. Each check either stops the request with a clear status code or hands it on, and every attempt is exported as telemetry.",
+  "alt": "A request moves left to right through Azure AI Gateway in numbered steps. Step 1, a caller such as the MedInfo Desk sends a request for the alias caldova-chat with an API key or an Entra ID token. Step 2, authenticate: a bad or missing key returns 401, a caller without a runtime role on the alias returns 403. Step 3, policies: the token limit returns 429 with Retry-After, the cost limit returns 403 when the budget is spent, and content safety will return 400 once the gateway enforces it; today the model deployment's own filter returns 400. Step 4, alias routing chooses a backend model by priority, then weight, filtered by CEL conditions. Step 5, failover: when a backend answers 429, a failure rule retries the next backend, up to the retry limit, and excludes the throttled one for a while, for example 30 seconds. Step 6, the backend model in Microsoft Foundry answers; the gateway calls it with its managed identity. Step 7, the response returns to the caller with the served model, token usage and rate limit headers. The gateway exports OpenTelemetry metrics, logs and traces to Application Insights.",
+  "nodes": [
+    { "id": "caller", "layout": "stack", "icon": "app", "label": "Caller", "sub": "model: caldova-chat, API key or Entra token", "w": 176, "step": 1, "at": [88, 170] },
+    { "id": "auth", "layout": "stack", "icon": "key", "label": "Authenticate", "sub": "Whose key or token is this, and may it call this alias?", "w": 196, "step": 2, "tone": "teal", "at": [340, 170] },
+    { "id": "policy", "layout": "stack", "icon": "funnel", "label": "Policies", "sub": "Limits and guardrails on the gateway, alias or model", "w": 196, "step": 3, "tone": "teal", "at": [576, 170] },
+    { "id": "route", "layout": "stack", "icon": "route", "label": "Alias routing", "sub": "Pick a backend model for this alias", "w": 196, "step": 4, "tone": "teal", "at": [812, 170] },
+    { "id": "failover", "layout": "stack", "icon": "retry", "label": "Failover", "sub": "Retry another backend when one fails", "w": 196, "step": 5, "tone": "teal", "at": [1048, 170] },
+    { "id": "c-auth", "kind": "card", "tone": "rose", "kicker": "STOPS WITH", "label": "Unknown caller", "chips": ["401 bad or missing key", "403 no runtime role"], "w": 196, "anchor": "top", "at": [340, 310] },
+    { "id": "c-policy", "kind": "card", "tone": "rose", "kicker": "STOPS WITH", "label": "Over a limit", "chips": ["429 token limit", "403 cost limit", "400 safety, once enforced"], "w": 196, "anchor": "top", "at": [576, 310] },
+    { "id": "c-route", "kind": "card", "kicker": "CHOOSES BY", "label": "Pool rules", "chips": ["Priority: the tier", "Weight: the split", "CEL condition"], "w": 196, "anchor": "top", "at": [812, 310] },
+    { "id": "c-failover", "kind": "card", "tone": "amber", "kicker": "ON 429", "label": "Failure rule", "chips": ["Next backend", "Retry limit", "Exclude 30 s"], "w": 196, "anchor": "top", "at": [1048, 310] },
+    { "id": "model", "layout": "stack", "icon": "model", "label": "Backend model", "sub": "Foundry deployment, called with the gateway's managed identity", "w": 200, "step": 6, "at": [1306, 170] },
+    { "id": "appi", "icon": "pulse", "label": "Application Insights", "sub": "Metrics, logs and traces, one record per attempt", "w": 250, "tone": "violet", "at": [1281, 620] }
+  ],
+  "equalHeight": [["c-auth", "c-policy", "c-route", "c-failover"]],
+  "groups": [
+    { "id": "gw", "label": "Azure AI Gateway", "icon": "gateway", "tone": "teal", "emphasis": true, "contains": ["auth", "policy", "route", "failover", "c-auth", "c-policy", "c-route", "c-failover"], "pad": 24 }
+  ],
+  "edges": [
+    { "from": "caller", "to": "auth" },
+    { "from": "auth", "to": "policy" },
+    { "from": "policy", "to": "route" },
+    { "from": "route", "to": "failover" },
+    { "from": "failover", "to": "model" },
+    { "from": "auth", "to": "c-auth", "style": "dashed", "tone": "rose" },
+    { "from": "policy", "to": "c-policy", "style": "dashed", "tone": "rose" },
+    { "from": "route", "to": "c-route", "style": "dashed" },
+    { "from": "failover", "to": "c-failover", "style": "dashed", "tone": "amber" },
+    { "from": "model", "to": "caller", "fromSide": "top", "toSide": "top", "step": 7, "label": "Response: x-ms-served-model, token usage, x-ratelimit-* headers", "tone": "green" },
+    { "from": "gw", "to": "appi", "fromSide": "bottom", "toSide": "left", "style": "dotted", "tone": "violet", "label": "OpenTelemetry" }
+  ],
+  "legend": [
+    { "type": "step", "n": "1", "label": "Order of events" },
+    { "type": "line", "label": "Request" },
+    { "type": "line", "style": "dashed", "tone": "rose", "label": "Stops the request" },
+    { "type": "line", "tone": "green", "label": "Response" },
+    { "type": "line", "style": "dotted", "tone": "violet", "label": "Telemetry" }
+  ],
+  "footnote": "Status codes as seen in challenges 1, 4 and 6. Today the model deployment's filter returns the content safety 400."
+}

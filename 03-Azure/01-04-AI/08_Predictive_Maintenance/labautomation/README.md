@@ -18,7 +18,7 @@ across the agents and workflow.
 ## What `main.bicep` provisions
 
 - Storage account with a `machine-wiki` blob container (knowledge base articles).
-- Cosmos DB account (serverless) with the `FactoryOpsDB` database and its 10 containers
+- Cosmos DB account (serverless) with the `FactoryOpsDB` database and its 13 containers (10 seeded with data, 3 empty for the challenge 4 agents)
   (partition keys and the 30-day TTL on `Telemetry` match the source hack's seeding script).
 - Azure AI Search, Microsoft Foundry account/project with the `gpt-5.4-mini`, `gpt-5.4`, and
   `text-embedding-3-large` model deployments, and the AI Search/App Insights connections.

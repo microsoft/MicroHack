@@ -24,7 +24,7 @@ Before you can build any agents, the tire factory's data foundation and Azure re
 * **Container Registry** and a **Container Apps Environment** for the agents you deploy in later challenges
 
 <details>
-<summary>Cosmos DB data model (7 containers)</summary>
+<summary>Cosmos DB data model (13 containers)</summary>
 
 | Container | Partition key | Purpose | Sample count |
 |-----------|--------------|---------|--------------|
@@ -35,6 +35,12 @@ Before you can build any agents, the tire factory's data foundation and Azure re
 | `PartsInventory` | `/category` | Spare parts | 16 parts |
 | `Technicians` | `/department` | Maintenance staff | 6 technicians |
 | `WorkOrders` | `/status` | Maintenance history | 5 work orders |
+| `MaintenanceHistory` | `/machineId` | Past repairs per machine | 12 records |
+| `MaintenanceWindows` | `/isAvailable` | Production windows for planned work | 17 windows |
+| `Suppliers` | `/category` | Parts suppliers | 5 suppliers |
+| `MaintenanceSchedules` | `/id` | Written by the Maintenance Scheduler Agent (challenge 4) | empty |
+| `PartsOrders` | `/id` | Written by the Parts Ordering Agent (challenge 4) | empty |
+| `ChatHistories` | `/entityId` | Agent conversation history (challenge 4) | empty |
 
 </details>
 
@@ -176,10 +182,10 @@ az cosmosdb sql container list \
   --account-name "$COSMOS_ACCOUNT_NAME" \
   --resource-group "$RESOURCE_GROUP" \
   --database-name "FactoryOpsDB" \
-  --query "[].id" --output tsv
+  --query "[].name" --output tsv
 ```
 
-You should see all seven containers listed in [Context and Background](#-context-and-background). Then confirm the knowledge base wiki articles were uploaded to Blob Storage:
+You should see all 13 containers listed in [Context and Background](#-context-and-background). Then confirm the knowledge base wiki articles were uploaded to Blob Storage:
 
 ```bash
 az storage blob list \

@@ -1,0 +1,151 @@
+/* Theme: carton. Regulated packaging: a folded carton board, dosage-panel numbers, fine-print serif, lot codes.
+   Type: Corbel (a humanist sans like the ones on medicine cartons) for display and text, Constantia italic for
+   the "leaflet" voice, Consolas for codes. Palette: board, graphite, one brand colour, one warning red.
+   Motif: the blister strip at the foot of every slide (themes.js). Transition: the flap opens and the last
+   cavity is pushed through. Load after wow's motion.css. All positions are on the 1280x720 canvas; keep
+   text above y = 625, the strip owns the band below it. Override --brand and --brand-ink per talk. */
+:root {
+  --board: #FAF8F3; --board-2: #EFEBE1; --ink: #1B1F24; --mute: #5F666E; --rule: #D8D2C4;
+  --brand: #E2A03F; --brand-ink: #7A4B06; --alert: #C33B2E; --foil: #E3E7EA; --foil-edge: #AEB6BD; --cue: #C33B2E;
+  --sans: Corbel, "Segoe UI", Candara, system-ui, sans-serif;
+  --leaf: Constantia, Cambria, Georgia, serif;
+  --code: Consolas, "Lucida Console", ui-monospace, monospace;
+}
+.reveal-viewport { background: #2A2723; }
+.reveal { color: var(--ink); font-family: var(--sans); }
+.reveal .slides section.scene {
+  background:
+    linear-gradient(90deg, var(--board-2) 0 26px, transparent 26px),
+    repeating-linear-gradient(180deg, transparent 0 9px, rgba(27, 31, 36, 0.16) 9px 14px) 26px 0 / 1px 100% no-repeat,
+    var(--board);
+}
+.reveal .controls { color: var(--alert); }
+.reveal .progress { color: var(--brand); height: 4px; }
+.ctl { top: 20px; right: 36px; }
+.ctl button { background: var(--board); color: var(--mute); border-color: var(--rule); border-radius: 4px; }
+
+/* ---------------------------------------------------------------- motif: the blister strip */
+.ca-strip { position: absolute; right: 150px; top: 646px; height: 62px; }  /* clear of the Reveal arrows in the corner */
+.ca-strip svg { display: block; overflow: visible; }
+.ca-foil { fill: var(--foil); stroke: var(--foil-edge); stroke-width: 1.5; }
+.ca-perf { stroke: var(--foil-edge); stroke-width: 1.2; stroke-dasharray: 2 4; fill: none; }
+.ca-dome { fill: rgba(255, 255, 255, 0.75); stroke: #97A0A8; stroke-width: 1.4; }
+.ca-pill { fill: #EDE6D6; stroke: #C4B9A2; stroke-width: 1.2; transform-box: fill-box; transform-origin: center; }
+.ca-tear { display: none; fill: #CDD3D8; stroke: #879099; stroke-width: 1; }
+.ca-day { font: 700 9.5px var(--code); letter-spacing: 0.06em; fill: var(--mute); text-anchor: middle; text-transform: uppercase; }
+.ca-cell.here .ca-dome { fill: #fff; stroke: var(--ink); stroke-width: 2; }
+.ca-cell.here .ca-pill { fill: var(--brand); stroke: var(--brand-ink); }
+.ca-cell.here .ca-day { fill: var(--ink); }
+.ca-cell.popped .ca-dome { fill: #8F98A0; stroke: #7A838B; }
+.ca-cell.popped .ca-tear { display: block; }
+.ca-cell.popped .ca-pill { opacity: 0; }
+.ca-cell.push .ca-tear { animation: ca-tear 520ms cubic-bezier(0.2, 1.4, 0.4, 1) both; transform-box: fill-box; transform-origin: center; }
+.ca-cell.push .ca-pill { animation: ca-out 620ms cubic-bezier(0.5, 0, 0.8, 0.4) both; }
+.ca-cell.land .ca-pill { animation: ca-in 520ms cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+@keyframes ca-tear { from { transform: scale(0.2); } to { transform: scale(1); } }
+@keyframes ca-out { from { opacity: 1; transform: none; fill: var(--brand); } to { opacity: 0; transform: translateY(26px) rotate(18deg); } }
+@keyframes ca-in { from { transform: scale(1.7); opacity: 0; } to { transform: none; opacity: 1; } }
+.ca-lot { position: absolute; left: 64px; top: 668px; margin: 0; font: 400 12px var(--code); letter-spacing: 0.16em; text-transform: uppercase; color: var(--mute); }
+.ca-flap {
+  position: absolute; inset: 0; z-index: 40; pointer-events: none; transform-origin: 0 50%;
+  background: linear-gradient(90deg, #E9E3D5 0%, var(--board) 40%, #F4F0E6 100%);
+  box-shadow: inset -2px 0 0 var(--rule);
+  animation: ca-flap 820ms cubic-bezier(0.55, 0, 0.25, 1) both;
+}
+@keyframes ca-flap { 0% { transform: perspective(2200px) rotateY(0); opacity: 1; } 80% { opacity: 1; } 100% { transform: perspective(2200px) rotateY(-96deg); opacity: 0; } }
+
+/* the carton reveal: pressed into the board */
+.k-press.enter { animation: ca-press 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ca-press { from { opacity: 0; transform: scale(1.035); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+
+/* ---------------------------------------------------------------- shared type */
+.t-eyebrow { position: absolute; left: 80px; top: 52px; margin: 0; font: 700 14px var(--code); letter-spacing: 0.2em; text-transform: uppercase; color: var(--brand-ink); }
+.t-eyebrow::before { content: ''; display: inline-block; width: 22px; height: 10px; margin-right: 12px; border-radius: 5px; background: var(--brand); vertical-align: 1px; }
+.reveal .t-head { position: absolute; left: 78px; top: 78px; width: 1100px; margin: 0; font: 700 54px/1.04 var(--sans); color: var(--ink); text-transform: none; letter-spacing: -0.012em; }
+.t-caption { position: absolute; left: 80px; top: 556px; width: 980px; margin: 0; font: italic 400 27px/1.3 var(--leaf); color: var(--ink); }
+.t-aside { position: absolute; right: 80px; top: 120px; margin: 0; font: 400 12px var(--code); letter-spacing: 0.14em; text-transform: uppercase; color: var(--mute); }
+.t-byline span { display: block; font: italic 400 18px var(--leaf); color: var(--mute); }
+
+/* ---------------------------------------------------------------- cover and close: the carton front panel */
+[data-layout="cover"] .t-art, [data-layout="close"] .t-art { position: absolute; right: 40px; top: 70px; width: 520px; height: 540px; }
+.t-art svg { width: 100%; height: 100%; display: block; }
+[data-layout="cover"] .t-eyebrow { top: 96px; }
+.reveal [data-layout="cover"] .t-title, .reveal [data-layout="close"] .t-title { position: absolute; left: 76px; top: 140px; width: 620px; margin: 0; font: 700 94px/0.98 var(--sans); color: var(--ink); text-transform: none; letter-spacing: -0.02em; }
+[data-layout="cover"] .t-tagline { position: absolute; left: 80px; top: 372px; width: 560px; margin: 0; font: italic 400 27px/1.35 var(--leaf); color: var(--ink); }
+[data-layout="cover"] .t-byline, [data-layout="close"] .t-byline { position: absolute; left: 80px; top: 530px; margin: 0; font: 700 20px var(--sans); color: var(--ink); }
+[data-layout="close"] .t-line { position: absolute; left: 80px; top: 360px; width: 600px; margin: 0; font: italic 400 30px/1.35 var(--leaf); color: var(--ink); }
+.ca-art .card { fill: var(--foil); stroke: var(--foil-edge); stroke-width: 2; }
+.ca-art .dome { fill: #fff; stroke: #97A0A8; stroke-width: 2; }
+.ca-art .pill { fill: var(--brand); stroke: var(--brand-ink); stroke-width: 2; }
+.ca-art .hole { fill: #8F98A0; stroke: #7A838B; stroke-width: 2; }
+.ca-art .box { fill: var(--board-2); stroke: var(--ink); stroke-width: 2; }
+.ca-art .line { fill: none; stroke: var(--ink); stroke-width: 2; }
+.ca-art .crease { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 6 6; opacity: 0.5; }
+
+/* ---------------------------------------------------------------- statement: the whole board turns brand colour */
+.reveal .slides section[data-layout="statement"] { background: var(--brand); }
+.reveal [data-layout="statement"] .t-statement { position: absolute; left: 76px; top: 150px; width: 1080px; margin: 0; font: 700 70px/1.06 var(--sans); color: var(--ink); text-transform: none; letter-spacing: -0.015em; }
+[data-layout="statement"] em { font-style: normal; box-shadow: inset 0 -0.3em 0 rgba(255, 255, 255, 0.6); }
+[data-layout="statement"] .t-eyebrow { color: var(--ink); top: 92px; }
+[data-layout="statement"] .t-eyebrow::before { background: var(--ink); }
+[data-layout="statement"] .t-caption { top: 520px; }
+
+/* ---------------------------------------------------------------- number: the dosage panel */
+[data-layout="number"] .t-number { position: absolute; left: 70px; top: 70px; width: 1130px; height: 360px; margin: 0; display: flex; align-items: flex-end; gap: 34px; border-bottom: 6px double var(--ink); }
+[data-layout="number"] .t-number b { flex: none; margin-bottom: -6px; font: 700 330px/0.82 var(--code); color: var(--ink); letter-spacing: -0.06em; font-variant-numeric: tabular-nums slashed-zero; }
+[data-layout="number"] .t-number .unit { padding-bottom: 34px; font: 700 40px/1.08 var(--sans); color: var(--brand-ink); max-width: 520px; }
+[data-layout="number"] .t-caption { top: 500px; }
+
+/* ---------------------------------------------------------------- data reveal: capsules filled to their value */
+.t-bars { position: absolute; left: 80px; top: 200px; width: 1120px; margin: 0; padding: 0; list-style: none; }
+.t-bars li { position: relative; height: 70px; margin-bottom: 14px; }
+.t-bars li::before { content: ''; position: absolute; left: 300px; top: 18px; width: 700px; height: 34px; border-radius: 17px; background: var(--board-2); box-shadow: inset 0 0 0 1.5px var(--rule); }
+.t-bars li::after { content: ''; position: absolute; left: 300px; top: 18px; width: calc(var(--v) * 700px); height: 34px; border-radius: 17px; background: var(--brand); box-shadow: inset 0 0 0 1.5px var(--brand-ink); }
+.t-bars li.hit::after { background: var(--ink); box-shadow: none; }
+.t-bars .lbl { position: absolute; left: 0; top: 20px; width: 280px; font: 700 25px/1.1 var(--sans); color: var(--ink); }
+.t-bars .val { position: absolute; left: 1020px; top: 20px; font: 700 24px var(--code); color: var(--ink); }
+
+/* ---------------------------------------------------------------- before and after: two panels and a crease */
+[data-layout="compare"] .t-block { position: absolute; top: 196px; width: 530px; height: 330px; padding: 86px 40px 30px; box-sizing: border-box; border-radius: 6px; font: 400 30px/1.3 var(--sans); }
+[data-layout="compare"] .t-block p { margin: 0; }
+[data-layout="compare"] .t-before { left: 80px; background: var(--board-2); color: var(--mute); }
+[data-layout="compare"] .t-after { left: 670px; background: var(--ink); color: var(--board); }
+[data-layout="compare"] .t-before::after { content: ''; position: absolute; right: -36px; top: -16px; width: 0; height: 362px; border-left: 2px dashed var(--mute); opacity: 0.5; }
+[data-layout="compare"] .t-tag { position: absolute; left: 40px; top: 32px; font: 700 14px var(--code) !important; letter-spacing: 0.2em; text-transform: uppercase; }
+[data-layout="compare"] .t-before .t-tag { color: var(--alert); }
+[data-layout="compare"] .t-after .t-tag { color: var(--brand); }
+
+/* ---------------------------------------------------------------- route: stops along a perforation */
+.t-stops { position: absolute; left: 80px; top: 230px; width: 1120px; height: 320px; margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; }
+.t-stops::before { content: ''; position: absolute; left: 0; right: 0; top: 30px; border-top: 3px dashed var(--mute); opacity: 0.6; }
+.t-stops li { position: relative; padding-top: 74px; }
+.t-stops li::before { content: ''; position: absolute; left: 0; top: 18px; width: 56px; height: 26px; border-radius: 13px; background: var(--brand); box-shadow: inset 0 0 0 2px var(--brand-ink), 0 0 0 6px var(--board); }
+.t-stops b { display: block; font: 700 18px var(--code); color: var(--brand-ink); }
+.t-stops strong { display: block; margin-top: 8px; font: 700 30px/1.1 var(--sans); color: var(--ink); }
+.t-stops span { display: block; margin-top: 8px; font: italic 400 20px/1.35 var(--leaf); color: var(--mute); }
+
+/* ---------------------------------------------------------------- quote: a line lifted out of the fine print */
+[data-layout="quote"] .t-quote { position: absolute; left: 150px; top: 170px; width: 1000px; margin: 0; padding-left: 40px; border-left: 6px solid var(--brand); font: italic 400 50px/1.22 var(--leaf); color: var(--ink); }
+[data-layout="quote"] .t-cite { position: absolute; left: 190px; top: 500px; margin: 0; font: 700 14px var(--code); letter-spacing: 0.18em; text-transform: uppercase; color: var(--mute); }
+
+/* ---------------------------------------------------------------- room: a form with tick boxes */
+.reveal [data-layout="room"] .t-question { position: absolute; left: 78px; top: 104px; width: 1100px; margin: 0; font: 700 62px/1.05 var(--sans); color: var(--ink); text-transform: none; }
+.t-options { position: absolute; left: 80px; top: 320px; width: 1120px; margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+.t-options li { position: relative; min-height: 150px; padding: 28px 30px 28px 120px; box-sizing: border-box; border-top: 3px solid var(--ink); font: 400 29px/1.3 var(--sans); color: var(--ink); }
+.t-options b { position: absolute; left: 0; top: 30px; width: 80px; height: 80px; box-sizing: border-box; border: 4px solid var(--ink); border-radius: 6px; font: 700 36px/72px var(--code); text-align: center; color: var(--ink); }
+
+/* ---------------------------------------------------------------- handoff: a dispensing label */
+[data-layout="handoff"] .t-terminal { position: absolute; left: 80px; top: 200px; width: 700px; margin: 0; padding: 70px 30px 28px; box-sizing: border-box; display: grid; gap: 10px; border: 2px solid var(--ink); border-radius: 8px; background: #fff; color: var(--ink); font: 400 20px/1.4 var(--code); white-space: pre; }
+[data-layout="handoff"] .t-terminal::before { content: 'LIVE'; position: absolute; left: 0; top: 0; right: 0; height: 44px; padding: 0 30px; border-radius: 6px 6px 0 0; background: var(--ink); color: var(--brand); font: 700 15px/44px var(--code); letter-spacing: 0.3em; }
+[data-layout="handoff"] .t-terminal span:first-child { font-weight: 700; }
+.t-watch { position: absolute; left: 830px; top: 200px; width: 370px; margin: 0; padding: 0; list-style: none; counter-reset: w; }
+.t-watch li { position: relative; margin-bottom: 22px; padding-left: 66px; font: 700 25px/1.25 var(--sans); counter-increment: w; }
+.t-watch li::before { content: counter(w); position: absolute; left: 0; top: 0; width: 48px; height: 28px; border-radius: 14px; background: var(--brand); color: var(--ink); font: 700 17px/28px var(--code); text-align: center; }
+.t-fallback { position: absolute; left: 80px; top: 560px; width: 1100px; margin: 0; font: italic 400 22px var(--leaf); color: var(--mute); }
+
+/* ---------------------------------------------------------------- checklist: the contents list */
+.t-check { position: absolute; left: 80px; top: 196px; width: 1100px; margin: 0; padding: 0; list-style: none; }
+.t-check li { position: relative; min-height: 96px; padding: 16px 0 0 90px; border-top: 1.5px solid var(--rule); }
+.t-check li::before { content: ''; position: absolute; left: 0; top: 24px; width: 56px; height: 26px; border-radius: 13px; background: var(--brand); box-shadow: inset 0 0 0 2px var(--brand-ink); }
+.t-check b { display: block; font: 700 30px/1.15 var(--sans); color: var(--ink); }
+.t-check span { display: block; margin-top: 4px; font: italic 400 21px/1.35 var(--leaf); color: var(--mute); }

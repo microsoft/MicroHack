@@ -11,16 +11,15 @@ Duration: 35 min
 ## Reference notebook
 
 This challenge is driven by
-[`challenges/workshop/5. citadel-pii-processing-tests.ipynb`](../../challenges/workshop/5.%20citadel-pii-processing-tests.ipynb).
+`challenges/workshop/5. citadel-pii-processing-tests.ipynb`.
 The notebook is the upstream Citadel workshop notebook (unchanged apart from its
 setup cell, which now also reads configuration from the environment) and is the
 authoritative solution — it contains the working code, the expected output, and its own
 `📊 Results Summary` cell.
 
-Participants must first bridge the lab-dashboard credentials into a local azd environment
-with [`labautomation/setup-notebook-env.ps1`](../../labautomation/setup-notebook-env.ps1),
-because the notebook reads its configuration via `azd env get-value`. See
-[labautomation/README.md → Notebook Environment Setup](../../labautomation/README.md#notebook-environment-setup).
+Participants first create `challenges/workshop/.env` with `make_env.py` (see
+[Challenge 1, Part A](../../challenges/challenge-01.md#part-a--set-up-your-notebook-environment-15-min)).
+The notebook reads its configuration from `.env` and falls back to `azd env get-value`.
 
 ## Expected end state
 
@@ -31,26 +30,31 @@ because the notebook reads its configuration via `azd env get-value`. See
 
 ## 🛠️ Task-by-task walkthrough
 
-<!-- TODO(author): Narrate the solution here.
-     Suggested structure, mirroring the sibling labs:
-       ### Task 1 · <what the participant does>
-       - the exact cells/commands to run
-       - the output that proves it worked
-       - why it matters for AI governance
-     Keep the notebook as the source of truth; this file explains and de-risks it. -->
+### Task 1 · Masking and blocking contracts
 
-_Walkthrough narrative to be written._
+- The masking contract replaces names, emails and phone numbers with placeholders before the
+  model sees them, then restores them in the response.
+- The blocking contract returns `400` for requests that contain an email and name or a credit
+  card number.
+
+### Task 2 · Prove the model never saw the PII
+
+- The masking verification probe asks the model to repeat what it received; it sees a
+  placeholder, not the real value.
+
+### Task 3 · Analytics
+
+- PII events flow to the `usage-events` Event Hub and on to Cosmos DB through the Logic App.
+- In the dry run the test summaries were `Tests: 6 | Successful: 6` and `Tests: 8 | Passed: 8`,
+  in about 7 minutes.
 
 ## 🧭 Coaching notes
 
-<!-- TODO(author): Fill in from dry-run experience. -->
-
-- **Common failure:** _TBD_
-- **Where teams get stuck:** _TBD_
-- **Good question to ask the room:** _TBD_
+- **Common failure:** An empty analytics DataFrame. Usage records take a few minutes to reach Cosmos DB; if it stays empty, check network access (challenge 1, Part A.4 fallback).
+- **Where teams get stuck:** `❌ Failed: 0` in the summary is a count of failures, not a failure.
+- **Good question to ask the room:** Mask or block: which data classes justify blocking a request outright?
 
 ## ✅ How to verify
 
-<!-- TODO(author): The concrete check a coach runs to confirm the team is done. -->
-
-_Verification steps to be written._
+- Both test summaries report zero failures.
+- Event Hub > **Metrics** > *Incoming Messages* shows traffic for the `usage-events` hub.

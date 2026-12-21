@@ -8,8 +8,10 @@
 # the chat-client provider so the multi-model GPT fleet (one deployment per
 # specialist in a single Foundry project) and Foundry IQ / Azure AI Search
 # grounding keep working.
-agent-framework-core>=1.11.0,<2
-agent-framework-foundry>=1.10.1,<2
+# Upper bounds: agent-framework-core 1.23+ moved its MCP client to mcp 2.x, which
+# clashes with the mcp<2 pin below (MCPStdioTool fails: "cannot import name 'Client'").
+agent-framework-core>=1.11.0,<1.23
+agent-framework-foundry>=1.10.1,<1.16
 
 # --- Foundry project client + auth ----------------------------------------
 # azure-ai-projects v2 is required by agent-framework-foundry and supplies the

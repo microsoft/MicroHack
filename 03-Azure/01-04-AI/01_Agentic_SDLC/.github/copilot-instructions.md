@@ -29,6 +29,7 @@ When generating suggestions:
 - Build and test via the `src/Makefile` (run targets from `src/`): `make build` / `make test` / `make dev` cover all variants, and per-language targets like `make build-ts`, `make test-ts`, `make dev-ts` scope to one implementation.
 - Install dependencies with the install targets: `make install` (everything) or per-language `make install-ts`, `make install-cs`, `make install-py`, `make install-java`, `make install-frontend`.
 - Keep PRs scoped: code + tests + docs (architecture or build notes) when behavior changes.
+- Change only the API track the task names. If a task names none, change the TypeScript API (`src/api-ts`) and the frontend only; do not port the change to the C#, Python or Java APIs unless asked.
 - Update related instruction files if new folders or architectural slices are introduced.
 
 ## Do Not Repeat

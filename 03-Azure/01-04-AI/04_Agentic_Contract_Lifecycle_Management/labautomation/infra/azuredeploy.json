@@ -316,7 +316,7 @@
               "name": "[format('{0}/{1}', variables('foundryName'), variables('gptOrchestrator'))]",
               "sku": {
                 "name": "GlobalStandard",
-                "capacity": 30
+                "capacity": 100
               },
               "properties": {
                 "model": {
@@ -335,7 +335,7 @@
               "name": "[format('{0}/{1}', variables('foundryName'), variables('gptMini'))]",
               "sku": {
                 "name": "GlobalStandard",
-                "capacity": 30
+                "capacity": 200
               },
               "properties": {
                 "model": {
@@ -355,7 +355,7 @@
               "name": "[format('{0}/{1}', variables('foundryName'), variables('gpt56sol'))]",
               "sku": {
                 "name": "GlobalStandard",
-                "capacity": 30
+                "capacity": 100
               },
               "properties": {
                 "model": {

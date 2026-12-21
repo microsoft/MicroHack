@@ -2,8 +2,9 @@
 // Module: containerapp-env.bicep  (Azure Container Apps managed environment)
 // -----------------------------------------------------------------------------
 // The shared environment both apps (api + frontend) run in. Apps in the same
-// environment can reach each other by app name for service discovery — this is
-// what lets the frontend's nginx proxy to the api (see API_HOST/API_PORT).
+// environment can reach each other by app name for service discovery. Today the
+// browser calls the api directly on its public FQDN (see main.bicep), so this
+// only matters if you add a server-side proxy.
 //
 // STARTER SKELETON — compiles as-is; decisions left as // TODO.
 // =============================================================================

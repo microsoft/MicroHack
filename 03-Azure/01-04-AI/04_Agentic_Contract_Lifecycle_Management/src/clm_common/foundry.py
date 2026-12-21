@@ -163,6 +163,7 @@ _CONTENT_FILTER_MARKERS = (
     "responsibleaipolicyviolation",
     "content management policy",
     "jailbreak",       # Prompt Shields jailbreak detection in the filter result
+    "flagged for possible cybersecurity risk",  # 400 from the platform's cybersecurity classifier
 )
 
 

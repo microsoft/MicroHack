@@ -92,6 +92,9 @@ class Settings:
     appinsights_connection_string: str | None = field(
         default_factory=lambda: _get("APPLICATIONINSIGHTS_CONNECTION_STRING")
     )
+    # ARM id of the Foundry project. Optional: tracing_setup resolves it from the
+    # project endpoint when unset. The portal's Traces view filters spans by it.
+    project_resource_id: str | None = field(default_factory=lambda: _get("AZURE_AI_PROJECT_RESOURCE_ID"))
 
     # Data plane
     sql_connection_string: str | None = field(default_factory=lambda: _get("AZURE_SQL_CONNECTION_STRING"))

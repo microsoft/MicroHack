@@ -1,0 +1,29 @@
+{
+  "id": "user-journey",
+  "theme": "paper",
+  "width": 1520,
+  "kicker": "A day with the CLM assistant",
+  "title": "Five steps in a contract manager's day, each grounded, human-approved and traced",
+  "subtitle": "The Contract Manager works in Microsoft 365 Copilot and Teams. Each card names the agent and model doing the work, and where you build it.",
+  "alt": "User journey in five steps plus the outcome. Step 1, request a draft: the manager asks for a mutual NDA with Acme for two years; the Intake and Drafting agent on gpt-5.4 drafts from an approved template, built in Challenge 2. Step 2, check their draft: the manager shares Acme's counter-draft MSA; the Clause and Risk agent on gpt-5.6-sol compares every clause with the standard clause library and scores the risk, built in Challenge 4. Step 3, ask with citations: the manager asks for the standard indemnity cap; Foundry IQ over the knowledge base clm-contracts-kb answers with sources, built in Challenge 2. Step 4, review and sign off: the manager reads the flags and citations and approves; nothing is finalized without a human, and Foundry guardrails block unsafe requests, Challenges 2 and 4. Step 5, track obligations: the Obligation and Renewal agent on gpt-5.4-nano reads contract status and upcoming renewals from contracts_seed.json, with Azure SQL optional; it ships ready to run in src/agents. Outcome: every step is traced in Application Insights and scored by evaluations in Challenge 3, red-teamed in bonus Challenge 6, and published to Teams and Microsoft 365 Copilot in Challenge 5.",
+  "equalHeight": [["s1", "s2", "s3"], ["s4", "s5", "end"]],
+  "nodes": [
+    { "id": "s1", "kind": "card", "step": 1, "kicker": "REQUEST A DRAFT", "icon": "document", "label": "\"Draft a mutual NDA with Acme, 2-year term.\"", "body": "Drafts from an approved template, with placeholders; never invents terms.", "chipsLabel": "BUILT IN CHALLENGE 2", "chips": ["Intake & Drafting", "gpt-5.4"], "w": 410, "anchor": "top", "at": [230, 0] },
+    { "id": "s2", "kind": "card", "step": 2, "kicker": "CHECK THEIR DRAFT", "icon": "shield", "label": "Shares Acme's counter-draft MSA", "body": "Compares every clause with the standard clause library, flags deviations and scores the risk.", "chipsLabel": "BUILT IN CHALLENGE 4", "chips": ["Clause & Risk", "gpt-5.6-sol"], "w": 410, "anchor": "top", "at": [740, 0] },
+    { "id": "s3", "kind": "card", "step": 3, "kicker": "ASK, WITH CITATIONS", "icon": "database", "label": "\"What's our standard indemnity cap?\"", "body": "Answers from the Contoso corpus with sources, or says the corpus does not say.", "chipsLabel": "BUILT IN CHALLENGE 2", "chips": ["Foundry IQ", "clm-contracts-kb"], "w": 410, "anchor": "top", "at": [1250, 0] },
+    { "id": "s4", "kind": "card", "step": 4, "kicker": "REVIEW AND SIGN OFF", "icon": "person", "label": "Reads flags and citations, then approves", "body": "Nothing is finalized without a human. Guardrails block jailbreaks and personal data.", "chipsLabel": "CHALLENGES 2 AND 4", "chips": ["Human in the loop", "Guardrails"], "w": 410, "anchor": "top", "at": [230, 330] },
+    { "id": "s5", "kind": "card", "step": 5, "kicker": "TRACK OBLIGATIONS", "icon": "calendar", "label": "Reviews upcoming renewals", "body": "Reads status and renewals from contracts_seed.json, with Azure SQL optional. Read-only.", "chipsLabel": "READY TO RUN IN SRC/AGENTS", "chips": ["Obligation & Renewal", "gpt-5.4-nano"], "w": 410, "anchor": "top", "at": [740, 330] },
+    { "id": "end", "kind": "card", "kicker": "UNDER THE HOOD", "icon": "gauge", "tone": "green", "fill": "tint", "label": "Traced, evaluated, published", "body": "Every run is traced in Application Insights and scored by evaluations (Challenge 3), red-teamed (bonus Challenge 6), and published to Teams and Microsoft 365 Copilot (Challenge 5).", "w": 410, "anchor": "top", "at": [1250, 330] }
+  ],
+  "edges": [
+    { "from": "s1", "to": "s2" },
+    { "from": "s2", "to": "s3" },
+    { "from": "s3", "to": "s4", "fromSide": "bottom", "toSide": "top" },
+    { "from": "s4", "to": "s5" },
+    { "from": "s5", "to": "end", "tone": "green" }
+  ],
+  "legend": [
+    { "type": "step", "n": "1", "label": "Order of the day" }
+  ],
+  "footnote": "Sources: README journey table, src/agents/*.py, src/clm_common/tools.py"
+}

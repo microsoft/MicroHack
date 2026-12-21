@@ -48,7 +48,12 @@ $ErrorActionPreference = 'Stop'
 # --- Helpers ----------------------------------------------------------------
 function Get-OutVal {
     param($Outputs, [string]$Key)
-    if ($Outputs -and $Outputs.ContainsKey($Key)) { return "$($Outputs[$Key].Value)" }
+    if (-not $Outputs) { return '' }
+    # Some Az.Resources versions change the casing of output names (azurE_AI_PROJECT_ENDPOINT), and the
+    # Outputs dictionary is case-sensitive, so match the key case-insensitively.
+    foreach ($name in $Outputs.Keys) {
+        if ($name -ieq $Key) { return "$($Outputs[$name].Value)" }
+    }
     return ''
 }
 
@@ -62,6 +67,7 @@ function Grant-MhhRole {
         Write-Host "[OK]    Granted '$RoleName' to $ObjectId."
     }
     catch {
+        if ("$_" -match 'RoleAssignmentExists') { Write-Host "[OK]    '$RoleName' already granted to $ObjectId."; return }
         Write-Host "[WARN]  Could not grant '$RoleName' to ${ObjectId}: $_"
     }
 }
@@ -139,7 +145,12 @@ else {
 # stable across region retries). resources.bicep names Search/Foundry as clm*${token}.
 $resourceToken = (Get-MhhStableHash "$SubscriptionId-$effectiveResourceGroup" -Length 13).ToLower()
 
+# --- Model throughput per lab ------------------------------------------------
+# GlobalStandard capacity is expressed in thousands of tokens per minute.
+$modelCapacity = 25
+
 foreach ($region in $candidateRegions) {
+    Write-Host "[INFO]  Model TPM per lab: ${modelCapacity}K for each model (gpt-5.4, gpt-5.6-sol, gpt-5.4-nano)."
     Write-Host "[INFO]  Deploying Bicep -> RG '$effectiveResourceGroup' in '$region' (token '$resourceToken')..."
     try {
         $d = New-AzResourceGroupDeployment `
@@ -151,6 +162,9 @@ foreach ($region in $candidateRegions) {
             -principalType 'User' `
             -deploySql 'false' `
             -deployBing 'false' `
+            -orchestratorCapacity $modelCapacity `
+            -clauseRiskCapacity $modelCapacity `
+            -miniCapacity $modelCapacity `
             -tags $tags `
             -ErrorAction Stop
         $deployOutputs     = $d.Outputs
@@ -245,6 +259,17 @@ if ($effectiveResourceGroup) {
                     -Scope $account.ResourceId
             }
         }
+    }
+
+    # Challenge 3: rubric generation and "Existing traces" evaluations read App Insights
+    # as the project identity (portal: "Setup incomplete: ... Monitoring Reader role").
+    # The template grants it; re-granting here remediates older labs.
+    $appInsightsForProject = Get-AzResource -ResourceGroupName $effectiveResourceGroup -ResourceType 'Microsoft.Insights/components' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($project -and $appInsightsForProject) {
+        Grant-MhhRole -ObjectId (Get-MhhIdentityPrincipalId $project.ResourceId) `
+            -RoleId '43d0d8ad-25c7-4714-9337-8ba259a9fe05' `
+            -RoleName 'Monitoring Reader' `
+            -Scope $appInsightsForProject.ResourceId
     }
 }
 

@@ -56,6 +56,10 @@ jobs:
   deploy:
     name: Provision & deploy
     runs-on: ubuntu-latest
+    # The app lives in the hack folder of your MicroHack fork, so every `run` step starts there.
+    defaults:
+      run:
+        working-directory: 03-Azure/01-04-AI/01_Agentic_SDLC
     # TODO: Consider binding to a GitHub Environment (e.g. `environment: dev`) so
     #       you can add reviewers/approval gates and environment-scoped secrets.
     steps:
@@ -81,14 +85,14 @@ jobs:
       #   (b) let the Bicep create it, then read ACR_NAME from a deployment output
       #       and split this into "provision infra" -> "build/push" -> "update apps".
       # The two build contexts and their Dockerfiles are:
-      #   - API:      context src/api-ts   Dockerfile src/api-ts/Dockerfile   (port 3000)
+      #   - API:      context src          Dockerfile src/api-ts/Dockerfile   (port 3000; needs src/database)
       #   - Frontend: context src/frontend Dockerfile src/frontend/Dockerfile (port 80)
       - name: Build & push images to ACR
         run: |
           echo "TODO: build and push both images"
           # az acr login --name "$ACR_NAME"
           # LOGIN_SERVER="$ACR_NAME.azurecr.io"
-          # docker build -t "$LOGIN_SERVER/api:$IMAGE_TAG" -f src/api-ts/Dockerfile src/api-ts
+          # docker build -t "$LOGIN_SERVER/api:$IMAGE_TAG" -f src/api-ts/Dockerfile src
           # docker build -t "$LOGIN_SERVER/frontend:$IMAGE_TAG" -f src/frontend/Dockerfile src/frontend
           # docker push "$LOGIN_SERVER/api:$IMAGE_TAG"
           # docker push "$LOGIN_SERVER/frontend:$IMAGE_TAG"

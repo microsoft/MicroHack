@@ -6,7 +6,7 @@ Duration: 30 minutes
 
 ## Prerequisites
 
-Complete [Challenge 5](../challenge-05/solution-05.md) — you need a **reachable deployment**. No deploy? Pair with another team or use a shared reference environment so you can still practise the loop. Confirm the **Azure SRE Agent** is available in your region/subscription and accessible to you.
+Complete [Challenge 5](../challenge-05/solution-05.md). You need a **reachable deployment**. No deploy? Pair with another team or use a shared reference environment so you can still practise the loop. Confirm the **Azure SRE Agent** is available in your region/subscription and that you have **Owner** (or Contributor plus User Access Administrator) to create it at [sre.azure.com](https://sre.azure.com). No Azure at all? Run the local loop described in [Challenge 6](../../challenges/challenge-06.md) with Copilot Chat in agent mode.
 
 ## Approach
 
@@ -28,7 +28,7 @@ Remediate + confirm healthy              ~4 min
 
 ### Task 2: Connect the SRE Agent
 
-- Connect the Azure SRE Agent to the **correct deployed resources / resource group** so it can observe application health and report status. Permissions errors usually mean the agent needs extra roles on the monitored resources.
+- Connect the Azure SRE Agent to the **correct deployed resources / resource group** so it can observe application health and report status. In the SRE Agent portal this is **Set up your agent** > **Azure resources** > **Resource group**. The default **Reader** level grants Reader, Monitoring Reader, Log Analytics Reader and Container Apps Operator, which is enough to diagnose. Permissions errors usually mean the agent needs extra roles on the monitored resources.
 
 ### Task 3: Simulate a clear fault
 

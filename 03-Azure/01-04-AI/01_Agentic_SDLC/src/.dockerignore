@@ -1,0 +1,16 @@
+# Used when building src/api-ts/Dockerfile with src/ as the build context.
+**/node_modules
+**/dist
+**/data
+**/coverage
+**/bin
+**/obj
+**/.venv
+**/target
+**/*.db
+frontend
+api-cs
+api-cs-tests
+api-py
+api-java
+docs

@@ -218,7 +218,7 @@ install-playwright-browsers: ## Install Playwright browser binaries used by fron
 		echo "Playwright Chromium already installed, skipping."; \
 	else \
 		$(MKDIR_P) "$(PLAYWRIGHT_BROWSERS_PATH)"; \
-		cd $(FRONTEND_DIR) && PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_BROWSERS_PATH)" npx playwright install chromium; \
+		cd $(FRONTEND_DIR) && PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_BROWSERS_PATH)" npx playwright install --with-deps chromium; \
 	fi
 
 .PHONY: test-frontend

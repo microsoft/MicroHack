@@ -15,7 +15,7 @@ Express.js TypeScript backend API server (port **3000**)
 ASP.NET Core .NET 10 backend API server (port **3000**)
 - Port of the TypeScript API using C# records, repositories, and controllers
 - Microsoft.Data.Sqlite with shared migration SQL
-- Swashbuckle OpenAPI/Swagger documentation
+- OpenAPI document via Microsoft.AspNetCore.OpenApi (`/api-docs.json`)
 
 ### `/api-cs-tests`
 C# test project for the .NET API
@@ -95,6 +95,15 @@ make test-ts
 make test-cs
 make test-py
 make test-java
+
+# Frontend end-to-end tests (Playwright, Chromium)
+make test-e2e
+
+# TypeScript API + frontend tests together
+make test
+
+# Lint the TypeScript API and frontend
+make lint
 ```
 
 ## API Variants — Port Reference
@@ -109,13 +118,13 @@ make test-java
 
 All API variants expose the same REST endpoints and connect to a SQLite database at `./data/app.db` by default. Override with the `DB_FILE` environment variable.
 
-Swagger/OpenAPI docs are available at `/api-docs` for each running API.
+OpenAPI docs: Swagger UI at `/api-docs` (TypeScript, Java) or `/docs` (Python). The OpenAPI JSON is at `/api-docs.json` (TypeScript, C#, Java) or `/openapi.json` (Python).
 
 ## Technology Stack
 
 - **TypeScript API**: Node.js, Express.js, better-sqlite3
-- **C# API**: .NET 10, ASP.NET Core, Microsoft.Data.Sqlite, Swashbuckle
+- **C# API**: .NET 10, ASP.NET Core, Microsoft.Data.Sqlite, Microsoft.AspNetCore.OpenApi
 - **Python API**: Python 3.11+, FastAPI, aiosqlite, Pydantic v2
-- **Java API**: Java 21, Spring Boot 3, sqlite-jdbc, SpringDoc OpenAPI
+- **Java API**: Java 17, Spring Boot 3, sqlite-jdbc, SpringDoc OpenAPI
 - **Frontend**: React 18, Vite, Tailwind CSS, Playwright (E2E)
 - **Database**: SQLite (shared schema in `/database`)

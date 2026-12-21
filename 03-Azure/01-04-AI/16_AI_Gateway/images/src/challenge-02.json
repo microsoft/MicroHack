@@ -1,0 +1,40 @@
+{
+  "id": "challenge-02",
+  "theme": "nocturne",
+  "width": 1240,
+  "kicker": "Day 2, Tuesday: every model, one name",
+  "title": "caldova-chat becomes a routing pool",
+  "subtitle": "Priority picks the tier, weight splits traffic inside a tier, and a CEL condition includes a model only for the requests that match. No app changes.",
+  "alt": "Challenge 2 diagram. Three kinds of callers reach your AI Gateway. Pharmacovigilance requests carry the header x-caldova-team: pharmacovigilance, and every other caller, such as the MedInfo Desk and Field Sales, sends no such header. Both call the alias caldova-chat. Inside caldova-chat, priority 0 holds gpt-6.1-sol with a condition, so only pharmacovigilance requests go there. Priority 1 is a weighted canary: gpt-5-mini with weight 80 gets about 80 percent of the other requests and mistral-medium-3-5 with weight 20 gets about 20 percent. Separately, the search team calls the alias caldova-embed, which publishes text-embedding-3-small and returns 1536-dimension vectors. Numbered tasks: 1 the canary, 2 the pharmacovigilance condition, 3 the embeddings alias.",
+  "nodes": [
+    { "id": "pv", "icon": "person", "label": "Pharmacovigilance", "sub": "Header x-caldova-team: pharmacovigilance", "w": 238, "at": [119, 158] },
+    { "id": "others", "icon": "team", "label": "Every other caller", "sub": "MedInfo Desk, Field Sales: no team header", "w": 238, "at": [119, 338] },
+    { "id": "search", "icon": "search", "label": "Search team", "sub": "Embeddings for the approved-answer library", "w": 238, "at": [119, 538] },
+    { "id": "chat", "icon": "layers", "label": "`caldova-chat`", "sub": "One name; the apps never change", "w": 222, "tone": "teal", "at": [470, 338] },
+    { "id": "embed", "icon": "layers", "label": "`caldova-embed`", "sub": "Embeddings only", "w": 222, "step": 3, "tone": "teal", "at": [470, 538] },
+    { "id": "sol", "icon": "model", "label": "gpt-6.1-sol", "sub": "Only for pharmacovigilance requests", "pill": "condition", "w": 270, "at": [960, 158] },
+    { "id": "mini", "icon": "model", "label": "gpt-5-mini", "pill": "weight 80", "w": 270, "at": [960, 338] },
+    { "id": "mistral", "icon": "model", "label": "mistral-medium-3-5", "pill": "weight 20", "w": 270, "at": [960, 436] },
+    { "id": "emb", "icon": "model", "label": "text-embedding-3-small", "sub": "1536-dimension vectors", "w": 270, "at": [960, 574] }
+  ],
+  "groups": [
+    { "id": "p0", "label": "Priority 0, with a CEL condition", "step": 2, "contains": ["sol"] },
+    { "id": "p1", "label": "Priority 1, weighted canary", "step": 1, "contains": ["mini", "mistral"] },
+    { "id": "gw", "label": "Your AI Gateway", "icon": "gateway", "tone": "teal", "emphasis": true, "contains": ["chat", "embed", "p0", "p1", "emb"] }
+  ],
+  "edges": [
+    { "from": "pv", "to": "chat" },
+    { "from": "others", "to": "chat" },
+    { "from": "search", "to": "embed" },
+    { "from": "chat", "to": "sol", "label": "Condition matches", "tone": "amber" },
+    { "from": "chat", "to": "mini", "label": "About 80%" },
+    { "from": "chat", "to": "mistral", "label": "About 20%" },
+    { "from": "embed", "to": "emb" }
+  ],
+  "legend": [
+    { "type": "step", "n": "1", "label": "Task number" },
+    { "type": "line", "tone": "amber", "label": "Pharmacovigilance path" },
+    { "type": "line", "label": "Everyone else" }
+  ],
+  "footnote": "Backend models point to Foundry deployments."
+}

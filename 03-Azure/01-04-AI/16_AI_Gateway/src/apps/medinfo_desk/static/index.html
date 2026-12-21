@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caldova MedInfo Desk</title>
+<style>
+  :root { --night:#0b1626; --deep:#12233a; --ice:#e8f1f8; --mist:#9fb3c8; --aurora:#3ddc97; --sun:#ffb347; --alert:#ff6b6b; --line:#24405f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", system-ui, sans-serif; background: radial-gradient(1200px 500px at 70% -10%, #1d4a5a 0%, var(--night) 60%); color: var(--ice); min-height: 100vh; }
+  header { display:flex; align-items:baseline; gap:16px; padding:20px 28px 8px; }
+  header h1 { margin:0; font-size:22px; letter-spacing:.5px; }
+  header span { color: var(--mist); font-size:14px; }
+  main { display:grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap:20px; padding: 12px 28px 28px; }
+  section { background: rgba(18,35,58,.85); border:1px solid var(--line); border-radius:12px; padding:16px; min-width:0; }
+  h2 { margin:0 0 12px; font-size:13px; text-transform:uppercase; letter-spacing:1.5px; color: var(--mist); }
+  #log { height: 52vh; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding-right:4px; }
+  .msg { padding:10px 12px; border-radius:10px; line-height:1.45; white-space:pre-wrap; word-wrap:break-word; }
+  .user { align-self:flex-end; background:#1f3d5c; max-width:85%; }
+  .bot { align-self:flex-start; background:#0f2a2a; border-left:3px solid var(--aurora); max-width:95%; }
+  .err { align-self:flex-start; background:#3a1820; border-left:3px solid var(--alert); max-width:95%; }
+  .controls { display:grid; grid-template-columns: 1fr 1fr auto; gap:10px; margin-top:12px; align-items:end; }
+  label { font-size:12px; color: var(--mist); display:block; margin-bottom:4px; }
+  input, select, textarea, button { font: inherit; color: var(--ice); background: var(--deep); border:1px solid var(--line); border-radius:8px; padding:8px 10px; width:100%; }
+  textarea { resize: vertical; min-height: 64px; margin-top:10px; }
+  .row { display:flex; gap:10px; margin-top:10px; }
+  button { cursor:pointer; background: var(--aurora); color:#06251a; font-weight:600; border:none; width:auto; padding:9px 16px; }
+  button.secondary { background: transparent; color: var(--ice); border:1px solid var(--line); }
+  .toggle { display:flex; align-items:center; gap:6px; font-size:13px; color: var(--mist); white-space:nowrap; }
+  .toggle input { width:auto; }
+  #calls { display:flex; flex-direction:column; gap:10px; max-height: 70vh; overflow-y:auto; }
+  .call { border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:13px; }
+  .call .top { display:flex; justify-content:space-between; gap:8px; margin-bottom:6px; }
+  .badge { padding:2px 8px; border-radius:999px; font-weight:600; font-size:12px; }
+  .ok { background: rgba(61,220,151,.18); color: var(--aurora); }
+  .warn { background: rgba(255,179,71,.18); color: var(--sun); }
+  .bad { background: rgba(255,107,107,.18); color: var(--alert); }
+  dl { display:grid; grid-template-columns: max-content minmax(0,1fr); gap:3px 10px; margin:0; }
+  dt { color: var(--mist); }
+  dd { margin:0; overflow-wrap:anywhere; font-family: Consolas, monospace; font-size:12px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Caldova MedInfo Desk</h1>
+  <span>Launch week for Aurelis 10 mg. Every model call goes through your AI Gateway. Fictional company, not medical advice.</span>
+</header>
+<main>
+  <section>
+    <h2>Ask Medical Information</h2>
+    <div id="log"></div>
+    <div class="controls">
+      <div><label for="alias">Model alias</label><input id="alias" placeholder="caldova-chat"></div>
+      <div><label for="caller">Caller (API key)</label>
+        <select id="caller"><option value="medinfo-desk">medinfo-desk</option><option value="field-sales">field-sales</option></select></div>
+      <label class="toggle"><input type="checkbox" id="stream"> Stream</label>
+    </div>
+    <textarea id="message" placeholder="How should pharmacies store Aurelis 10 mg, and when is it available in Norway?"></textarea>
+    <div class="row"><button id="send">Send</button><button class="secondary" id="clear">Clear</button></div>
+  </section>
+  <section>
+    <h2>Gateway inspector</h2>
+    <div id="calls"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let history = [];
+
+function bubble(cls, text) {
+  const d = document.createElement("div"); d.className = "msg " + cls; d.textContent = text;
+  $("log").appendChild(d); $("log").scrollTop = $("log").scrollHeight; return d;
+}
+function badge(status) { return status < 300 ? "ok" : (status === 429 || status === 403) ? "warn" : "bad"; }
+function card(info) {
+  const c = document.createElement("div"); c.className = "call";
+  const rows = [["alias", info.alias], ["caller", info.caller], ["served model", info.served_model || "-"]];
+  if (info.usage) rows.push(["tokens", `${info.usage.prompt_tokens} in / ${info.usage.completion_tokens} out`]);
+  if (info.first_token_ms !== undefined) rows.push(["first token", info.first_token_ms + " ms"]);
+  for (const [k, v] of Object.entries(info.headers || {})) rows.push([k, v]);
+  c.innerHTML = `<div class="top"><span class="badge ${badge(info.status)}">HTTP ${info.status}</span><span>${info.ms ?? "..."} ms</span></div><dl></dl>`;
+  const dl = c.querySelector("dl");
+  for (const [k, v] of rows) { const dt = document.createElement("dt"); dt.textContent = k; const dd = document.createElement("dd"); dd.textContent = v; dl.append(dt, dd); }
+  $("calls").prepend(c);
+}
+
+async function send() {
+  const message = $("message").value.trim(); if (!message) return;
+  const payload = { message, alias: $("alias").value.trim() || null, caller: $("caller").value, history };
+  bubble("user", message); $("message").value = "";
+  if ($("stream").checked) return sendStream(payload);
+  const r = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+  const info = await r.json(); card(info);
+  if (info.answer) { bubble("bot", info.answer); history.push({ role: "user", content: message }, { role: "assistant", content: info.answer }); }
+  else bubble("err", `HTTP ${info.status}: ${JSON.stringify(info.error)}`);
+}
+
+async function sendStream(payload) {
+  const r = await fetch("/api/chat/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+  const reader = r.body.getReader(); const dec = new TextDecoder();
+  let buf = "", info = {}, out = null, text = "";
+  while (true) {
+    const { value, done } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i; while ((i = buf.indexOf("\n\n")) >= 0) {
+      const line = buf.slice(0, i); buf = buf.slice(i + 2);
+      if (!line.startsWith("data: ")) continue;
+      const ev = JSON.parse(line.slice(6));
+      if (ev.type === "meta") info = ev;
+      else if (ev.type === "delta") { out = out || bubble("bot", ""); text += ev.text; out.textContent = text; }
+      else if (ev.type === "usage") info.usage = ev.usage;
+      else if (ev.type === "error") bubble("err", `HTTP ${info.status}: ${ev.error}`);
+      else if (ev.type === "done") { info.ms = ev.ms; info.first_token_ms = ev.first_token_ms; }
+    }
+  }
+  card(info);
+  if (text) history.push({ role: "user", content: payload.message }, { role: "assistant", content: text });
+}
+
+$("send").onclick = send;
+$("message").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+$("clear").onclick = () => { history = []; $("log").innerHTML = ""; $("calls").innerHTML = ""; };
+</script>
+</body>
+</html>

@@ -48,16 +48,7 @@ server** — locally over stdio, then **hosted on Azure Container Apps** and cal
 > orchestrator — calls your server by URL and returns the same risk result, reusing the whole workflow
 > without touching your code.
 
-```
-        ┌────────────── Orchestrator (GPT-5.4) ──────────────┐
- user → │  routes + hand-offs + human-in-the-loop            │
-        └───────┬───────────────────────────┬───────────────┘
-                │ agent-as-tool             │ agent-as-tool
-        Intake & Drafting (gpt-5.4)  Clause & Risk (GPT-5.6 Sol)
-                └──────────── grounded on Foundry IQ ─────────┘
-        Also exposed as an MCP server (local stdio **or** hosted on Azure Container Apps,
-        callable from Foundry / another agent): draft_contract · analyze_contract · get_contract_status
-```
+<img src="../images/diagrams/ch4-orchestration-mcp.png" alt="Architecture for Challenge 4. Top: a Contract Manager sends a request to the Orchestrator on gpt-5.4, running in your process. The orchestrator calls two specialists as tools, Intake and Drafting on gpt-5.4 and Clause and Risk on gpt-5.6-sol. Both retrieve from the Foundry IQ knowledge base clm-contracts-kb, and Intake and Drafting looks up contract status through its get_contract_status function tool, which reads the contract data in contracts_seed.json, with Azure SQL optional. Bottom: the clm-mcp server exposes three tools. draft_contract and analyze_contract each build a separate instance of the same specialist code inside the server process, which also retrieves from clm-contracts-kb; get_contract_status reads the contract data directly with no agent in between. The server runs either as a local stdio subprocess or hosted on Azure Container Apps at an HTTPS /mcp URL. The Foundry agent clm-contract-agent reaches only the hosted URL. orchestrator_mcp.py uses local stdio by default, or the hosted URL when CLM_MCP_URL is set." width="100%">
 
 ## 🧰 Services & models in this challenge
 
@@ -123,7 +114,7 @@ Required approver: VP Legal (delegation-of-authority matrix)
 
 > 📸 **What you'll see:** the clause table + High-risk verdict with citations.
 >
-> <img src="../images/challenge-04/steps/01-clause-risk.png" alt="Clause & Risk agent (gpt-5.6-sol): clause table with citations and High-risk verdict" width="80%">
+> <img src="../images/challenge-04/steps/01-clause-risk.png" alt="Clause and Risk agent (gpt-5.6-sol) on globex_nda_redline.pdf: Overall risk High, then a clause table with deviations, fallbacks, approvers and citations" width="80%">
 
 > [!TIP]
 > **Want to see this agent in the Foundry portal?** Publish it as a persistent Foundry agent:
@@ -158,29 +149,32 @@ python src/orchestrator.py
 ```
 Note which specialist the orchestrator says it used for each turn.
 
-✅ **You should see** the orchestrator delegate each turn to the right specialist:
+✅ **You should see** the orchestrator delegate each turn to the right specialist (wording varies):
 ```text
 ✓ Orchestrator on 'gpt-5.4' with 2 specialists as tools
 
 ――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――――
-USER: Draft an NDA for Northwind, review the Acme MSA draft, and give me CT-4821's status.
-ORCHESTRATOR: [→ intake_drafting] Draft ready... [→ clause_risk] Acme draft is HIGH risk...
-              [→ get_contract_status] CT-4821 is Active, renews 2026-09-01.
+USER: Draft a mutual NDA between Contoso Global and Acme Corp for a 2-year term.
+ORCHESTRATOR: I used the `intake_drafting` agent. ... draft from NDA template v3.2 ...
+USER: Now review the Acme MSA counterparty draft we received and give me its risk score.
+ORCHESTRATOR: I used the `clause_risk` agent. ... Risk score: HIGH ...
+USER: What's the renewal date and risk level of contract CT-4821?
+ORCHESTRATOR: I used the `intake_drafting` agent. ... renews 2027-01-28 · Risk level: High
 ```
 
 > 📸 **What you'll see:** the orchestrator thread routing across specialists.
 >
-> <img src="../images/challenge-04/steps/02-orchestrator.png" alt="Orchestrator (gpt-5.4) thread delegating each turn to the Intake & Drafting and Clause & Risk specialists" width="80%">
+> <img src="../images/challenge-04/steps/02-orchestrator.png" alt="Orchestrator (gpt-5.4) thread routing the NDA request to intake_drafting and the Acme MSA risk request to clause_risk" width="80%">
 
 ### Task 3 · Build & verify the MCP server (~5 min)
 
-**What you're verifying — and why.** [`src/mcp_server/server.py`](../src/mcp_server/server.py) is the **same brain** as your orchestrator, repackaged as an open **MCP** server: it exposes the workflow's three capabilities as standard tools that *any* MCP client — VS Code, the Foundry Playground, another team's agent — can discover and call **without touching your code**. Each tool is a thin wrapper over a specialist you already built:
+**What you're verifying — and why.** [`src/mcp_server/server.py`](../src/mcp_server/server.py) is the **same brain** as your orchestrator, repackaged as an open **MCP** server: it exposes the workflow's three capabilities as standard tools that *any* MCP client (VS Code, the Foundry Playground, another team's agent) can discover and call **without touching your code**. The two agent tools each build their own instance of a specialist you already built, from the same code, inside the server process (it does not call your running orchestrator):
 
 | MCP tool | Wraps | Model |
 |---|---|---|
 | `draft_contract` | **Intake & Drafting** agent (Challenge 1/2) | gpt-5.4 |
 | `analyze_contract` | **Clause & Risk** agent (Task 1) | gpt-5.6-sol |
-| `get_contract_status` | Contract-status lookup (Azure SQL → seed fallback) | — |
+| `get_contract_status` | Direct read of the contract data: `contracts_seed.json` (Azure SQL only if `AZURE_SQL_CONNECTION_STRING` is set) | none, no agent |
 
 **How it's built — the MCP pattern.** The server is a thin slice of
 [`server.py`](../src/mcp_server/server.py) on the official **FastMCP** SDK: name a server, decorate each
@@ -322,26 +316,28 @@ at your URL.
 > result as Task 1, you've proven the MCP payoff: any agent, anywhere, can reuse your whole workflow by URL
 > with **zero coupling** to your code.
 
-1. Open your project → **Agents** → **+ New agent** → pick **Build an agent**. In the **Create an agent**
-   dialog, set **Agent name** = `clm-contract-agent` and click **Create** (the portal used to drop you on a
-   `new-agent` default and a *Details* tab — the current UI names the agent up front).
-2. On the agent, go to **Tools** → **Connect a tool** → **Custom** tab → **Model Context Protocol (MCP)** →
+1. Open your project → **Agents** → **New agent** → pick **Build an agent**. In the **Create an agent**
+   dialog, set **Agent name** = `clm-contract-agent`, keep **Interaction mode = Text**, and click
+   **Create agent and open playground**.
+2. In the Playground, set **Model** to `gpt-5.4` (new agents default to `model-router`) and remove any
+   default **Web search** tool (**⋯ → Remove**) so the MCP server is the only tool.
+3. Under **Tools**, click **Add → Add tools** → **Custom** tab → **Model Context Protocol (MCP)** →
    **Create**.
-3. In the **Add Model Context Protocol tool** dialog set **Name** = `clm-mcp`, **Remote MCP Server
+4. In the **Add Model Context Protocol tool** dialog set **Name** = `clm-mcp`, **Remote MCP Server
    endpoint** = `https://<your-app>.azurecontainerapps.io/mcp`, and **Authentication** = **Unauthenticated**
-   (matches Part A), then click **Connect**.
-4. Open the **Playground** and ask, e.g.:
+   (it defaults to Key-based; Unauthenticated matches Part A), then click **Connect**.
+5. In the Playground chat, ask, e.g.:
    *"Analyze this clause and score its risk: 'Contoso's liability shall be unlimited and the agreement
    auto-renews for 2-year terms unless cancelled 90 days in advance.'"*
-5. When prompted, **Approve** the MCP tool call — the **Approve** button is a dropdown (**Approve once** /
+6. When prompted, **Approve** the MCP tool call. The **Approve** button is a dropdown (**Approve once** /
    *Always approve this tool* / *Always approve all tools*); **Approve once** is fine for the hack. The agent
    then invokes `analyze_contract` on **your hosted server** and returns the risk assessment.
 
 > 📸 **What you'll see:** the MCP tool/connection on the agent, then the Playground
 > running `analyze_contract` against your remote server.
 >
-> <img src="../images/challenge-04/steps/05-foundry-mcp-tool.png" alt="Add Model Context Protocol tool: Name clm-mcp, Remote MCP Server endpoint, Unauthenticated" width="80%">
-> <img src="../images/challenge-04/steps/06-foundry-playground.png" alt="Foundry Playground calling the remote clm-mcp analyze_contract tool — request approved, High risk" width="80%">
+> <img src="../images/challenge-04/steps/partb-04-add-mcp-tool.png" alt="Add Model Context Protocol tool dialog: Name clm-mcp, Remote MCP Server endpoint, Authentication Unauthenticated" width="80%">
+> <img src="../images/challenge-04/steps/06-foundry-playground.png" alt="Foundry Playground calling the remote clm-mcp analyze_contract tool: request approved, Overall risk HIGH" width="80%">
 
 ✅ **You'll know it worked when:** the Playground shows an **MCP tool call to `clm-mcp`** and returns the
 **same** risk result as Task 1 — a Foundry-hosted agent just consumed your *remote* server by URL.

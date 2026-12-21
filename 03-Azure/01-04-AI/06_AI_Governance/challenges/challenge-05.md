@@ -1,4 +1,4 @@
-# Challenge 5 — PII Anonymization, Blocking & Analytics
+# Challenge 5: PII Anonymization, Blocking & Analytics
 
 **[Home](../README.md)** - [← Previous Challenge](challenge-04.md) - [Next Challenge →](challenge-06.md)
 
@@ -31,7 +31,7 @@ don't need to provision anything extra beyond confirming your notebook environme
 ### Part A — Confirm your notebook environment is ready (2 min)
 
 Same prerequisite as every notebook in this MicroHack — see
-[Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min).
+[Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min).
 
 ### Part B — Run the PII processing notebook (35 min)
 
@@ -60,14 +60,14 @@ Same prerequisite as every notebook in this MicroHack — see
 >   in the portal does **not** work — the change is reverted immediately, so the setting
 >   never changes. `CosmosDB_LocalAuth_Modify` likewise forces key auth off, so the
 >   notebook's `cosmos_auth_mode = "key"` fallback is unavailable too.
-> - The `pii-usage-container` has no writer in this lab: the usage-ingestion Logic App
->   that would move events from Event Hub into Cosmos is not deployed, so the query
->   would return zero records even with network access.
+> - The usage-ingestion Logic App (Event Hub → `pii-usage-container`) is deployed, so
+>   the container does receive records, but you still cannot query it without network
+>   access to Cosmos DB.
 >
 > The audit trail itself **does** work. The `pii-state-saving` policy fragment emits an
 > event to the `usage-events` Event Hub for every PII operation — check *Metrics →
 > Incoming Messages* on the Event Hub namespace in the portal to see them arrive. Only
-> the Cosmos-backed reporting layer built on top of it is missing.
+> the Cosmos-backed reporting query is unavailable from your machine.
 
 ## 🏁 Success criteria
 
@@ -85,7 +85,7 @@ Same prerequisite as every notebook in this MicroHack — see
 
 | Symptom | Fix |
 |---------|-----|
-| Setup cell raises a missing-key error | Your `challenges/workshop/.env` is missing that key (or you haven't run the `azd` bridge) — see [Challenge 1, Part A](challenge-01.md#part-a--confirm-your-notebook-environment-is-ready-5-min). |
+| Setup cell raises a missing-key error | Your `challenges/workshop/.env` is missing that key (or you haven't run the `azd` bridge) — see [Challenge 1, Part A](challenge-01.md#part-a--set-up-your-notebook-environment-15-min). |
 | `CosmosHttpResponseError: (Forbidden) Request originated from IP ...` | Expected — Use Case 3 is optional and cannot run here. Azure Policy keeps Cosmos DB's public network access disabled and reverts any attempt to enable it. The notebook skips the section automatically; carry on. |
 | Masking tests all pass but you're unsure anything was masked | Run the masking verification cell. Because deanonymization restores the original values, a `200` looks identical whether or not masking occurred — the probe asks the model a question only an *unmasked* request could answer. |
 | PII detection doesn't fire on a sample | Confirm the Azure AI Language Service instance is configured and reachable; some PII types need the exact regex/entity category the notebook defines. |

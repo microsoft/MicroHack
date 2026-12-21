@@ -157,7 +157,7 @@ Ensure you have `Key Vault Secrets Officer` role on the Key Vault. The main depl
 
 ## Related
 
-- [Full Deployment Guide](../../../guides/full-deployment-guide.md) — Complete deployment instructions
-- [Entra ID Authentication Guide](../../../guides/entraid-auth-validation.md) — JWT validation configuration
+- [Full Deployment Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/full-deployment-guide.md) — Complete deployment instructions
+- [Entra ID Authentication Guide](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/guides/entraid-auth-validation.md) — JWT validation configuration
 - [Access Contracts](../citadel-access-contracts/README.md) — Per-product JWT enforcement
-- [JWT Authentication Validation Notebook](../../../validation/citadel-jwt-authentication-tests.ipynb) — End-to-end JWT testing across all 3 API endpoints
+- [JWT Authentication Validation Notebook](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/validation/citadel-jwt-authentication-tests.ipynb) — End-to-end JWT testing across all 3 API endpoints

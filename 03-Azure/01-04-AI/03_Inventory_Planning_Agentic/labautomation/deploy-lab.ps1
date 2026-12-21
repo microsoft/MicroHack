@@ -228,7 +228,12 @@ $deploymentUri = "/subscriptions/$SubscriptionId/resourceGroups/$effectiveRG" +
     "?api-version=2025-04-01-preview"
 
 $existingDeploy = Invoke-MhhArm -Method GET -Path $deploymentUri -AllowNotFound
-if ($existingDeploy.StatusCode -ne 200) {
+$existingDeployState = if ($existingDeploy.StatusCode -eq 200) {
+    (($existingDeploy.Content | ConvertFrom-Json).properties.provisioningState)
+} else {
+    $null
+}
+if ($existingDeployState -ne "Succeeded") {
     $deploymentBody = @{
         sku        = @{ name = "GlobalStandard"; capacity = 100 }
         properties = @{
@@ -236,12 +241,23 @@ if ($existingDeploy.StatusCode -ne 200) {
         }
     } | ConvertTo-Json -Depth 10
 
-    try {
-        Invoke-MhhArm -Method PUT -Path $deploymentUri -Payload $deploymentBody | Out-Null
-        Write-Host "[OK]    Model deployment '$modelDeployment' initiated."
-    } catch {
-        Write-Host "[WARN]  Model deployment: $_ — may already exist, continuing."
+    Invoke-MhhArm -Method PUT -Path $deploymentUri -Payload $deploymentBody | Out-Null
+    Write-Host "[INFO]  Model deployment '$modelDeployment' provisioning..."
+    $elapsed = 0
+    do {
+        Start-Sleep -Seconds 10; $elapsed += 10
+        $deploymentResponse = Invoke-MhhArm -Method GET -Path $deploymentUri -AllowNotFound
+        $deployment = if ($deploymentResponse.StatusCode -eq 200) {
+            $deploymentResponse.Content | ConvertFrom-Json
+        } else {
+            $null
+        }
+        $deploymentState = if ($deployment) { $deployment.properties.provisioningState } else { "Creating" }
+    } while (($deploymentState -notin @("Succeeded", "Failed", "Canceled")) -and ($elapsed -lt 240))
+    if ($deploymentState -ne "Succeeded") {
+        throw "Model deployment '$modelDeployment' did not become ready (state: $deploymentState, wait: ${elapsed}s): $($deployment | ConvertTo-Json -Depth 10 -Compress)"
     }
+    Write-Host "[OK]    Model deployment '$modelDeployment' ready."
 } else {
     Write-Host "[OK]    Model deployment already exists — skipping."
 }
@@ -357,61 +373,112 @@ if ($existingCosmos.StatusCode -ne 200) {
     Write-Host "[OK]    Cosmos account '$cosmosName' ready."
 } else {
     Write-Host "[OK]    Cosmos account already exists — skipping."
-    # Reconcile (best-effort): if a prior run (or the MCAPS policy) left the
-    # endpoint disabled, re-enable it now that the exemption tag is in place.
-    # Wait for any in-flight operation to settle, then PUT (a bare PATCH can hit
-    # an ETag 412); retry transient "operation in progress" 412s. Never abort the
-    # run on this — a fresh account is already created reachable above.
-    $curProps = ($existingCosmos.Content | ConvertFrom-Json).properties
-    if ($curProps.publicNetworkAccess -ne "Enabled") {
-        $waited = 0
-        while ($curProps.provisioningState -ne "Succeeded" -and $waited -lt 180) {
-            Start-Sleep -Seconds 10; $waited += 10
-            $curProps = (Invoke-MhhArm -Method GET -Path "${cosmosBase}?api-version=$cosmosApi").Content |
-                ConvertFrom-Json | Select-Object -ExpandProperty properties
+}
+
+# The policy exemption can be evaluated asynchronously. Verify the effective
+# public-network setting for both new and existing accounts, and repair it while
+# the account is idle. A successful control-plane create with a disabled endpoint
+# is still an unusable lab, so do not return a Cosmos credential until this passes.
+$cosmosReachable = $false
+for ($try = 1; $try -le 10 -and -not $cosmosReachable; $try++) {
+    $current = (Invoke-MhhArm -Method GET -Path "${cosmosBase}?api-version=$cosmosApi").Content |
+        ConvertFrom-Json
+    $curProps = $current.properties
+    if ($curProps.provisioningState -eq "Failed") {
+        throw "Cosmos account '$cosmosName' entered Failed state."
+    }
+    if ($curProps.provisioningState -eq "Succeeded" -and
+        $curProps.publicNetworkAccess -eq "Enabled") {
+        $cosmosReachable = $true
+        break
+    }
+    if ($curProps.provisioningState -eq "Succeeded" -and
+        $curProps.publicNetworkAccess -ne "Enabled") {
+        $rec = Invoke-AzRestMethod -Method PUT `
+            -Uri "https://management.azure.com${cosmosBase}?api-version=$cosmosApi" `
+            -Payload $cosmosBody
+        if ($rec.StatusCode -ge 200 -and $rec.StatusCode -lt 300) {
+            Write-Host "[INFO]  Re-enabled Cosmos public network access; verifying..."
+        } elseif ($rec.StatusCode -notin @(409, 412, 429, 500, 502, 503, 504)) {
+            throw "Could not re-enable Cosmos public access (HTTP $($rec.StatusCode)): $($rec.Content)"
         }
-        $reconciled = $false
-        for ($try = 1; $try -le 6 -and -not $reconciled; $try++) {
-            $rec = Invoke-AzRestMethod -Method PUT `
-                -Uri "https://management.azure.com${cosmosBase}?api-version=$cosmosApi" -Payload $cosmosBody
-            if ($rec.StatusCode -ge 200 -and $rec.StatusCode -lt 300) {
-                $reconciled = $true
-                Write-Host "[OK]    Re-enabled public network access on existing Cosmos account."
-            } elseif ($rec.StatusCode -eq 412) {
-                Start-Sleep -Seconds 15   # exclusive lock held by another operation — retry
-            } else {
-                Write-Host "[WARN]  Could not re-enable Cosmos public access (HTTP $($rec.StatusCode)); continuing."
-                break
+    }
+    Start-Sleep -Seconds 15
+}
+if (-not $cosmosReachable) {
+    throw "Cosmos account '$cosmosName' did not become reachable within 150s."
+}
+Write-Host "[OK]    Cosmos account public endpoint verified."
+
+# Cosmos database and container PUTs are long-running: ARM answers 202 Accepted
+# and the create can still fail in the background (for example a container PUT
+# issued while its database is still being created, or while another operation
+# holds the account). A 2xx from the PUT therefore proves nothing. This helper
+# only returns once a GET shows the resource exists, re-issues the PUT if it
+# vanished, and throws if it never appears, so the lab never ships with a
+# missing container.
+function Confirm-MhhCosmosResource {
+    param(
+        [Parameter(Mandatory=$true)][string]$Uri,
+        [Parameter(Mandatory=$true)][string]$Body,
+        [Parameter(Mandatory=$true)][string]$Label,
+        [int]$Attempts = 5,
+        [int]$WaitSeconds = 90
+    )
+    for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+        if ((Invoke-MhhArm -Method GET -Path $Uri -AllowNotFound).StatusCode -eq 200) {
+            if ($attempt -gt 1) { Write-Host "[OK]    $Label created." }
+            return
+        }
+        $put = Invoke-AzRestMethod -Method PUT -Uri "https://management.azure.com$Uri" -Payload $Body
+        if ($put.StatusCode -notin @(200, 201, 202, 409, 412, 429, 500, 502, 503, 504)) {
+            throw "ARM PUT for $Label failed with HTTP $($put.StatusCode): $($put.Content)"
+        }
+        $deadline = (Get-Date).AddSeconds($WaitSeconds)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 5
+            if ((Invoke-MhhArm -Method GET -Path $Uri -AllowNotFound).StatusCode -eq 200) {
+                Write-Host "[OK]    $Label created."
+                return
             }
         }
-        if (-not $reconciled) { Write-Host "[WARN]  Cosmos public access still not reconciled after retries; continuing." }
+        Write-Host "[WARN]  $Label not visible after attempt $attempt (PUT HTTP $($put.StatusCode)); retrying..."
     }
+    throw "$Label was not created after $Attempts attempts."
 }
 
 # Database
-$dbUri = "$cosmosBase/sqlDatabases/${cosmosDb}?api-version=$cosmosApi"
-if ((Invoke-MhhArm -Method GET -Path $dbUri -AllowNotFound).StatusCode -ne 200) {
-    $dbBody = @{ properties = @{ resource = @{ id = $cosmosDb } } } | ConvertTo-Json -Depth 5
-    Invoke-MhhArm -Method PUT -Path $dbUri -Payload $dbBody | Out-Null
-    Write-Host "[OK]    Cosmos database '$cosmosDb' created."
-}
+$dbUri  = "$cosmosBase/sqlDatabases/${cosmosDb}?api-version=$cosmosApi"
+$dbBody = @{ properties = @{ resource = @{ id = $cosmosDb } } } | ConvertTo-Json -Depth 5
+Confirm-MhhCosmosResource -Uri $dbUri -Body $dbBody -Label "Cosmos database '$cosmosDb'"
 
-# Containers (name -> partition key path)
+# Containers (name -> partition key path), created one at a time and each
+# confirmed before the next, because Cosmos serialises control-plane operations
+# per account.
 $containers = [ordered]@{
     products = "/productId"; stores = "/storeId"; suppliers = "/supplierId";
     signals  = "/signalId";  inventory = "/productId"; demand = "/productId"; orders = "/orderId"
 }
 foreach ($cName in $containers.Keys) {
-    $cUri = "$cosmosBase/sqlDatabases/$cosmosDb/containers/${cName}?api-version=$cosmosApi"
-    if ((Invoke-MhhArm -Method GET -Path $cUri -AllowNotFound).StatusCode -ne 200) {
-        $cBody = @{ properties = @{ resource = @{
-            id           = $cName
-            partitionKey = @{ paths = @($containers[$cName]); kind = "Hash" }
-        } } } | ConvertTo-Json -Depth 6
-        Invoke-MhhArm -Method PUT -Path $cUri -Payload $cBody | Out-Null
-        Write-Host "[OK]    Cosmos container '$cName' created."
-    }
+    $cUri  = "$cosmosBase/sqlDatabases/$cosmosDb/containers/${cName}?api-version=$cosmosApi"
+    $cBody = @{ properties = @{ resource = @{
+        id           = $cName
+        partitionKey = @{ paths = @($containers[$cName]); kind = "Hash" }
+    } } } | ConvertTo-Json -Depth 6
+    Confirm-MhhCosmosResource -Uri $cUri -Body $cBody -Label "Cosmos container '$cName'"
 }
+
+# Final gate: list the database's containers and fail if any expected one is
+# missing, so a partial data store is never published as a working lab.
+$listed = (Invoke-MhhArm -Method GET `
+    -Path "$cosmosBase/sqlDatabases/$cosmosDb/containers?api-version=$cosmosApi").Content |
+    ConvertFrom-Json
+$present = @($listed.value | ForEach-Object { $_.name })
+$missing = @($containers.Keys | Where-Object { $_ -notin $present })
+if ($missing.Count -gt 0) {
+    throw "Cosmos database '$cosmosDb' is missing container(s): $($missing -join ', ')."
+}
+Write-Host "[OK]    All $($containers.Count) Cosmos containers verified: $($present -join ', ')."
 
 # Data-plane RBAC: Cosmos DB Built-in Data Contributor (…0002) per attendee.
 $cosmosDataRole = "$cosmosBase/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002"

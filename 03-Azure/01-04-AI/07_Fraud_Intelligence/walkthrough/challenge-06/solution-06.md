@@ -1,6 +1,6 @@
 # Challenge 6 - Observe Fraud Intelligence
 
-[Previous challenge](solution-05.md) | **[Home](../README.md)** | [Finish](finish.md)
+[Previous challenge](../challenge-05/solution-05.md) | **[Home](../../README.md)** | [Finish](../../challenges/finish.md)
 
 ## 🎯 Objective
 
@@ -44,7 +44,7 @@ Explore the sections and panels to understand the default telemetry and how it r
 
 Next, inspect a complete orchestration trace to see how the components interact and how telemetry is correlated across the workflow.
 
-Select **View Traces with Agent Runs**, then choose a **Dependency**:
+In the **Agent invocations** panel, select **View traces**. In the **Search** pane, select **View as individual items**, then choose a **Dependency**:
 
 ![View Traces with Agent Runs](../../challenges/images/view-traces-with-agent-runs.png)
 
@@ -79,7 +79,7 @@ Review this code to understand how each custom metric is defined and recorded.
 
 After reviewing the custom telemetry setup, redeploy the orchestration to generate telemetry.
 
-> **Important:** Review your agent versions in case you need to update them before redeployment.
+> **Important:** The orchestration uses the latest version of each agent. To pin a version, set it in `.env` (see Challenge 4).
 
 
 As in previous deployments, copy `src` and `azure.yaml` to the project root before redeploying:
@@ -106,7 +106,7 @@ $walkthroughHome/challenge-06/orchestration/run-tests.sh \
 	--count 10
 ```
 
-The script sends the number of requests specified by the `--count` argument.
+The script sends the number of requests specified by the `--count` argument. It waits 30 seconds between requests (`--delay`) and retries a request that comes back empty: each run of the orchestration uses about 80,000 tokens, so back-to-back requests can exceed the model's per-minute quota and an agent in the workflow gets rate limited.
 
 ### 4. Verify custom telemetry in Application Insights
 
@@ -187,7 +187,7 @@ Next, create **Graphical Dashboards** to visualize these custom metrics interact
 
 Use Grafana to create interactive dashboards for the custom metrics queried in Application Insights.
 
-Return to the **Agents (Preview)** section introduced at the beginning of the lab, then select **Explore in Grafana** to open the Grafana integration:
+Return to the **Agents** page of Application Insights (under **Investigate**) that you opened at the beginning of this challenge, then select **Explore in Grafana** in the toolbar to open the Grafana integration:
 
 ![Explore in Grafana](../../challenges/images/explore-in-grafana.png)
 
@@ -209,7 +209,7 @@ Then, use the following settings:
 - **Region**: swedencentral
 - **Azure Monitor Datasource**: Azure Monitor
 
-Select the correct **Application Insights** resource, whose name starts with `appi-fraud`. The imported dashboard should display panels similar to those below:
+The dashboard can open on another Application Insights resource in the subscription and show **No data**. In the **Application Insights** selector at the top, choose the resource whose name starts with `appi-fraud`. The imported dashboard should display panels similar to those below:
 
 ![Custom metrics Grafana Dashboards](../../challenges/images/custom-metrics-grafana-dashboards.png)
 
@@ -236,5 +236,5 @@ Create an Azure Monitor alert for sustained workflow failures or alert-delivery 
 
 ## 🧠 Conclusion
 
-You have instrumented the complete fraud intelligence workflow and created technical and business views of its behavior. Continue to the [finish page](finish.md) to complete the MicroHack.
+You have instrumented the complete fraud intelligence workflow and created technical and business views of its behavior. Continue to the [finish page](../../challenges/finish.md) to complete the MicroHack.
 

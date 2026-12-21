@@ -144,7 +144,9 @@ def _groundable_groundedness(result: dict) -> tuple[float | None, int, int]:
         )
         if category is None or score is None:
             continue
-        if str(category) in GROUNDABLE_CATEGORIES:
+        # A row whose evaluator call failed (e.g. throttling) scores NaN; skip it so one
+        # failure doesn't turn the mean into NaN (which would also slip past the gate).
+        if str(category) in GROUNDABLE_CATEGORIES and not math.isnan(float(score)):
             scores.append(float(score))
     if not scores:
         return None, 0, len(rows)
@@ -176,7 +178,9 @@ def _groundable_rubric(result: dict) -> tuple[float | None, int, int]:
         )
         if category is None or score is None:
             continue
-        if str(category) in GROUNDABLE_CATEGORIES:
+        # A row whose evaluator call failed (e.g. throttling) scores NaN; skip it so one
+        # failure doesn't turn the mean into NaN (which would also slip past the gate).
+        if str(category) in GROUNDABLE_CATEGORIES and not math.isnan(float(score)):
             scores.append(float(score))
     if not scores:
         return None, 0, len(rows)

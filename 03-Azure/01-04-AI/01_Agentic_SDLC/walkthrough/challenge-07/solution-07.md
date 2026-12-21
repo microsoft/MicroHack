@@ -6,7 +6,7 @@ Duration: 30 minutes
 
 ## Prerequisites
 
-Complete [Challenge 6](../challenge-06/solution-06.md). Confirm agentic-workflow / agent capabilities are enabled for your org.
+Complete [Challenge 6](../challenge-06/solution-06.md). Confirm GitHub Actions is enabled on your repository and that you can use the Copilot engine for agentic workflows (see the engine authentication note in [Challenge 7](../../challenges/challenge-07.md)). Agentic workflows do not need Azure.
 
 ## Approach
 
@@ -28,7 +28,7 @@ Review the output                        ~3 min
 
 ### Task 2: Author the workflow
 
-- Create a GitHub Agentic Workflow that performs that one task autonomously.
+- Create a GitHub Agentic Workflow that performs that one task autonomously. Fastest path: `gh extension install github/gh-aw`, then `gh aw add-wizard githubnext/agentics/issue-triage`. It writes `.github/workflows/issue-triage.md` plus the compiled `.lock.yml` and opens a pull request. Merge it, then edit the Markdown to fit Octocat Supply labels (`backlog`, `priority:*`) and run `gh aw compile` again.
 
 ### Task 3: Define triggers and guardrails
 
@@ -45,7 +45,8 @@ Review the output                        ~3 min
 ## Common blockers
 
 - **Workflow too ambitious (auto-changing code)** → start with triage/labelling.
-- **Doesn't trigger** → trigger config mismatch or insufficient permissions.
+- **Doesn't trigger** → trigger config mismatch or insufficient permissions. Also check that both the `.md` and the compiled `.lock.yml` are committed under `.github/workflows/` at the repository root.
+- **Run fails at the agent step** → engine authentication. Add `permissions: copilot-requests: write` or a `COPILOT_GITHUB_TOKEN` secret.
 - **Over-broad permissions** → tighten to least privilege.
 - **No-op / nothing to review** → ensure the task is real and the trigger fired against actual state.
 

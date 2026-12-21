@@ -69,12 +69,12 @@ deploy_model () {  # name  model-name  version  format  sku-capacity
 }
 # gpt-5.4 orchestrator: swedencentral offers the base gpt-5.4 flagship directly.
 # Confirm the exact model/version in your region's Foundry catalog.
-deploy_model "$GPT_ORCH" "gpt-5.4"          "2026-03-05" "OpenAI"    30
+deploy_model "$GPT_ORCH" "gpt-5.4"          "2026-03-05" "OpenAI"    100
 # Renewal / lightweight agent: gpt-4o-mini is deprecating in swedencentral, so
 # deploy gpt-5.4-nano instead (same GlobalStandard SKU, later deprecation date).
-deploy_model "$GPT_MINI" "gpt-5.4-nano"     "2026-03-17" "OpenAI"    30
+deploy_model "$GPT_MINI" "gpt-5.4-nano"     "2026-03-17" "OpenAI"    200
 # Clause & Risk runs on gpt-5.6-sol — its own dedicated deployment.
-deploy_model "$GPT56SOL" "gpt-5.6-sol"      "2026-07-09" "OpenAI"    30
+deploy_model "$GPT56SOL" "gpt-5.6-sol"      "2026-07-09" "OpenAI"    100
 
 # ---- 4. Azure AI Search (Foundry IQ backing store) -----------------------
 az search service create \

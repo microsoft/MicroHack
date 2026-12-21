@@ -1,6 +1,6 @@
 # Challenge 4 - Build and Orchestrate the Investigation
 
-[Previous challenge](solution-03.md) | **[Home](../README.md)** | [Next challenge](solution-05.md)
+[Previous challenge](../challenge-03/solution-03.md) | **[Home](../../README.md)** | [Next challenge](../challenge-05/solution-05.md)
 
 ## 🎯 Objective
 
@@ -43,7 +43,7 @@ The report must preserve source identifiers so an analyst can trace each finding
 This is the third agent you will build, so follow the same creation and configuration process used for the previous agents. Configure the following settings:
 
 - Define the agent's name as `AMLReportAgent`
-- Set the model: `gpt-5.6-luna`
+- Set the model: `gpt-5.6-luna` (under **Deployments**, not `model-router`)
 - Set instructions: find them under `walkthrough/challenge-04/aml-report-agent/instructions.md`. Review and validate content.
 - Remove the `Web Search` tool, irrelevant for this agent.
 
@@ -803,9 +803,9 @@ The source code is in the `orchestration` directory under `challenge-04`. Review
 - `src/main.py`: The main entry point for the orchestration logic. That is where we will initialize and coordinate the various agents involved in the process.
 - `azure.yaml`: Configuration file for the agent that is required during the phase of deploying the agent as **Hosted Agent** in **Microsoft Foundry**.
 
-Ensure that the agents are defined correctly in the `main.py` file and that their names and versions match those running in the Foundry environment. Open the **Agents** section in the portal to verify these values.
+The orchestration finds each agent by name and uses its **latest** saved version, so you do not need to edit `main.py`. The names must match the agents you created: `EvidenceEnrichmentAgent`, `RegulatoryAssessmentAgent` and `AMLReportAgent`. Open the **Agents** section in the portal to check the names and versions.
 
-Those names and versions should be set correctly in the `main.py` file:
+To pin a version, or if you named an agent differently, add it to the `.env` file you create below, for example `AML_REPORT_AGENT_VERSION=3` or `AML_REPORT_AGENT_NAME=MyReportAgent`. The prefixes are `EVIDENCE_ENRICHMENT_AGENT`, `REGULATORY_ASSESSMENT_AGENT`, `AML_REPORT_AGENT` and, from Challenge 5, `ALERT_MANAGER_AGENT`.
 
 ![Agents versions](../../challenges/images/agents-versions.png)
 
@@ -912,6 +912,22 @@ Track the deployment progress in the **Output** panel in Visual Studio Code by s
 
 ![Deployment progress in Output panel](../../challenges/images/deployment-progress-in-output-panel.png)
 
+#### Allow the orchestration to call your agents
+
+The hosted orchestration runs with its own managed identity. Give that identity the **Foundry User** role on the Foundry account so it can read and invoke the three agents. Run this once, after the first deployment:
+
+```bash
+agentPrincipalId=$(az rest --method get --resource https://ai.azure.com \
+  --url "https://$foundryAccountName.services.ai.azure.com/api/projects/$foundryProjectName/agents/fraud-intelligence-orchestration?api-version=v1" \
+  --query "versions.latest.instance_identity.principal_id" -o tsv)
+
+az role assignment create --assignee-object-id "$agentPrincipalId" --assignee-principal-type ServicePrincipal \
+  --role "Foundry User" \
+  --scope "$(az cognitiveservices account show --name $foundryAccountName --resource-group $rg --query id -o tsv)"
+```
+
+Wait one to two minutes for the role to take effect, then start a **new** conversation in the playground. Without the role, the playground returns `424 session_not_ready` because the orchestration cannot read the agents when it starts.
+
 Once the deployment is complete, you can run a test using the **Hosted Agent Playground**:
 
 ![Hosted Agent Playground](../../challenges/images/hosted-agent-playground.png)
@@ -944,6 +960,7 @@ Add idempotent case identifiers and checkpointing so a transient failure can res
 
 ## 🛠️ Troubleshooting
 
+- **The hosted agent returns `424 session_not_ready`:** The orchestration container failed to start. If its logs show `does not have permissions for .../agents/read`, run the role assignment in [Allow the orchestration to call your agents](#allow-the-orchestration-to-call-your-agents), wait two minutes, and start a new conversation.
 - **A remote agent cannot be invoked:** Verify the project endpoint, agent name and version, managed identity, and role assignments.
 - **A handoff fails validation:** Compare the producing agent's output with the consuming schema and inspect the raw response in the trace.
 - **The report changes the decision:** Ensure the report agent receives the assessment as authoritative and has no instruction to reassess it.
@@ -952,4 +969,4 @@ Add idempotent case identifiers and checkpointing so a transient failure can res
 
 ## 🧠 Conclusion
 
-You have composed evidence enrichment, regulatory assessment, and reporting into a deployable investigation workflow. Continue to [Challenge 5](solution-05.md) to govern MCP traffic and add operational alerting.
+You have composed evidence enrichment, regulatory assessment, and reporting into a deployable investigation workflow. Continue to [Challenge 5](../challenge-05/solution-05.md) to govern MCP traffic and add operational alerting.

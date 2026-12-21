@@ -11,16 +11,15 @@ Duration: 35 min
 ## Reference notebook
 
 This challenge is driven by
-[`challenges/workshop/3. citadel-access-contracts-tests.ipynb`](../../challenges/workshop/3.%20citadel-access-contracts-tests.ipynb).
+`challenges/workshop/3. citadel-access-contracts-tests.ipynb`.
 The notebook is the upstream Citadel workshop notebook (unchanged apart from its
 setup cell, which now also reads configuration from the environment) and is the
 authoritative solution — it contains the working code, the expected output, and its own
 `📊 Results Summary` cell.
 
-Participants must first bridge the lab-dashboard credentials into a local azd environment
-with [`labautomation/setup-notebook-env.ps1`](../../labautomation/setup-notebook-env.ps1),
-because the notebook reads its configuration via `azd env get-value`. See
-[labautomation/README.md → Notebook Environment Setup](../../labautomation/README.md#notebook-environment-setup).
+Participants first create `challenges/workshop/.env` with `make_env.py` (see
+[Challenge 1, Part A](../../challenges/challenge-01.md#part-a--set-up-your-notebook-environment-15-min)).
+The notebook reads its configuration from `.env` and falls back to `azd env get-value`.
 
 ## Expected end state
 
@@ -31,26 +30,31 @@ because the notebook reads its configuration via `azd env get-value`. See
 
 ## 🛠️ Task-by-task walkthrough
 
-<!-- TODO(author): Narrate the solution here.
-     Suggested structure, mirroring the sibling labs:
-       ### Task 1 · <what the participant does>
-       - the exact cells/commands to run
-       - the output that proves it worked
-       - why it matters for AI governance
-     Keep the notebook as the source of truth; this file explains and de-risks it. -->
+### Task 1 · Deploy three access contracts
 
-_Walkthrough narrative to be written._
+- Sales-Assistant, HR-ChatAgent and Support-Bot each get an APIM product, a subscription and a
+  generated product policy with their own `allowedModels` list and `llm-token-limit`.
+
+### Task 2 · Check model RBAC (section 6)
+
+- Sales and HR answer `2 + 2 = 4` with `gpt-5.4-mini`.
+- Support-Bot returns `403 access_error`: that contract does not allow `gpt-5.4-mini`. This is the
+  expected result, not a bug.
+
+### Task 3 · Load test (section 7)
+
+- In the dry run Sales and HR were not throttled, while Support-Bot returned about 13 successes
+  and 15 throttled requests, matching its smaller token budget.
+- Note the HR-ChatAgent Foundry connection name printed at the end; challenge 4 uses it.
 
 ## 🧭 Coaching notes
 
-<!-- TODO(author): Fill in from dry-run experience. -->
-
-- **Common failure:** _TBD_
-- **Where teams get stuck:** _TBD_
-- **Good question to ask the room:** _TBD_
+- **Common failure:** Treating the Support-Bot 403 as an error. Point teams to the troubleshooting row in the challenge.
+- **Where teams get stuck:** A flat load test (no 429s) usually means the team tested the wrong subscription key for the contract.
+- **Good question to ask the room:** How would you size `llm-token-limit` per business unit, and who approves a new entry in `allowedModels`?
 
 ## ✅ How to verify
 
-<!-- TODO(author): The concrete check a coach runs to confirm the team is done. -->
-
-_Verification steps to be written._
+- APIM > **Products** shows `LLM-Sales-Assistant-DEV`, `LLM-HR-ChatAgent-DEV` and
+  `LLM-Support-Bot-DEV`, each with a subscription.
+- The load-test chart shows throttling for Support-Bot only.

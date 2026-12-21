@@ -1,0 +1,43 @@
+{
+  "id": "challenge-03",
+  "theme": "nocturne",
+  "width": 1440,
+  "kicker": "Day 3, Wednesday: nothing goes down",
+  "title": "Priorities decide who goes first, failure rules decide when to move on",
+  "subtitle": "caldova-launch prefers the tiny deployment. Without a failure rule, its 429 reaches the apps. With one, the gateway retries on the backup and keeps the throttled backend out for 30 seconds.",
+  "alt": "Challenge 3 diagram in two lanes. Top lane, without a failure rule: the launch traffic tool calls the alias caldova-launch, which sends requests to gpt-5-mini-tiny at priority 0, a deployment with a quota of a thousand tokens a minute. It throttles, and some requests fail at the client with 429 and Retry-After, while gpt-5.4-mini at priority 1 is never tried. Bottom lane, with a failure rule: step 1, the first try goes to gpt-5-mini-tiny; step 2, it answers 429; step 3, the failure rule on caldova-launch, response.status_code == 429 with up to 3 retries, sends the request to the next backend, gpt-5.4-mini; step 4, gpt-5.4-mini answers and all 20 requests succeed; step 5, the tiny deployment is excluded for 30 seconds, so the next requests go straight to the backup.",
+  "nodes": [
+    { "id": "a-tool", "icon": "terminal", "label": "Launch traffic tool", "sub": "20 requests, 5 at a time", "w": 214, "at": [129, 96] },
+    { "id": "a-alias", "icon": "layers", "label": "`caldova-launch`", "sub": "No failure rule", "w": 214, "tone": "teal", "at": [398, 96] },
+    { "id": "a-tiny", "icon": "model", "label": "gpt-5-mini-tiny", "sub": "Priority 0, 1K tokens a minute", "w": 236, "tone": "rose", "at": [762, 96] },
+    { "id": "a-backup", "icon": "model", "label": "gpt-5.4-mini", "sub": "Priority 1, never tried", "w": 236, "style": "dashed", "at": [1236, 96] },
+    { "id": "a-out", "kind": "chip", "icon": "alert", "tone": "rose", "label": "Some requests fail at the app: 429 with Retry-After", "at": [762, 218] },
+    { "id": "b-tool", "icon": "terminal", "label": "Launch traffic tool", "sub": "Same 20 requests", "w": 214, "at": [129, 380] },
+    { "id": "b-alias", "icon": "layers", "label": "`caldova-launch`", "sub": "With a failure rule", "w": 214, "tone": "teal", "at": [398, 380] },
+    { "id": "b-tiny", "icon": "model", "label": "gpt-5-mini-tiny", "sub": "Priority 0", "w": 236, "tone": "rose", "at": [762, 380] },
+    { "id": "rule", "icon": "retry", "label": "Failure rule", "sub": "response.status_code == 429, up to 3 retries", "w": 236, "tone": "amber", "at": [762, 570] },
+    { "id": "b-backup", "icon": "model", "label": "gpt-5.4-mini", "sub": "Priority 1, the backup", "w": 236, "tone": "green", "at": [1236, 570] },
+    { "id": "b-out", "kind": "chip", "icon": "check", "tone": "green", "label": "All 20 requests succeed", "at": [1236, 380] }
+  ],
+  "groups": [
+    { "id": "before", "label": "Without a failure rule", "icon": "alert", "tone": "rose", "contains": ["a-tool", "a-alias", "a-tiny", "a-backup", "a-out"] },
+    { "id": "after", "label": "With a failure rule", "icon": "check", "tone": "green", "contains": ["b-tool", "b-alias", "b-tiny", "rule", "b-backup", "b-out"] }
+  ],
+  "edges": [
+    { "from": "a-tool", "to": "a-alias" },
+    { "from": "a-alias", "to": "a-tiny" },
+    { "from": "a-tiny", "to": "a-out", "style": "dashed", "tone": "rose" },
+    { "from": "b-tool", "to": "b-alias" },
+    { "from": "b-alias", "to": "b-tiny", "step": 1, "label": "First try" },
+    { "from": "b-tiny", "to": "rule", "step": 2, "label": "429", "tone": "rose", "fromPort": 0.35, "toPort": 0.35 },
+    { "from": "rule", "to": "b-backup", "step": 3, "label": "Retry next backend", "tone": "amber" },
+    { "from": "b-backup", "to": "b-out", "step": 4, "label": "Answers", "tone": "green" },
+    { "from": "rule", "to": "b-tiny", "step": 5, "label": "Excluded for 30 s", "style": "dashed", "tone": "amber", "fromPort": 0.65, "toPort": 0.65 }
+  ],
+  "legend": [
+    { "type": "step", "n": "1", "label": "Order of events" },
+    { "type": "line", "style": "dashed", "tone": "rose", "label": "Error reaches the app" },
+    { "type": "line", "tone": "amber", "label": "Gateway retries" }
+  ],
+  "footnote": "Numbers from the challenge and walkthrough."
+}

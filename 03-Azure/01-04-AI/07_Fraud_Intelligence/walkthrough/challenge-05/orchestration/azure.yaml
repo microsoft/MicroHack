@@ -32,7 +32,7 @@ services:
         memory: 1.0Gi
     environmentVariables:
       - name: AZURE_AI_AGENTSERVER_DISABLE_EXPERIMENTAL_WARNING
-        value: true
+        value: 'true'
     codeConfiguration:
       runtime: python_3_14
       entryPoint: main.py

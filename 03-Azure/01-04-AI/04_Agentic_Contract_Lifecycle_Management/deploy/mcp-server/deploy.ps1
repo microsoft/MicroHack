@@ -27,7 +27,10 @@ param(
   [string]$FoundryAccountId = $env:FOUNDRY_ACCOUNT_ID,
   [string]$EnvFile          = $env:ENV_FILE
 )
-$ErrorActionPreference = "Stop"
+# 'Continue', not 'Stop': Windows PowerShell 5.1 turns ANY redirected az stderr line (even
+# "WARNING: ... altered by the following extension: containerapp") into a terminating
+# error under 'Stop'. Real failures are caught by the explicit throw / $LASTEXITCODE checks.
+$ErrorActionPreference = "Continue"
 
 # Zero-config: default to the repo-root .env, but fall back to src/.env - many
 # participants copy src/.env.example in place and keep their .env there (it's the

@@ -2,6 +2,20 @@
 
 Utility scripts for running the Agentic SDLC Hackathon.
 
+## `setup-fork.sh`: prepare your MicroHack fork (Challenge 1)
+
+Run once in the Codespace terminal after you fork `microhack` in the event organization:
+
+```bash
+bash scripts/setup-fork.sh
+```
+
+It points the GitHub CLI at your fork, checks that Issues are on (turn them on in the fork settings first), copies this hack's
+`.github/` Copilot files (instructions, custom agents, skills) and workflows to the root of the
+fork (the Copilot cloud agent, Copilot code review and GitHub Actions only read the repository
+root), removes the MicroHack PR compliance workflows from the fork, then commits and pushes.
+Run it again after you change anything under this hack's `.github/` folder.
+
 ## `seed-backlog.sh` / `seed-backlog.ps1` — Seed the Challenge 3 backlog
 
 These scripts create the [Challenge 3 backlog](../assets/backlog.md) as real **GitHub Issues** in a
@@ -58,12 +72,11 @@ any changes.
 ./scripts/seed-backlog.ps1 -DryRun
 ```
 
-> On macOS/Linux you may need to make the script executable first: `chmod +x scripts/seed-backlog.sh`.
+> On macOS/Linux you may need to make the script executable first: `chmod +x scripts/seed-backlog.sh`, or run it with `bash scripts/seed-backlog.sh`.
 
 ### When to run it (event flow)
 
-- **Pre-event, per team repo/fork.** As part of pre-event repo prep, run the seeder against each team's repo/fork so the backlog is already there
-  when teams reach Challenge 3.
+- **In Challenge 1, per participant repo.** Each participant runs `bash scripts/seed-backlog.sh` in their own Codespace so the backlog is there when they reach Challenge 3. Coaches who prepare repos for teams can run it before the event with `--repo <owner/repo>`.
 - **Do a `--dry-run` first** to confirm the target repo and see the list before creating anything.
 - It's safe to re-run if a repo was missed or you want to top up after manual edits — duplicates are
   skipped by title.

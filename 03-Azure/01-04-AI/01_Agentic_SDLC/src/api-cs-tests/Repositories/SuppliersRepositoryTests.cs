@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using OctoSupply.Api.Data;
 using OctoSupply.Api.Models;
@@ -42,6 +43,8 @@ public sealed class SuppliersRepositoryTests
         finally
         {
             Environment.SetEnvironmentVariable("DB_FILE", null);
+            // Release pooled handles so the file can be deleted on Windows.
+            SqliteConnection.ClearAllPools();
             if (File.Exists(dbPath))
             {
                 File.Delete(dbPath);
@@ -68,6 +71,8 @@ public sealed class SuppliersRepositoryTests
         finally
         {
             Environment.SetEnvironmentVariable("DB_FILE", null);
+            // Release pooled handles so the file can be deleted on Windows.
+            SqliteConnection.ClearAllPools();
             if (File.Exists(dbPath))
             {
                 File.Delete(dbPath);

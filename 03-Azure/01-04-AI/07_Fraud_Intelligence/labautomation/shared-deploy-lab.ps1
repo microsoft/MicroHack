@@ -32,7 +32,11 @@ $requiredProviders = @(
     "Microsoft.ApiManagement",
     "Microsoft.OperationalInsights",
     "Microsoft.Insights",
-    "Microsoft.Storage"
+    "Microsoft.Storage",
+    # Participants deploy the Financial Evidence MCP Function App in Challenge 2.
+    "Microsoft.Web",
+    # Saving the imported Grafana dashboard in Challenge 6 creates a Microsoft.Dashboard resource.
+    "Microsoft.Dashboard"
 )
 
 foreach($provider in $requiredProviders) {

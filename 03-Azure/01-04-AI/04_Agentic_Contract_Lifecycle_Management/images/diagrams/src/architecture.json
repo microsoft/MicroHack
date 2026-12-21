@@ -1,0 +1,366 @@
+{
+  "id": "architecture",
+  "theme": "paper",
+  "width": 1760,
+  "kicker": "Agentic contract lifecycle management on Microsoft Foundry",
+  "title": "Specialist agents grounded in your corpus, orchestrated in code and published to Teams through MCP",
+  "subtitle": "You build the agents in Python (Challenges 2 to 4), expose them as the clm-mcp server, and publish a Foundry agent that Contract Managers use in Teams and Microsoft 365 Copilot (Challenge 5). Every run is traced and evaluated (Challenge 3) and guarded (Challenges 2 and 6).",
+  "alt": "Architecture of the CLM hack. A Contract Manager chats in Microsoft 365 Copilot or Teams with the Foundry agent clm-contract-agent on gpt-5.4, published in Challenge 5. That agent calls the clm-mcp server on Azure Container Apps over MCP and HTTPS; the server builds its own specialist instances, which retrieve from the knowledge base. In your process, you run the Orchestrator on gpt-5.4, which calls Intake and Drafting on gpt-5.4 and Clause and Risk on gpt-5.6-sol as tools. Obligation and Renewal on gpt-5.4-nano is a standalone agent that the orchestrator does not call. Intake and Drafting and Clause and Risk retrieve from the Foundry IQ knowledge base clm-contracts-kb, which plans queries with gpt-5.4 at low effort over the Azure AI Search index clm-corpus, seeded by seed_corpus.py from local PDFs, with SharePoint optional. Intake and Drafting and Obligation and Renewal read contract status from contracts_seed.json, with Azure SQL optional. Clause and Risk can use Bing web grounding, which is optional and off by default. The orchestrator and its agents send OpenTelemetry traces to Application Insights (Challenge 3), which feed evaluations with the rubric and the quality gate. Foundry guardrails on the published agents and red-team scans (Challenges 2 and 6) protect the system.",
+  "nodes": [
+    {
+      "id": "user",
+      "icon": "person",
+      "label": "Contract Manager",
+      "sub": "Microsoft 365 Copilot,\nTeams",
+      "w": 210,
+      "at": [
+        125,
+        140
+      ]
+    },
+    {
+      "id": "dev",
+      "icon": "code",
+      "label": "You, the builder",
+      "sub": "Python in VS Code",
+      "w": 210,
+      "at": [
+        125,
+        450
+      ]
+    },
+    {
+      "id": "cagent",
+      "icon": "agent",
+      "label": "Foundry agent",
+      "sub": "clm-contract-agent",
+      "pill": "gpt-5.4",
+      "w": 240,
+      "tone": "amber",
+      "at": [
+        440,
+        140
+      ]
+    },
+    {
+      "id": "mcp",
+      "icon": "plug",
+      "label": "clm-mcp server",
+      "sub": "Azure Container Apps,\nown specialist instances",
+      "w": 260,
+      "tone": "amber",
+      "at": [
+        880,
+        140
+      ]
+    },
+    {
+      "id": "orch",
+      "layout": "stack",
+      "icon": "agent",
+      "label": "Orchestrator",
+      "sub": "Routes, hands off,\nrecommends human review",
+      "pill": "gpt-5.4",
+      "w": 230,
+      "tone": "violet",
+      "emphasis": true,
+      "at": [
+        470,
+        450
+      ]
+    },
+    {
+      "id": "intake",
+      "icon": "document",
+      "label": "Intake & Drafting",
+      "sub": "Drafts, cited Q&A",
+      "pill": "gpt-5.4",
+      "w": 250,
+      "tone": "blue",
+      "at": [
+        830,
+        350
+      ]
+    },
+    {
+      "id": "clause",
+      "icon": "shield",
+      "label": "Clause & Risk",
+      "sub": "Deviations, risk score",
+      "pill": "gpt-5.6-sol",
+      "w": 250,
+      "tone": "blue",
+      "at": [
+        830,
+        470
+      ]
+    },
+    {
+      "id": "renew",
+      "icon": "calendar",
+      "label": "Obligation & Renewal",
+      "sub": "Standalone, not routed",
+      "pill": "gpt-5.4-nano",
+      "w": 250,
+      "tone": "blue",
+      "at": [
+        830,
+        590
+      ]
+    },
+    {
+      "id": "kb",
+      "layout": "stack",
+      "icon": "database",
+      "label": "Foundry IQ",
+      "sub": "Query planning:\ngpt-5.4, low effort",
+      "pill": "clm-contracts-kb",
+      "w": 220,
+      "tone": "teal",
+      "at": [
+        1240,
+        300
+      ]
+    },
+    {
+      "id": "index",
+      "layout": "stack",
+      "icon": "funnel",
+      "label": "Azure AI Search",
+      "sub": "Index",
+      "pill": "clm-corpus",
+      "w": 200,
+      "tone": "teal",
+      "at": [
+        1560,
+        300
+      ]
+    },
+    {
+      "id": "corpus",
+      "icon": "document",
+      "label": "Contract corpus",
+      "sub": "Local PDFs,\nSharePoint optional",
+      "w": 220,
+      "tone": "teal",
+      "at": [
+        1560,
+        120
+      ]
+    },
+    {
+      "id": "data",
+      "icon": "database",
+      "label": "Contract data",
+      "sub": "contracts_seed.json,\nAzure SQL optional",
+      "w": 230,
+      "tone": "teal",
+      "at": [
+        1240,
+        560
+      ]
+    },
+    {
+      "id": "bing",
+      "icon": "cloud",
+      "label": "Bing grounding",
+      "sub": "Optional, off by default",
+      "w": 230,
+      "style": "dashed",
+      "at": [
+        1560,
+        560
+      ]
+    },
+    {
+      "id": "appins",
+      "icon": "pulse",
+      "label": "Application Insights",
+      "sub": "OpenTelemetry traces, C3",
+      "w": 250,
+      "tone": "violet",
+      "at": [
+        470,
+        800
+      ]
+    },
+    {
+      "id": "evals",
+      "icon": "gauge",
+      "label": "Evaluations",
+      "sub": "Rubric, quality gate, C3",
+      "w": 240,
+      "tone": "violet",
+      "at": [
+        830,
+        800
+      ]
+    },
+    {
+      "id": "safety",
+      "icon": "shield",
+      "label": "Guardrails, red teaming",
+      "sub": "On published agents, C2, C6",
+      "w": 270,
+      "tone": "rose",
+      "at": [
+        1240,
+        800
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "published",
+      "label": "Published",
+      "icon": "cloud",
+      "tone": "amber",
+      "emphasis": true,
+      "tag": "Challenges 4 and 5",
+      "contains": [
+        "cagent",
+        "mcp"
+      ]
+    },
+    {
+      "id": "inproc",
+      "label": "Your code, in process",
+      "icon": "layers",
+      "tone": "violet",
+      "tag": "Challenges 2 to 4",
+      "contains": [
+        "orch",
+        "intake",
+        "clause",
+        "renew"
+      ]
+    },
+    {
+      "id": "ground",
+      "label": "Grounding and data",
+      "icon": "database",
+      "tone": "teal",
+      "tag": "Challenges 1 and 2",
+      "contains": [
+        "kb",
+        "index",
+        "corpus",
+        "data",
+        "bing"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "user",
+      "to": "cagent",
+      "label": "Chat"
+    },
+    {
+      "from": "cagent",
+      "to": "mcp",
+      "tone": "amber",
+      "label": "MCP, HTTPS"
+    },
+    {
+      "from": "mcp",
+      "to": "kb",
+      "tone": "teal"
+    },
+    {
+      "from": "dev",
+      "to": "orch",
+      "label": "Run"
+    },
+    {
+      "from": "orch",
+      "to": "intake",
+      "label": "as tool"
+    },
+    {
+      "from": "orch",
+      "to": "clause",
+      "label": "as tool"
+    },
+    {
+      "from": "intake",
+      "to": "kb",
+      "tone": "teal"
+    },
+    {
+      "from": "clause",
+      "to": "kb",
+      "tone": "teal"
+    },
+    {
+      "from": "intake",
+      "to": "data",
+      "tone": "teal"
+    },
+    {
+      "from": "renew",
+      "to": "data",
+      "tone": "teal",
+      "label": "Status"
+    },
+    {
+      "from": "clause",
+      "to": "bing",
+      "style": "dashed"
+    },
+    {
+      "from": "corpus",
+      "to": "index",
+      "tone": "teal",
+      "label": "seed_corpus.py"
+    },
+    {
+      "from": "kb",
+      "to": "index",
+      "tone": "teal",
+      "label": "Search"
+    },
+    {
+      "from": "orch",
+      "to": "appins",
+      "style": "dotted",
+      "tone": "violet",
+      "label": "Traces"
+    },
+    {
+      "from": "appins",
+      "to": "evals",
+      "style": "dotted",
+      "tone": "violet"
+    }
+  ],
+  "legend": [
+    {
+      "type": "swatch",
+      "tone": "violet",
+      "label": "Runs in your process"
+    },
+    {
+      "type": "swatch",
+      "tone": "amber",
+      "emphasis": true,
+      "label": "Published"
+    },
+    {
+      "type": "line",
+      "label": "Call"
+    },
+    {
+      "type": "line",
+      "style": "dashed",
+      "label": "Optional"
+    },
+    {
+      "type": "line",
+      "style": "dotted",
+      "tone": "violet",
+      "label": "Telemetry"
+    }
+  ],
+  "footnote": "Sources: src/orchestrator.py, src/agents/*.py, src/mcp_server/server.py, src/clm_common/foundry_iq.py, labautomation/infra"
+}

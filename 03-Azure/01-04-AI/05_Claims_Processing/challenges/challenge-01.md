@@ -20,15 +20,15 @@ Open the [Azure portal](https://portal.azure.com) and sign in with the credentia
 
 When prompted to choose an account, select **Use another account** and input the credentials provided. Do not use your personal or work account.
 
-![Sign in to the Azure portal with another account](/challenges/images/azureportal.png)
+![Sign in to the Azure portal with another account](images/azureportal.png)
 
 In the Azure portal, select **Resource groups** from the navigation menu.
 
-![Resource groups in the Azure portal navigation menu](/challenges/images/resource-groups.png)
+![Resource groups in the Azure portal navigation menu](images/resource-groups.png)
 
 Open the resource group assigned to you and confirm that its resources have been deployed successfully.
 
-![Resources deployed in the assigned resource group](/challenges/images/resource-group-resources.png)
+![Resources deployed in the assigned resource group](images/resource-group-resources.png)
 
 Verify that you can access the resources used in the later challenges, including the Microsoft Foundry project, the `gpt-5.4` and `mistral-document-ai-2512` model deployments, the Azure AI Search service, and the Storage account.
 
@@ -38,23 +38,23 @@ Open [GitHub](https://github.com) and sign in with the credentials provided in y
 
 When prompted to choose an account, select **Use another account**. Do not use your personal or work account.
 
-![Sign in to GitHub with another account](/challenges/images/github-login.png)
+![Sign in to GitHub with another account](images/github-login.png)
 
 Select **Sign in with your identity provider**, then use the assigned lab account to authenticate.
 
 Open the organization associated with your lab account.
 
-![GitHub organization selector](/challenges/images/github-organization.png)
+![GitHub organization selector](images/github-organization.png)
 
 Select the organization available to you, then open the `microhack` repository. Confirm that you can see the repository files and folders.
 
-![Files and folders in the GitHub repository](/challenges/images/github-repository.png)
+![Files and folders in the GitHub repository](images/github-repository.png)
 
 ### 3. Create the development environment
 
 From the repository page, select **Code**, then open the **Codespaces** tab. Select the `...` menu and choose **New with options**.
 
-![Create a GitHub Codespace with options](/challenges/images/github-codespaces.png)
+![Create a GitHub Codespace with options](images/github-codespaces.png)
 
 For **Dev container configuration**, select **Claims Hack**, then select **Create codespace**.
 

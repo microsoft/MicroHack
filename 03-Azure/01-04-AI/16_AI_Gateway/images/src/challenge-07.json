@@ -1,0 +1,39 @@
+{
+  "id": "challenge-07",
+  "theme": "nocturne",
+  "width": 1470,
+  "kicker": "Day 7, Sunday: show me the money",
+  "title": "One gateway answers who used what, and what it cost",
+  "subtitle": "The gateway exports OpenTelemetry with its managed identity. The same data feeds the built-in Monitoring page and a chargeback report in KQL.",
+  "alt": "Challenge 7 diagram. Step 2, launch traffic from the medinfo-desk key, the field-sales key and the launch agent goes through your AI Gateway. Step 1, the gateway exports OpenTelemetry metrics, logs and traces with its managed identity to your lab's Application Insights, and the logs land in the OTelLogs table in Log Analytics. Step 3, the Monitoring page shows the Overview, Models, Tools, Policies and Traces tabs, including estimated model cost, policy impact, a failover trace and an MCP tool call. Step 4, a KQL query on OTelLogs reports requests, failed requests, tokens and estimated cost in US dollars per API key and alias, which fills the CFO's slide: what did AI cost this week, and who used it? Estimated cost is observed tokens times public prices: useful for chargeback, but it is not the Azure bill.",
+  "nodes": [
+    { "id": "k1", "icon": "key", "label": "`medinfo-desk`", "w": 214, "at": [129, 120] },
+    { "id": "k2", "icon": "key", "label": "`field-sales`", "w": 214, "at": [129, 220] },
+    { "id": "k3", "icon": "agent", "label": "Launch agent", "w": 214, "at": [129, 320] },
+    { "id": "gw", "layout": "stack", "icon": "gateway", "label": "Your AI Gateway", "sub": "Every model and tool call", "w": 196, "tone": "teal", "emphasis": true, "at": [422, 220] },
+    { "id": "appi", "icon": "pulse", "label": "Application Insights", "sub": "Metrics and traces", "w": 236, "tone": "violet", "at": [872, 150] },
+    { "id": "law", "icon": "database", "label": "Log Analytics", "sub": "Logs in the OTelLogs table", "w": 236, "tone": "violet", "at": [872, 310] },
+    { "id": "dash", "icon": "dashboard", "label": "Monitoring page", "sub": "Overview, Models, Tools, Policies and Traces, with failovers and blocked tool calls", "w": 262, "step": 3, "at": [1244, 110] },
+    { "id": "kql", "icon": "list", "label": "Chargeback in KQL", "sub": "Requests, failed, tokens and estimated cost in USD per API key and alias", "w": 262, "step": 4, "at": [1244, 310] },
+    { "id": "cfo", "kind": "card", "tone": "amber", "icon": "chart", "kicker": "THE CFO'S SLIDE", "label": "What did AI cost this week, and who used it?", "chips": ["medinfo-desk", "field-sales", "per alias"], "w": 300, "anchor": "top", "at": [872, 420] }
+  ],
+  "groups": [
+    { "id": "traffic", "label": "Launch traffic", "icon": "terminal", "step": 2, "contains": ["k1", "k2", "k3"] },
+    { "id": "mon", "label": "Your lab's monitoring", "icon": "eye", "tone": "violet", "contains": ["appi", "law"] }
+  ],
+  "edges": [
+    { "from": "k1", "to": "gw" },
+    { "from": "k2", "to": "gw" },
+    { "from": "k3", "to": "gw" },
+    { "from": "gw", "to": "mon", "step": 1, "label": "OpenTelemetry", "style": "dotted", "tone": "violet" },
+    { "from": "appi", "to": "dash" },
+    { "from": "law", "to": "kql" },
+    { "from": "kql", "to": "cfo", "fromSide": "bottom", "toSide": "right" }
+  ],
+  "legend": [
+    { "type": "step", "n": "1", "label": "Task number" },
+    { "type": "line", "style": "dotted", "tone": "violet", "label": "Telemetry" },
+    { "type": "line", "label": "Reads the data" }
+  ],
+  "footnote": "Estimated cost is useful for chargeback, but it is not your Azure bill."
+}

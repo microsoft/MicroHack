@@ -10,7 +10,7 @@
         "build"
       ],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}/src"
       },
       "group": {
         "kind": "build",
@@ -22,10 +22,10 @@
       "type": "shell",
       "command": "make",
       "args": [
-        "build-api"
+        "build-ts"
       ],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}/src"
       },
       "presentation": {
         "reveal": "always",
@@ -43,7 +43,7 @@
         "build-frontend"
       ],
       "options": {
-        "cwd": "${workspaceFolder}"
+        "cwd": "${workspaceFolder}/src"
       },
       "presentation": {
         "reveal": "always",
@@ -52,7 +52,7 @@
       "problemMatcher": [
         "$tsc"
       ]
-    },
+    }
   ],
   "inputs": [
   ]

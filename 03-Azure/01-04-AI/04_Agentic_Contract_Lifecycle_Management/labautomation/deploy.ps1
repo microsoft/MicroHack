@@ -39,10 +39,10 @@ function Deploy-Model($name, $model, $version, $format, $cap) {
     --sku-name GlobalStandard --sku-capacity $cap -o none 2>$null
   if ($LASTEXITCODE -ne 0) { Write-Host "    ! $name failed — check availability in $Location." }
 }
-Deploy-Model $GptOrch  "gpt-5.4"          "2026-03-05" "OpenAI"    30
-Deploy-Model $GptMini  "gpt-5.4-nano"     "2026-03-17" "OpenAI"    30
+Deploy-Model $GptOrch  "gpt-5.4"          "2026-03-05" "OpenAI"    100
+Deploy-Model $GptMini  "gpt-5.4-nano"     "2026-03-17" "OpenAI"    200
 # Clause & Risk runs on gpt-5.6-sol — its own dedicated deployment.
-Deploy-Model $Gpt56Sol "gpt-5.6-sol"      "2026-07-09" "OpenAI"    30
+Deploy-Model $Gpt56Sol "gpt-5.6-sol"      "2026-07-09" "OpenAI"    100
 
 az search service create -n $Search -g $Rg -l $Location --sku basic --partition-count 1 --replica-count 1 --identity-type SystemAssigned -o none
 Write-Host "  ✓ Azure AI Search created"

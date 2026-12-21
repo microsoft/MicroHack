@@ -12,7 +12,8 @@
 			"command": "npx",
 			"args": [
 				"@playwright/mcp@latest",
-				"--browser=msedge"
+				"--browser=chromium",
+				"--headless"
 			],
 			"type": "stdio"
 		},

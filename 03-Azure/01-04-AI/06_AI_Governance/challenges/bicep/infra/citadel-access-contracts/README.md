@@ -177,14 +177,14 @@ citadel-access-contracts/
 | `useTargetAzureKeyVault` | bool | ❌ | Store secrets in Key Vault (default: `false`) | `true` or `false` |
 | `useCase` | object | ✅ | Use case naming context | `{ businessUnit, useCaseName, environment }` |
 | `apiNameMapping` | object | ✅ | Map service codes to API names | `{ OAI: ["azure-openai-service-api"], ... }` |
-| `services` | array | ✅ | Services to onboard | See [Services Schema](#services-schema) below |
+| `services` | array | ✅ | Services to onboard | See [Services Schema](#use-case-service-assignment-schema) below |
 | `productTerms` | string | ❌ | Product terms of service | "By using this product..." |
 
 > **JWT Authentication**: JWT validation is configured per access contract via the `policies.jwtAuth.enabled` field in the Agent Access Contract Request JSON (see [Base Access Contract Request](#jwt-authentication-for-access-contracts)). When enabled, the product policy sets `jwtRequired=true`, and the `security-handler` fragment enforces JWT Bearer token validation in addition to the API key.
 
 | `useTargetFoundry` | bool | ❌ | Create Foundry connections (default: `false`) | `true` or `false` |
 | `foundry` | object | ❌* | Microsoft Foundry coordinates (*required if useTargetFoundry=true) | `{ subscriptionId, resourceGroupName, accountName, projectName }` |
-| `foundryConfig` | object | ❌ | Foundry connection configuration | See [Foundry Config](#foundry-configuration) below |
+| `foundryConfig` | object | ❌ | Foundry connection configuration | See [Foundry Config](#foundry-configuration-options) below |
 
 
 #### Service Code mapping
@@ -406,7 +406,7 @@ print(f"Endpoint: {endpoint}")
 # api_key is ready to use as api-key header
 ```
 
-Also you can use the [citadel-access-contracts-tests](../../../validation/citadel-access-contracts-tests.ipynb) notebook to validate end-to-end connectivity of the newly created access contract.
+Also you can use the [citadel-access-contracts-tests](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/validation/citadel-access-contracts-tests.ipynb) notebook to validate end-to-end connectivity of the newly created access contract.
 
 ---
 
@@ -734,7 +734,7 @@ Write-Host "##vso[task.setvariable variable=OAI_KEY;issecret=true]$($oaiCreds.ap
 
 ---
 
-## � JWT Authentication for Access Contracts
+## JWT Authentication for Access Contracts
 
 Access Contracts support layered authentication: **API Key is always required**, with optional **JWT Bearer token** validation per product. This is configured during contract creation, not at deployment time.
 
@@ -839,7 +839,7 @@ Content-Type: application/json
 
 ### Validation
 
-Use the [JWT Access Contract Validation Notebook](../../../test/citadel-jwt-access-contract-tests.ipynb) to test end-to-end JWT authentication with access contracts.
+Use the [JWT Access Contract Validation Notebook](https://github.com/Azure-Samples/ai-hub-gateway-solution-accelerator/blob/main/test/citadel-jwt-access-contract-tests.ipynb) to test end-to-end JWT authentication with access contracts.
 
 ---
 

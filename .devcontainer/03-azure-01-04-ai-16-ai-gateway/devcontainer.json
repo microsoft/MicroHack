@@ -1,0 +1,62 @@
+{
+  // Caldova: seven days to launch with Azure AI Gateway. GitHub Codespaces and VS Code Dev Containers.
+  // Python, uv, the Azure CLI with the aigateway extension, and jq. post-create.sh installs the rest.
+  "name": "Azure / AI / AI Gateway (Caldova)",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12-bookworm",
+
+  "features": {
+    "ghcr.io/devcontainers/features/azure-cli:1": {
+      "version": "latest"
+    }
+  },
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-azuretools.vscode-azureresourcegroups",
+        "GitHub.copilot",
+        "GitHub.copilot-chat"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/src/.venv/bin/python",
+        "python.terminal.activateEnvironment": true,
+        "python.analysis.include": ["src"],
+        "python.analysis.exclude": ["**/.venv", "**/__pycache__", "**/.*"],
+        // Hide authoring folders from participants. VS Code defaults are repeated because this object replaces them.
+        "files.exclude": {
+          "**/.git": true,
+          "**/.svn": true,
+          "**/.hg": true,
+          "**/.DS_Store": true,
+          "**/Thumbs.db": true,
+          "labautomation": true,
+          "dev": true,
+          ".devcontainer": true
+        },
+        "workbench.editorAssociations": {
+          "*.md": "vscode.markdown.preview.editor"
+        }
+      }
+    }
+  },
+
+  // MedInfo Desk (uvicorn apps.medinfo_desk.main:app --port 8000)
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": { "label": "MedInfo Desk", "onAutoForward": "openBrowser" }
+  },
+
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+
+  "remoteUser": "vscode",
+
+  // Keep the venv on a container volume: Docker Desktop file sharing is slow and fragile for venvs.
+  "mounts": [
+    "source=aigw-caldova-venv-${devcontainerId},target=/workspaces/${localWorkspaceFolderBasename}/03-Azure/01-04-AI/16_AI_Gateway/src/.venv,type=volume"
+  ],
+
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}/03-Azure/01-04-AI/16_AI_Gateway"
+}

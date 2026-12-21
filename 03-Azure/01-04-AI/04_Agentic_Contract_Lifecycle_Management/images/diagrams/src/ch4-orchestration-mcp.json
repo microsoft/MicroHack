@@ -1,0 +1,56 @@
+{
+  "id": "ch4-orchestration-mcp",
+  "theme": "paper",
+  "width": 1720,
+  "kicker": "Challenge 4",
+  "title": "One orchestrator routes to two specialists, and MCP publishes them to any MCP client",
+  "subtitle": "Tasks 1 and 2 run the orchestrator and its specialists in your process. Tasks 3 and 4 wrap the same specialist code in the clm-mcp server, which builds its own instances, first over local stdio, then hosted on Azure Container Apps.",
+  "alt": "Architecture for Challenge 4. Top: a Contract Manager sends a request to the Orchestrator on gpt-5.4, running in your process. The orchestrator calls two specialists as tools, Intake and Drafting on gpt-5.4 and Clause and Risk on gpt-5.6-sol. Both retrieve from the Foundry IQ knowledge base clm-contracts-kb, and Intake and Drafting looks up contract status through its get_contract_status function tool, which reads the contract data in contracts_seed.json, with Azure SQL optional. Bottom: the clm-mcp server exposes three tools. draft_contract and analyze_contract each build a separate instance of the same specialist code inside the server process, which also retrieves from clm-contracts-kb; get_contract_status reads the contract data directly with no agent in between. The server runs either as a local stdio subprocess or hosted on Azure Container Apps at an HTTPS /mcp URL. The Foundry agent clm-contract-agent reaches only the hosted URL. orchestrator_mcp.py uses local stdio by default, or the hosted URL when CLM_MCP_URL is set.",
+  "nodes": [
+    { "id": "user", "icon": "person", "label": "Contract Manager", "sub": "Asks in plain language", "w": 200, "at": [115, 175] },
+    { "id": "orch", "layout": "stack", "icon": "agent", "label": "Orchestrator", "sub": "Routes, hands off,\nhuman-in-the-loop", "pill": "gpt-5.4", "w": 210, "tone": "violet", "emphasis": true, "at": [460, 175] },
+    { "id": "intake", "icon": "document", "label": "Intake & Drafting", "sub": "+ get_contract_status tool", "pill": "gpt-5.4", "w": 260, "tone": "blue", "at": [920, 105] },
+    { "id": "clause", "icon": "shield", "label": "Clause & Risk", "sub": "Deviations and risk score", "pill": "gpt-5.6-sol", "w": 260, "tone": "blue", "at": [920, 255] },
+    { "id": "kb", "layout": "stack", "icon": "database", "label": "Foundry IQ", "sub": "Knowledge base", "pill": "`clm-contracts-kb`", "w": 210, "tone": "teal", "at": [1540, 180] },
+    { "id": "data", "layout": "stack", "icon": "document", "label": "Contract data", "sub": "contracts_seed.json\n(Azure SQL optional)", "w": 230, "tone": "teal", "at": [1540, 720] },
+    { "id": "foundry-agent", "icon": "agent", "label": "Foundry agent", "sub": "`clm-contract-agent`", "w": 230, "tone": "amber", "at": [125, 530] },
+    { "id": "mcp-client", "icon": "code", "label": "Your code", "sub": "`orchestrator_mcp.py`", "w": 230, "tone": "amber", "at": [125, 720] },
+    { "id": "aca", "icon": "cloud", "label": "Azure Container Apps", "sub": "Task 4, HTTPS /mcp", "w": 240, "at": [580, 530] },
+    { "id": "stdio", "icon": "terminal", "label": "Local stdio", "sub": "Task 3, subprocess", "w": 240, "at": [580, 720] },
+    { "id": "t-draft", "kind": "chip", "label": "`draft_contract`", "w": 220, "at": [880, 540] },
+    { "id": "t-analyze", "kind": "chip", "label": "`analyze_contract`", "w": 220, "at": [880, 630] },
+    { "id": "t-status", "kind": "chip", "label": "`get_contract_status`", "w": 220, "at": [880, 720] },
+    { "id": "intake2", "icon": "document", "label": "Intake & Drafting", "sub": "+ get_contract_status tool", "pill": "gpt-5.4", "w": 260, "tone": "blue", "at": [1200, 540] },
+    { "id": "clause2", "icon": "shield", "label": "Clause & Risk", "sub": "Deviations and risk score", "pill": "gpt-5.6-sol", "w": 260, "tone": "blue", "at": [1200, 645] }
+  ],
+  "groups": [
+    { "id": "inproc", "label": "In your process", "icon": "layers", "tone": "violet", "tag": "Tasks 1 and 2", "contains": ["orch", "intake", "clause"] },
+    { "id": "tools", "label": "MCP tools", "tone": "amber", "fill": "none", "contains": ["t-draft", "t-analyze", "t-status"] },
+    { "id": "copies", "label": "Same code, separate instance", "tone": "blue", "fill": "none", "style": "dashed", "contains": ["intake2", "clause2"] },
+    { "id": "mcp", "label": "clm-mcp server", "icon": "plug", "tone": "amber", "emphasis": true, "tag": "Tasks 3 and 4", "contains": ["aca", "stdio", "tools", "copies"] }
+  ],
+  "edges": [
+    { "from": "user", "to": "orch", "label": "Request" },
+    { "from": "orch", "to": "intake", "label": "agent-as-tool" },
+    { "from": "orch", "to": "clause", "label": "agent-as-tool" },
+    { "from": "intake", "to": "kb", "tone": "teal", "label": "Retrieve" },
+    { "from": "clause", "to": "kb", "tone": "teal", "label": "Retrieve" },
+    { "from": "intake", "to": "data", "tone": "teal", "label": "Status lookup" },
+    { "from": "foundry-agent", "to": "aca", "tone": "amber", "label": "HTTPS URL only" },
+    { "from": "mcp-client", "to": "stdio", "tone": "amber", "label": "Default" },
+    { "from": "mcp-client", "to": "aca", "tone": "amber", "style": "dashed", "label": "If CLM_MCP_URL set" },
+    { "from": "aca", "to": "tools", "tone": "amber" },
+    { "from": "stdio", "to": "tools", "tone": "amber" },
+    { "from": "t-draft", "to": "intake2" },
+    { "from": "t-analyze", "to": "clause2" },
+    { "from": "t-status", "to": "data", "tone": "teal", "label": "Direct read" },
+    { "from": "copies", "to": "kb", "tone": "teal", "label": "Retrieve" }
+  ],
+  "legend": [
+    { "type": "swatch", "tone": "violet", "label": "In your process" },
+    { "type": "swatch", "tone": "amber", "emphasis": true, "label": "In the MCP server process" },
+    { "type": "line", "label": "Call" },
+    { "type": "line", "style": "dashed", "tone": "amber", "label": "Optional transport" }
+  ],
+  "footnote": "Sources: src/orchestrator.py, src/mcp_server/server.py, src/clm_common/tools.py, src/orchestrator_mcp.py"
+}

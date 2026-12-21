@@ -34,6 +34,12 @@ Local-PDF fallback (no SharePoint):
     that have no SharePoint Online license or where you can't grant the app's
     Graph admin consent.
 
+    Pass --local to force this fallback even when SHAREPOINT_* values are set.
+    It needs no .env editing, and it is the same command on Windows PowerShell,
+    macOS and Linux:
+
+        python src/scripts/seed_corpus.py --local
+
 Note: the Azure AI Search SharePoint Online indexer is a preview feature. If
 your search SDK/service rejects the `sharepoint` data-source type, install a
 preview `azure-search-documents` build (or create the data source in the portal)
@@ -41,6 +47,7 @@ and re-run.
 """
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -266,19 +273,26 @@ def seed_local_pdfs() -> int:
     return ok
 
 
-def build_search_index() -> None:
+def build_search_index(force_local: bool = False) -> None:
     if not settings.search_endpoint:
         print("· AZURE_SEARCH_ENDPOINT not set — skipping search index.")
         return
     create_index()
-    if _sharepoint_connection_string():
+    if not force_local and _sharepoint_connection_string():
         create_sharepoint_indexer()
     else:
-        print(
-            "· SharePoint settings not set — using the LOCAL-PDF fallback\n"
-            "  (extracting src/data/**/*.pdf straight into the index; no\n"
-            "  SharePoint needed — see the challenge-0 README)."
-        )
+        if force_local:
+            print(
+                "· --local: using the LOCAL-PDF fallback\n"
+                "  (extracting src/data/**/*.pdf straight into the index; any\n"
+                "  SHAREPOINT_* values in .env are ignored)."
+            )
+        else:
+            print(
+                "· SharePoint settings not set — using the LOCAL-PDF fallback\n"
+                "  (extracting src/data/**/*.pdf straight into the index; no\n"
+                "  SharePoint needed — see the challenge-0 README)."
+            )
         seed_local_pdfs()
     from clm_common.foundry_iq import ensure_foundry_iq
 
@@ -286,8 +300,17 @@ def build_search_index() -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Seed the clm-corpus Azure AI Search index.")
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="use the local-PDF fallback even if SHAREPOINT_* values are set in .env "
+        "(no .env editing needed)",
+    )
+    args = parser.parse_args()
+
     print("Seeding CLM corpus…")
-    build_search_index()
+    build_search_index(force_local=args.local)
     print(
         "Done. Expected: the 'clm-corpus' index populated — via the SharePoint "
         "indexer (check its run status in the Azure portal) or, in the local-PDF "

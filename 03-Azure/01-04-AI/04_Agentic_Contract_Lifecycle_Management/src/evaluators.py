@@ -19,6 +19,13 @@ Usage:
     python src/evaluators.py --gate 3.0      # fail if mean CLM rubric score < 3.0
     python src/evaluators.py --explain       # print each row's score + the judge's reason
     python src/evaluators.py --workers 2     # throttle evaluator concurrency (429s)
+
+Exit codes:
+    0  success (and, with --gate, the gate passed)
+    1  the evaluation dataset is missing, or an unhandled error (read the traceback above)
+    2  --gate could not read the CLM rubric metric (the SDK's output keys are printed)
+    3  --gate failed: the CLM rubric is below the threshold
+    4  the clm-corpus search index is empty; seed it first (Challenge 1)
 """
 from __future__ import annotations
 
@@ -699,6 +706,7 @@ def main() -> int:
         print(f"\nQuality gate: CLM rubric={score} ({scope}) threshold={args.gate}")
         if score is None:
             print("⚠️  Could not read the CLM rubric metric — check evaluator output keys.")
+            print(f"   Metric keys returned by the SDK: {sorted(k for k in primary if not k.startswith('_'))}")
             return 2
         if float(score) < args.gate:
             print("❌ GATE FAILED — CLM rubric below threshold. Blocking release.")

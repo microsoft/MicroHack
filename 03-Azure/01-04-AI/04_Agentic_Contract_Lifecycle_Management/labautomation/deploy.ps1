@@ -1,7 +1,9 @@
+#Requires -Version 7.0
 <#
   Challenge 1 — provision the Foundry CLM microhack resources and write .env (Windows).
   Usage:   ./labautomation/deploy.ps1 [-WithSql] [-WithBing]
-  Requires: az CLI (az login), rights to deploy GPT models.
+  Requires: PowerShell 7+ (`pwsh`), because the script uses the `??` operator, which Windows
+            PowerShell 5.1 can't parse; az CLI (az login), rights to deploy GPT models.
   The bash script (labautomation/deploy.sh) is the primary path for Linux / macOS / WSL.
 #>
 param([switch]$WithSql, [switch]$WithBing)

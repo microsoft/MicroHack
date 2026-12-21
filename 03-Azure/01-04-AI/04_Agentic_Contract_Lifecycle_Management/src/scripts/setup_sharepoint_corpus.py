@@ -30,7 +30,7 @@ Prerequisites:
       etc.). This script only *adds* the SHAREPOINT_* values.
 
 No admin rights / not your own tenant? Skip this and use the local-PDF fallback:
-    (leave SHAREPOINT_* blank and run `python src/scripts/seed_corpus.py`).
+    `python src/scripts/seed_corpus.py --local`  (ignores any SHAREPOINT_* values).
 """
 from __future__ import annotations
 
@@ -221,8 +221,7 @@ def ensure_app(display_name: str) -> dict[str, str]:
             "Admin consent did not take effect. You must be a tenant admin "
             "(Global Administrator / Privileged Role Administrator / Application "
             "Administrator) in this tenant. If you are not, use the local-PDF "
-            "fallback instead: leave SHAREPOINT_* blank and run "
-            "`python src/scripts/seed_corpus.py`."
+            "fallback instead: run `python src/scripts/seed_corpus.py --local`."
         )
     print("  ✓ admin consent confirmed for both Graph permissions")
 

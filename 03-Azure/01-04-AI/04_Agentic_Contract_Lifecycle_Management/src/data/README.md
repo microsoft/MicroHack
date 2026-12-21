@@ -47,3 +47,14 @@ Categories: `grounded_qa` (answerable + cited), `clause_risk` (compare to standa
 `refusal` (must decline legal advice), `tool_call` (must call the contract-status tool).
 At eval time a `target` callable generates the `response`; evaluators score it against
 `context` (groundedness) and `ground_truth` (relevance/correctness).
+
+This file **is** the lab's golden set: a small, curated list of prompts with the expected answer
+(`ground_truth`) and the grounding passage (`context`), including `refusal` rows whose *correct* behaviour is
+to decline. Scoring a fixed set like this, rather than whatever people happened to type in the playground,
+keeps results repeatable and keeps correct refusals from being counted as failures.
+
+To extend it, append one JSON object per line using the fields above and pick the closest `category`
+(CI validates that every line parses as JSON). Keep a few `refusal` rows: the quality gate averages only
+`grounded_qa` + `clause_risk` rows (see `GROUNDABLE_CATEGORIES` in [`../evaluators.py`](../evaluators.py)),
+so refusals never sink it. The Challenge 3 docs quote results for the current 16 rows, so adding rows changes
+those dataset-wide numbers.

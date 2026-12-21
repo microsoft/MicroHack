@@ -36,10 +36,12 @@ pypdf>=5.0.0
 # --- Observability + evaluation (Challenge 2) -----------------------------
 azure-monitor-opentelemetry>=1.6.0
 opentelemetry-sdk>=1.27.0
-azure-ai-evaluation>=1.3.0
+# Capped to the tested 1.18.x line: evaluator metric key names (which the --gate check in
+# evaluators.py reads) have differed between SDK releases, so don't float to the latest.
+azure-ai-evaluation>=1.18.12,<1.19.0
 # Bonus Challenge 5 (safety + AI Red Teaming Agent) needs the redteam extra
 # (pulls PyRIT). Install when doing Ch5:  pip install "azure-ai-evaluation[redteam]"
-# azure-ai-evaluation[redteam]>=1.3.0
+# azure-ai-evaluation[redteam]>=1.18.12,<1.19.0
 
 # --- Function tool: Azure SQL contract lookups ----------------------------
 pyodbc>=5.1.0

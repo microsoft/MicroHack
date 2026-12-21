@@ -129,6 +129,11 @@ The script reads the repo-root `.env` and auto-discovers the resource group, Fou
 managed identity** and grants it a data-plane role on the Foundry account so the server's own tools can
 call your models.
 
+**Capacity error?** If Sweden Central is temporarily out of Container Apps capacity (it happened at a previous
+event), deploy just this app to another region; the models stay put:
+`LOCATION=germanywestcentral bash deploy/mcp-server/deploy.sh` (PowerShell: `./deploy/mcp-server/deploy.ps1 -Location germanywestcentral`).
+Use the region-specific URL the script prints in Part B.
+
 Watch the tail of the output; it prints the exact endpoint to paste into **Part B**:
 
 <img src="../../images/challenge-04/steps/parta-01-deploy.png" alt="deploy.sh output: discovery of the Foundry account, cloud build, Container App clm-mcp created, system-assigned managed identity enabled and role assigned, ending with the live MCP endpoint URL" width="90%">
@@ -194,6 +199,7 @@ python src/mcp_server/server.py --http        # serve streamable HTTP at /mcp (w
 python src/orchestrator_mcp.py                # launch the stdio server and call it as a client
 bash deploy/mcp-server/deploy.sh              # host it on Azure Container Apps → https://…/mcp
 CLM_MCP_URL=https://…/mcp python src/orchestrator_mcp.py   # drive the remote server
+#   PowerShell:  $env:CLM_MCP_URL='https://…/mcp'; python src/orchestrator_mcp.py
 ```
 
 ## Common issues
@@ -205,7 +211,8 @@ CLM_MCP_URL=https://…/mcp python src/orchestrator_mcp.py   # drive the remote 
 | Remote tools return `401/403` from Foundry | The Container App's **managed identity** needs a data-plane role (**Azure AI User / Foundry User**, GUID `53ca6127-db72-4b80-b1b0-d745d6d5456d`) on the Foundry account — `deploy.ps1`/`deploy.sh` sets it; allow ~1 min to propagate. |
 | `az provider register … AuthorizationFailed` (Microsoft.App) | Registering a provider is a **subscription-scope** action; in a resource-group lab you only own the RG. It's **harmless** — the platform already registered these providers, so the current script checks first and skips. On an older download, comment out the two `az provider register` lines and re-run, or ask a coach to register once at subscription scope. |
 | `deploy.ps1`/`deploy.sh` exits with **`AZURE_AI_PROJECT_ENDPOINT is not set`** | It couldn't find your `.env`. The script checks repo-root `.env` then `src/.env`; if yours is elsewhere pass `-EnvFile .\src\.env` (PS) / `ENV_FILE=src/.env` (bash), or copy it to the repo root. Make sure the value isn't blank/placeholder. |
-| `az containerapp up` → **`ManagedEnvironmentNotProvisioned`** (`clm-mcp-env` not provisioned), then `clm-mcp does not exist` / empty `principalId` | A prior failed run left the env `clm-mcp-env` stuck; `up` reuses it by name. Delete it and re-run: `az containerapp env delete -n clm-mcp-env -g <rg> --yes` (the current script auto-deletes a non-`Succeeded` env). If the fresh env also fails, it's usually region capacity — retry or set `LOCATION` to e.g. `westeurope`. |
+| `az containerapp up` fails or stalls in **Sweden Central** with a **capacity** or "under heavy load" error | Temporary regional capacity (seen at a previous event), not your lab or the script. Deploy only the Container App to another region: `LOCATION=germanywestcentral bash deploy/mcp-server/deploy.sh` (PowerShell: `./deploy/mcp-server/deploy.ps1 -Location germanywestcentral`); models stay in their region. Use the new URL the script prints. If the retry still lands in the old region, delete the leftover app and environment (`az containerapp delete -n clm-mcp -g <rg> --yes`, then `az containerapp env delete -n clm-mcp-env -g <rg> --yes`) and re-run. |
+| `az containerapp up` → **`ManagedEnvironmentNotProvisioned`** (`clm-mcp-env` not provisioned), then `clm-mcp does not exist` / empty `principalId` | A prior failed run left the env `clm-mcp-env` stuck; `up` reuses it by name. Delete it and re-run: `az containerapp env delete -n clm-mcp-env -g <rg> --yes` (the current script auto-deletes a non-`Succeeded` env). If the fresh env also fails, it's usually region capacity: see the row above (`LOCATION` or `-Location` set to e.g. `germanywestcentral`). |
 | `az role assignment create` → **`Role 'Azure AI User' doesn't exist.`** (final step, app already created) | "Azure AI User" was **renamed to "Foundry User"** — the display name no longer resolves, but the GUID is stable. Assign by GUID: `--role 53ca6127-db72-4b80-b1b0-d745d6d5456d`. Current script does this automatically (falls back to `Cognitive Services User` / `Cognitive Services OpenAI User`). The app is already live; this just grants its identity model access. |
 | `az containerapp up` → **`'NoneType' object has no attribute 'linux'`** (then `clm-mcp does not exist`, empty `principalId`, `--assignee-object-id: expected one argument`) | Azure CLI **core 2.86.0** regression in the cloud-build path ([#33369](https://github.com/Azure/azure-cli/issues/33369)); fixed in **2.87.0+**. Run **`az upgrade`** then `az extension update -n containerapp` and re-run — the partial ACR/env are reused and the follow-on errors are pure cascade that clear once the app is created. |
 | Foundry can't reach the server | Ingress must be **external** and the Server URL must end with `/mcp`; open `https://<app>.azurecontainerapps.io/mcp` to confirm it responds. |

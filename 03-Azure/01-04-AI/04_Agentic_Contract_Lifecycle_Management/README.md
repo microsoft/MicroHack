@@ -209,15 +209,19 @@ challenges are a single story:
 
 ## Prerequisites
 
+> 💡 **Set these up before the event.** At the last event, most of the time lost went to installing tools in the
+> first lab. The **[before-you-arrive checklist](docs/before-you-arrive.md)** has the install links, and
+> `python src/scripts/preflight.py` verifies everything below in a few seconds.
+
 - An **Azure subscription** with rights to create a Foundry project and deploy GPT models (confirm
   availability in your target region via the model catalog).
-- **GitHub account** (to clone the repo).
-- **Python 3.11+**, **Git**, the **Azure CLI** (`az`), and the **Azure Developer CLI** (`azd`) installed locally. Basic Python knowledge; a virtual environment keeps the pinned deps isolated.
+- **The lab files:** **clone this repo** (needs **Git** and a free **GitHub account**) **or** download and extract the **student ZIP** (no GitHub account or Git needed). Both are fine.
+- **Python 3.11+**, **VS Code** (with the Python extension) and the **Azure CLI** (`az`) **2.87.0 or newer** installed locally. The **Azure Developer CLI** (`azd`) is only needed if you self-host with `azd up`. Basic Python knowledge; a virtual environment keeps the pinned deps isolated.
 - For Challenge 5: a Microsoft 365 tenant where you can sideload a Teams app (or a coach-provided one).
 
 ## Getting started
 
-1. **Clone this repo and open it in VS Code** (no fork needed — the optional Challenge 6 CI bonus is the only part that needs a fork). Create a virtual environment and install the dependencies:
+1. **Get the lab files (clone this repo or extract the student ZIP) and open the folder in VS Code** (no fork needed — the optional Challenge 6 CI bonus is the only part that needs a fork). Create a virtual environment and install the dependencies:
    ```bash
    python -m venv .venv
    source .venv/bin/activate            # Windows (PowerShell): .venv\Scripts\Activate.ps1
@@ -228,9 +232,9 @@ challenges are a single story:
 3. Do **[Challenge 1](challenges/challenge-01.md)** to deploy resources and seed the corpus — provision with
    **`azd up`** (run from `src/`; Bicep in `labautomation/infra/`), the **`labautomation/deploy`** script, or the one-click
    **Deploy to Azure** button (`infra/azuredeploy.json`). The first two autofill your `.env`.
-   - **Seeding the corpus — default is Path B** (Challenge 1 · Task 6): **Path B (local-PDF)** needs
+   - **Seeding the corpus — default is Path B** (Challenge 1 · Task 5): **Path B (local-PDF)** needs
      no SharePoint and no admin consent, works in every tenant, and builds the `clm-corpus` index —
-     blank the `SHAREPOINT_*` values in `.env` and run `python src/scripts/seed_corpus.py`. **Path A**
+     just run `python src/scripts/seed_corpus.py --local` (no `.env` editing). **Path A**
      (real SharePoint corpus) is optional and needs **tenant-admin** rights; both build the identical index.
 4. Work through Challenges 2 → 5.
 
@@ -250,7 +254,7 @@ challenges are a single story:
 │   └── data/                 # CLM corpus (PDF contracts/templates/clauses/policies) + eval datasets
 ├── labautomation/            # infra (Bicep) + deploy, seed corpus/SQL, write .env, smoke test
 ├── images/                   # rendered images + per-challenge screenshots + diagrams
-└── docs/                     # coach guide, marketing
+└── docs/                     # coach guide, before-you-arrive checklist, marketing
 ```
 
 > Generate the banner with `python src/scripts/make_banner.py`. The diagrams in `images/diagrams/` are rendered from

@@ -8,6 +8,18 @@ tips. Participants never see this file; it's for the people running the room.
 > end-to-end. Your job is to keep teams unblocked on **environment** issues (region/model
 > availability, RBAC propagation, `.env`) so they spend their time on **agent** concepts, not YAML.
 
+> **60-second brief (if you only have the day before):**
+> - **The lab:** a code-first Contract Lifecycle Management assistant on Microsoft Foundry: grounded, cited
+>   answers (Ch2) → tracing, evaluation and a quality gate (Ch3) → specialist agents + an MCP server on Azure
+>   Container Apps (Ch4) → published to Teams (Ch5). Ch6 is the bonus safety / red-team round.
+> - **Moments to protect:** a cited answer (Ch2), the bake-off (Ch3), a routed orchestrator turn (Ch4), a live
+>   Teams response (Ch5).
+> - **Where the time goes:** installs and CLI problems in the first labs. Send the
+>   [before-you-arrive checklist](before-you-arrive.md) ahead and have teams run
+>   `python src/scripts/preflight.py`. After that: region/model availability, Container Apps capacity (Ch4),
+>   RBAC propagation (retry first), and Teams sideload rights + publish timing (Ch5).
+> - **Tech talk:** the deck is long; see [Tech talk: keep it to what the lab uses](#tech-talk-keep-it-to-what-the-lab-uses).
+
 ---
 
 ## 1. Who this is for
@@ -29,12 +41,14 @@ tips. Participants never see this file; it's for the people running the room.
 | **Pre-provision (optional but recommended)** a subscription per team the night before. | Saves ~20 of Challenge 1's 30 min; teams start on agents, not provisioning. |
 | **Cost check** — models are pay-per-token; Search Basic + App Insights are the fixed cost. Tear down with `azd down` / delete the RG after. | Budget approval + a reminder to delete afterwards. |
 | **Teams/M365 tenant** — confirm you (or the participants) can **sideload a custom Teams app** and publish to M365 Copilot. | Challenge 5's publish step needs sideload rights; many corp tenants block it. Have a coach-owned tenant as fallback. |
+| **Send participants the [before-you-arrive checklist](before-you-arrive.md)** and ask them to run `python src/scripts/preflight.py`. | At the last event most of the time was lost to installs and CLI problems in the first labs. Pre-installed tools turn Challenge 1 into a check, not a setup session. |
 
 ### Pre-flight checklist (per team, morning of)
 
 - [ ] Team has an **Azure subscription** with Owner/Contributor + rights to create role assignments.
 - [ ] Region confirmed to offer all three model deployments.
-- [ ] They can **clone the repo and create a Python virtual environment** (no fork needed) — `python -m venv .venv`, activate it, then `pip install -r src/requirements.txt`.
+- [ ] They have the **lab files** (cloned the repo **or** extracted the student ZIP; both work) and can **create a Python virtual environment** (no fork needed) — `python -m venv .venv`, activate it, then `pip install -r src/requirements.txt`.
+- [ ] `python src/scripts/preflight.py` shows no ❌ (Python 3.11+, Azure CLI **2.87.0+** because 2.86.0 breaks the Ch4 deploy, and `az login`).
 - [ ] `Microsoft.BotService` provider registered (needed in Ch5): `az provider register --namespace Microsoft.BotService`.
 
 ---
@@ -52,6 +66,44 @@ tips. Participants never see this file; it's for the people running the room.
 
 **Pace check:** a team should finish **Ch1 by ~10:30**, **Ch2 by ~11:30**, **Ch3 by ~12:30**. If a
 team is 20+ min behind at a checkpoint, hand them a hint (below) rather than let them grind.
+
+> **Reality check (Dec 2026 event, 10 participants):** at 12:30 most teams were finishing Ch2, not starting
+> Ch3, about an hour behind this plan. The time went to environment setup and CLI friction in the first
+> one or two labs, not to the challenge content, and the facilitators advised against cutting content. So the
+> fixes target setup:
+>
+> 1. Send the **[before-you-arrive checklist](before-you-arrive.md)** a week out and have teams run
+>    `python src/scripts/preflight.py` before they arrive (or during the tech talk).
+> 2. Treat Ch1 as a hard gate and use the fallbacks early.
+> 3. Apply the **catch-up rules** below instead of letting a team grind.
+
+**Catch-up rules:** when a team is 20+ min behind a checkpoint, trim what can be trimmed *without* losing the
+"aha" moments in §6:
+
+| Where | Do this |
+|-------|---------|
+| **Ch1** (~10:30) | Hold the gate: nobody moves on without a green `smoke_test.py`. Reach for the fallbacks early (`seed_corpus.py --local`, or a pre-provisioned subscription, §2) rather than debugging a tenant. |
+| **Ch3** (~12:30) | Run Tasks 1, 2, 4 and 6 (tracing → scorecard → gate). Skip Task 3 (the portal rubric build and its optional "Existing traces" run), because Task 4 runs the same rubric from code, and **demo the Task 5 bake-off on the shared screen** so every team still sees it. |
+| **Ch4 → Ch5** | Don't skip Ch4 Task 4: Ch5 publishes the portal agent that Task 4 · Part B creates. Protect that time by trimming Ch3 as above. |
+
+### Tech talk: keep it to what the lab uses
+
+`docs/marketing/TechTalk_ContractLifecycleManagement.pptx` has **128 slides (23 hidden by default, so 105
+visible)** for a 60-minute slot (about 35 seconds a slide). The facilitators at the last event found it
+overwhelming and repetitive, suggested cutting about half, and ended up running a shorter, interactive session
+instead. Aim for **~45 to 50 visible slides**:
+
+- **Hide, don't delete** (Slide Sorter → right-click → *Hide Slide*) so the master stays intact.
+- **Open with the CLM story.** The use-case slides ("Today's Use Case" → "What does our agentic CLM workflow look
+  like?") don't start until slide 119; move them up front or open with them.
+- **Introduce agents in a few slides, not 13.** Slides 14 to 26 run from automation → agentic → components →
+  evolution → orchestration → harness. Keep what Ch2 to Ch4 need (what an agent is, tools, orchestration) and cut the rest.
+- **Drop duplicates and leftovers:** slides 5/6 and 7/8 repeat the same title (likely animation builds, so keep one of
+  each), and slide 107 is an unfinished *"Click to edit Master title style"* placeholder.
+- **Follow the lab's order:** Foundry control plane → models → tools & MCP → Foundry IQ → hosting & publishing →
+  tracing & evaluation → the lab environment and challenges. Skip what the lab doesn't touch (e.g. Work IQ,
+  Voice Live, model leaderboards, the agent optimizer).
+- Slide numbers refer to the deck as of this commit. If the deck is maintained centrally, make the cut there too.
 
 ---
 
@@ -72,8 +124,9 @@ of the challenge, what "done" looks like, where teams get stuck, and the hint to
   greyed-out "Grant admin consent" wall never applies), provisions a SharePoint site, uploads the 14
   corpus PDFs, and builds the `clm-corpus` indexer. It's **idempotent** and needs only `az login` plus a
   completed Task 4 deploy (`.env` with `AZURE_SEARCH_ENDPOINT`). Nothing shared to pre-stage.
-- **Not an admin / no SPO license? (fallback):** teams leave the `SHAREPOINT_*` values blank and run
-  `python src/scripts/seed_corpus.py`, which extracts the local `src/data/**/*.pdf` corpus straight into
+- **Not an admin / no SPO license? (fallback):** teams run
+  `python src/scripts/seed_corpus.py --local` (it ignores any `SHAREPOINT_*` values, needs no `.env` editing, and is the
+  same command on PowerShell and bash), which extracts the local `src/data/**/*.pdf` corpus straight into
   the `clm-corpus` index (needs the Search Index Data Contributor role, granted by `azd up`). Same
   grounding outcome, no SharePoint. The older `setup_sharepoint_app.sh` / `upload_corpus_to_sharepoint.py`
   helpers still exist if you ever want a **shared** library, but the per-participant one-command path is
@@ -131,8 +184,14 @@ of the challenge, what "done" looks like, where teams get stuck, and the hint to
     ingestion lags **1–2 min**. Tell teams to wait, not thrash.
   - *Evaluator auth error* → the judge is an **Azure OpenAI** deployment; set `AZURE_OPENAI_ENDPOINT` /
     `AZURE_OPENAI_DEPLOYMENT` or rely on the derived project endpoint + AAD.
-  - *`groundedness` key not found by the gate* → SDK versions name it `groundedness` vs
-    `groundedness.groundedness`; print `result["metrics"]`.
+  - *Gate exits non-zero* → read the exit code: **1** dataset missing or an unhandled error (traceback) · **2**
+    rubric metric key not found (the gate prints the keys the SDK returned; SDK versions name it
+    `groundedness` vs `groundedness.groundedness`; `requirements.txt` caps `azure-ai-evaluation` to the tested
+    1.18.x, so have them re-run `pip install -r src/requirements.txt`) · **3** below threshold (expected for
+    `--gate 5.0`) · **4** empty `clm-corpus` index (seed it).
+  - *A refusal shows as a failure in the portal run* → the "Existing traces" option scores everything typed into
+    the playground, legal-advice tests included, and traces carry no `category`. Point them at the curated
+    `evaluation_dataset.jsonl` (it has `refusal` rows) for any score worth trusting.
   - *Bake-off is slow* → it runs the dataset **twice** (once per model). Trim the JSONL while iterating.
 - **Commands worth demoing:** `evaluators.py --bakeoff` and `evaluators.py --gate 5.0` (watch it fail
   on purpose — exit code 3).
@@ -154,10 +213,14 @@ of the challenge, what "done" looks like, where teams get stuck, and the hint to
   - *MCP server not listed in VS Code* → the workspace config must be at the repo-root `.vscode/mcp.json`
     and you must open the **repo root** (not `src/`); confirm the server imports cleanly first (`python src/mcp_server/server.py --list`).
   - *(Task 4) Remote deploy* → run `bash deploy/mcp-server/deploy.sh` from the **repo root** (needs the
-    `containerapp` az extension). Two common failures: (a) Foundry tool calls 401/403 → the Container App's
+    `containerapp` az extension). Common failures: (a) Foundry tool calls 401/403 → the Container App's
     **managed identity** needs the **Azure AI User** data-plane role on the Foundry account (the script sets
     it; allow ~1 min); (b) Foundry can't reach it → ingress must be **external** and the Server URL must end
-    with `/mcp`. Teams with no Azure quota can skip Task 4 and stay on the local path.
+    with `/mcp`; (c) `az containerapp up` fails on **region capacity** (Sweden Central was "under heavy load" at
+    the Dec 2026 event) → re-run with `LOCATION=germanywestcentral` (bash) or `-Location germanywestcentral`
+    (PowerShell), which moves only the Container App, so Part B must use the new region's URL; (d) Azure CLI
+    **2.86.0** crashes `az containerapp up` → `az upgrade` to 2.87.0+ (the preflight checks this). Teams with no
+    Azure quota can skip Task 4 and stay on the local path.
   - *MCP call times out* → each call spins up + tears down a Foundry agent (a few seconds); keep test
     drafts short.
 - **Sample draft is rigged:** the Clause & Risk sample has deliberate red flags (uncapped liability,
@@ -185,7 +248,9 @@ of the challenge, what "done" looks like, where teams get stuck, and the hint to
   - *Works in Teams but not Copilot* → the app must be **approved for M365 Copilot** and manifest scopes
     must include it.
   - *Nothing appears in Teams* → publish with **Individual scope**, then look under **Apps → Your agents**
-    (wait 1–2 min); if direct publish 400s, use **Download & customize** and sideload the zip.
+    (wait 1 to 2 min, then refresh or fully restart Teams, and if the first message fails right after publishing,
+    retry: it's usually timing, not a broken deployment); if direct publish 400s, use **Download & customize**
+    and sideload the zip.
 - **No-tenant fallback:** re-test the same prompts in the Foundry **Playground** — teams blocked on
   sideload rights can still see the grounded answers. The manifest template + **branded placeholder icons**
   live in `src/manifest/` (regenerate via `python src/scripts/make_icons.py`), so zipping the app package
@@ -213,7 +278,7 @@ of the challenge, what "done" looks like, where teams get stuck, and the hint to
 | Situation | Fix |
 |-----------|-----|
 | **`.env` looks wrong / half-populated** | Re-run the provision path (`azd up` re-runs the `write_env.py` hook), or hand-set the missing keys from the portal (project endpoint under **Overview → Endpoint**). |
-| **Corpus / index empty** | Re-run `python src/scripts/seed_corpus.py` (idempotent — recreates the SharePoint indexer and re-crawls the library). Check the indexer run status + that the SharePoint library is populated. |
+| **Corpus / index empty** | Re-run `python src/scripts/seed_corpus.py` (idempotent — recreates the SharePoint indexer and re-crawls the library; add `--local` for the local-PDF path). Check the indexer run status + that the SharePoint library is populated. |
 | **Legacy agents in the project** | The Microsoft Agent Framework builds agents in-process against the Foundry chat client — it registers **no** persistent server-side agents, so there's nothing to clean up. Delete any stragglers from earlier Agent-Service runs in **portal → Agents** if you like. |
 | **Auth / 403 right after provisioning** | RBAC propagation lag — wait 2–3 min and retry before debugging anything else. |
 | **Everything is wedged, start clean** | `azd down` (or delete the resource group), then `azd up` again. Budget ~15 min. |

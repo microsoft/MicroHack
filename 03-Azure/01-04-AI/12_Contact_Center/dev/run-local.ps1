@@ -1,5 +1,6 @@
 # Local-only wrapper to run labautomation/deploy-lab.ps1 outside the MicroHack platform.
-# Supplies the platform-provided helpers (Get-MhhStableHash, Invoke-MhhDeploymentWithRegionFallback), runs
+# Supplies the platform-provided helpers (Get-MhhStableHash, Get-MhhFoundryModelCapacity,
+# Invoke-MhhDeploymentWithRegionFallback), runs
 # labautomation/shared-deploy-lab.ps1, pre-creates the resource group, and passes the
 # signed-in user's Entra object ID, exactly as the platform would.
 # Not part of the participant flow: for facilitators testing the lab automation.
@@ -62,26 +63,66 @@ function Get-MhhStableHash {
     return $hex.Substring(0, $Length)
 }
 
-# Platform-provided helper shim: deploys into the resource group in the one region it is given. Unlike the platform
-# helper it never deletes or moves a resource group: a group in another region is reported as a region failure.
+# Platform-provided helper shim: reports every model as Unknown, so deploy-lab.ps1 offers every capacity tier and the
+# deployment itself shows whether the quota fits.
+function Get-MhhFoundryModelCapacity {
+    param([string]$Location, [string]$Model, [string]$Version, [string]$Sku, [long]$Target, [long]$Minimum = 1,
+        [string]$ModelFormat = 'OpenAI', [string]$AccountKind)
+    return [ordered]@{ Ok = $false; Status = 'Unknown'; Capacity = $null; Reason = @{ Code = 'LocalRun'; Message = 'not checked in a local run' } }
+}
+
+# Platform-provided helper shim: like the platform helper, a lab whose deployment already succeeded is returned as it
+# is, and otherwise each region's variations are tried in order. Unlike the platform helper it never deletes a resource
+# group that has resources: a region other than the group's own is then skipped.
 function Invoke-MhhDeploymentWithRegionFallback {
     param(
         [string[]]$PreferredLocations, [string]$ResourceGroupName, [string[]]$RgOwnerEntraObjectIds,
-        [string]$TemplateFile, [hashtable]$TemplateParameterObject, [string]$DeploymentNamePrefix = 'mhh'
+        [string]$TemplateFile, [hashtable]$TemplateParameterObject = @{}, [string]$DeploymentName = 'lab',
+        [scriptblock]$Variations, [string[]]$VariationKeys = @()
     )
-    $region = $PreferredLocations[0]
     $group = Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue
-    if (-not $group) {
-        New-AzResourceGroup -Name $ResourceGroupName -Location $region | Out-Null
-    } elseif ($group.Location -ne $region) {
-        throw "RegionFallbackExhausted: resource group '$ResourceGroupName' is in '$($group.Location)', not '$region'."
+    if ($group) {
+        $previous = Get-AzResourceGroupDeployment -ResourceGroupName $ResourceGroupName -Name $DeploymentName -ErrorAction SilentlyContinue
+        if ($previous -and $previous.ProvisioningState -eq 'Succeeded') {
+            Write-Host "[local] SKIP '$DeploymentName' already succeeded in '$($group.Location)'."
+            $values = @{}
+            foreach ($key in $VariationKeys) { $values[$key] = $previous.Parameters[$key].Value }
+            $outputs = @{}
+            foreach ($key in $previous.Outputs.Keys) { $outputs[$key] = $previous.Outputs[$key].Value }
+            return @{ Success = $true; Skipped = $true; LocationUsed = $group.Location; Values = $values; Outputs = $outputs; DeploymentResult = $previous }
+        }
     }
-    $result = New-AzResourceGroupDeployment -Name "$DeploymentNamePrefix-$region" -ResourceGroupName $ResourceGroupName `
-        -TemplateFile $TemplateFile -TemplateParameterObject $TemplateParameterObject
-    if ($result.ProvisioningState -ne 'Succeeded') { throw "Deployment ended as '$($result.ProvisioningState)'." }
-    $outputs = @{}
-    foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value }
-    return @{ Success = $true; LocationUsed = $region; Outputs = $outputs; DeploymentResult = $result }
+    foreach ($region in $PreferredLocations) {
+        if ($group -and $group.Location -ne $region) {
+            if (Get-AzResource -ResourceGroupName $ResourceGroupName -ErrorAction SilentlyContinue | Select-Object -First 1) {
+                Write-Warning "[local] Skipping region '$region': resource group '$ResourceGroupName' has resources in '$($group.Location)'."
+                continue
+            }
+        }
+        $choices = @(if ($Variations) { & $Variations $region } else { @{} })
+        foreach ($values in $choices) {
+            $group = Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue
+            if ($group -and $group.Location -ne $region) {
+                Remove-AzResourceGroup -Name $ResourceGroupName -Force | Out-Null
+                $group = $null
+            }
+            if (-not $group) { $group = New-AzResourceGroup -Name $ResourceGroupName -Location $region }
+            Write-Host "[local] Deploying '$DeploymentName' in '$region' with $(($values.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', ')."
+            try {
+                $result = New-AzResourceGroupDeployment -Name $DeploymentName -ResourceGroupName $ResourceGroupName `
+                    -TemplateFile $TemplateFile -TemplateParameterObject ($TemplateParameterObject + $values) -ErrorAction Stop
+                if ($result.ProvisioningState -eq 'Succeeded') {
+                    $outputs = @{}
+                    foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value }
+                    return @{ Success = $true; Skipped = $false; LocationUsed = $region; Values = $values; Outputs = $outputs; DeploymentResult = $result }
+                }
+                Write-Warning "[local] Deployment ended as '$($result.ProvisioningState)'; trying the next variation."
+            } catch {
+                Write-Warning "[local] Deployment in '$region' failed; trying the next variation. $($_.Exception.Message)"
+            }
+        }
+    }
+    throw "RegionFallbackExhausted: no preferred region ($($PreferredLocations -join ', ')) could host the lab."
 }
 
 $arguments = @{

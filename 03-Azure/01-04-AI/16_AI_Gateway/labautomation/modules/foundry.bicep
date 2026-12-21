@@ -20,7 +20,7 @@ param deployments array = [
   { name: 'mistral-medium-3-5', format: 'Mistral AI', model: 'mistral-medium-3-5', version: '1', capacity: 50 }
 ]
 
-@description('Capacity overrides per deployment name, in thousands of tokens per minute. deploy-lab.ps1 sizes them from free quota.')
+@description('Capacity overrides per deployment name, in thousands of tokens per minute. main.bicep passes the capacity tier deploy-lab.ps1 chose.')
 param capacities object = {}
 
 resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {

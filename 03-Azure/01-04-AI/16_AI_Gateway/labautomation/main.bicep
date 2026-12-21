@@ -7,10 +7,27 @@ param userObjectId string
 param location string = resourceGroup().location
 @description('Raw GitHub folder with the Caldova Ops service code (src/services).')
 param sourceBaseUrl string
-@description('Capacity per deployment name, in thousands of tokens per minute, sized by deploy-lab.ps1 from free quota. Missing names keep the defaults in modules/foundry.bicep.')
-param modelCapacities object = {}
+// Model capacities in thousands of tokens per minute. deploy-lab.ps1 picks one of its fixed capacity tiers per region.
+// The tiny deployment for the failover challenge keeps its default in modules/foundry.bicep.
+@minValue(1)
+param gpt5MiniCapacity int = 100
+@minValue(1)
+param gpt54MiniCapacity int = 50
+@minValue(1)
+param gpt61SolCapacity int = 50
+@minValue(1)
+param embeddingCapacity int = 50
+@minValue(1)
+param mistralCapacity int = 50
 
 var tags = { hack: 'ai-gateway', SecurityControl: 'Ignore' }
+var modelCapacities = {
+  'gpt-5-mini': gpt5MiniCapacity
+  'gpt-5.4-mini': gpt54MiniCapacity
+  'gpt-6.1-sol': gpt61SolCapacity
+  'text-embedding-3-small': embeddingCapacity
+  'mistral-medium-3-5': mistralCapacity
+}
 
 module foundry 'modules/foundry.bicep' = {
   name: 'foundry'

@@ -62,92 +62,24 @@ $adminUsername = 'edgeadmin'
 $adminPassword = New-MhhStablePassword -Purpose 'edge-admin'
 $participantObjectId = if ($AllowedEntraUserIds.Count -gt 0) { $AllowedEntraUserIds[0] } else { '' }
 
+# The platform injects Update-MhhToken. This no-ops when it is missing, for example in local runs.
+function Update-LabToken {
+    if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
+}
+
 # Edge host sizes in order of preference. All have 16 vCPUs, 64 GiB RAM, Premium SSD and Gen2 image support,
 # which is what K3s, Azure IoT Operations and the Foundry Local CPU models need. Each size uses its own vCPU quota family.
 $vmSizeCandidates = @('Standard_D16s_v5', 'Standard_D16as_v5', 'Standard_D16ds_v5', 'Standard_D16s_v4', 'Standard_D16as_v4')
 
-# Returns the candidate sizes that the region offers to this subscription without restrictions
-# and that fit the free vCPU quota (regional total and size family), in order of preference.
-function Get-LabVmSizesForRegion {
-    param(
-        [Parameter(Mandatory = $true)][string]$Location,
-        [Parameter(Mandatory = $true)][string[]]$Candidates
-    )
-    $skus = @(Get-AzComputeResourceSku -Location $Location -ErrorAction Stop |
-        Where-Object { $_.ResourceType -eq 'virtualMachines' -and $_.Name -in $Candidates })
-    $usage = @(Get-AzVMUsage -Location $Location -ErrorAction Stop)
-    $regional = $usage | Where-Object { $_.Name.Value -eq 'cores' } | Select-Object -First 1
-    $regionalFree = if ($regional) { $regional.Limit - $regional.CurrentValue } else { [int]::MaxValue }
-    $usable = @()
-    foreach ($size in $Candidates) {
-        $sku = $skus | Where-Object { $_.Name -eq $size } | Select-Object -First 1
-        if (-not $sku) {
-            Write-Warning "[$Location] $size is not offered in this region."
-            continue
-        }
-        $restriction = @($sku.Restrictions | Where-Object { $_.Type -eq 'Location' }) | Select-Object -First 1
-        if ($restriction) {
-            Write-Warning "[$Location] $size is restricted for this subscription ($($restriction.ReasonCode))."
-            continue
-        }
-        $vcpus = [int](($sku.Capabilities | Where-Object { $_.Name -eq 'vCPUs' }).Value)
-        $family = $usage | Where-Object { $_.Name.Value -eq $sku.Family } | Select-Object -First 1
-        $familyFree = if ($family) { $family.Limit - $family.CurrentValue } else { [int]::MaxValue }
-        if ($familyFree -lt $vcpus -or $regionalFree -lt $vcpus) {
-            Write-Warning "[$Location] $size needs $vcpus vCPUs; free quota is $familyFree in $($sku.Family) and $regionalFree in total."
-            continue
-        }
-        $usable += $size
-    }
-    return , $usable
-}
-
 $regionsToTry = @($PreferredLocation | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
-
-# A rerun keeps the size and the region of an edge host that already exists, so the lab is not resized under the
-# participant. Only that region is tried: in any other region the helper would recreate the resource group.
-# A failed read stops the run, so an existing lab never looks new.
-$groupRead = Invoke-AzRestMethod -Method GET -Path "/subscriptions/$SubscriptionId/resourceGroups/${effectiveResourceGroup}?api-version=2021-04-01"
-if ($groupRead.StatusCode -notin 200, 404) {
-    throw "Could not read resource group '$effectiveResourceGroup' (HTTP $($groupRead.StatusCode)); nothing was changed, re-run."
-}
-$existingVm = if ($groupRead.StatusCode -eq 200) {
-    Get-AzVM -ResourceGroupName $effectiveResourceGroup -ErrorAction Stop |
-        Where-Object { $_.Name -like 'edgeai-host-*' } | Select-Object -First 1
-}
-if ($existingVm) {
-    $regionsToTry = @($existingVm.Location)
-}
-
-$sizesByRegion = [ordered]@{}
-foreach ($region in $regionsToTry) {
-    Update-MhhToken | Out-Null
-    if ($existingVm -and $existingVm.Location -eq $region) {
-        $sizesByRegion[$region] = @($existingVm.HardwareProfile.VmSize)
-        continue
-    }
-    try {
-        $sizes = Get-LabVmSizesForRegion -Location $region -Candidates $vmSizeCandidates
-    }
-    catch {
-        Write-Warning "Skipping region '$region': could not read VM sizes or vCPU quota. $($_.Exception.Message)"
-        continue
-    }
-    if ($sizes.Count -eq 0) {
-        Write-Warning "Skipping region '$region': no edge host size is available with enough free vCPU quota."
-        continue
-    }
-    $sizesByRegion[$region] = $sizes
-}
-if ($sizesByRegion.Count -eq 0) {
-    throw "No preferred region ($($regionsToTry -join ', ')) offers one of $($vmSizeCandidates -join ', ') with 16 free vCPUs of quota."
-}
+if ($regionsToTry.Count -eq 0) { $regionsToTry = @($effectiveLocation) }
 
 # The participant creates the Arc connected cluster, Device Registry and Azure IoT Operations resources in one
 # control-plane region. Azure IoT Operations supports Arc-enabled clusters only in some regions, see
 # https://learn.microsoft.com/azure/iot-operations/overview-support#supported-regions. These are the European ones,
 # in order of preference. Some subscriptions are refused new resources in a region (RequestDisallowedByAzure),
 # so each candidate gets a read-only preflight validation of a connected cluster. Nothing is created.
+# This region does not depend on the edge host region.
 $arcLocationCandidates = @('westeurope', 'northeurope', 'germanywestcentral')
 
 function Test-LabArcLocation {
@@ -187,15 +119,25 @@ function Get-LabProviderLocations {
     return @($type.Locations | ForEach-Object { ($_ -replace '\s', '').ToLowerInvariant() })
 }
 
-# A rerun keeps the region of a connected cluster the participant already created.
+# A rerun keeps the region of a connected cluster the participant already created, or else the region the lab
+# deployment recorded, so the credential always matches the ArcControlPlaneLocation tag on the edge host.
+Update-LabToken
+$arcControlPlaneLocation = $null
 $existingArcCluster = Get-AzResource -ResourceGroupName $effectiveResourceGroup -ResourceType 'Microsoft.Kubernetes/connectedClusters' -ErrorAction SilentlyContinue |
     Select-Object -First 1
-$arcControlPlaneLocation = $null
 if ($existingArcCluster) {
     $arcControlPlaneLocation = $existingArcCluster.Location
 }
 else {
-    Update-MhhToken | Out-Null
+    $labRecord = try { Get-AzResourceGroupDeployment -ResourceGroupName $effectiveResourceGroup -Name 'lab' -ErrorAction Stop } catch { $null }
+    if ($labRecord -and $labRecord.Parameters) {
+        $recorded = $labRecord.Parameters.GetEnumerator() | Where-Object { $_.Key -eq 'arcControlPlaneLocation' } | Select-Object -First 1
+        if ($recorded -and -not [string]::IsNullOrWhiteSpace([string]$recorded.Value.Value)) {
+            $arcControlPlaneLocation = [string]$recorded.Value.Value
+        }
+    }
+}
+if (-not $arcControlPlaneLocation) {
     try {
         $arcRegions = Get-LabProviderLocations -Namespace 'Microsoft.Kubernetes' -ResourceType 'connectedClusters'
         $aioRegions = Get-LabProviderLocations -Namespace 'Microsoft.IoTOperations' -ResourceType 'instances'
@@ -204,9 +146,19 @@ else {
         Write-Warning "Could not read the Arc and IoT Operations provider regions. $($_.Exception.Message)"
         $arcRegions = @(); $aioRegions = @()
     }
+    # The preflight validates against the lab resource group. The platform creates it before this script runs;
+    # if it does not exist (yet), the check is skipped and the first offered candidate is used.
+    $canProbe = [bool](Get-AzResourceGroup -Name $effectiveResourceGroup -ErrorAction SilentlyContinue)
+    if (-not $canProbe) {
+        Write-Warning "Resource group '$effectiveResourceGroup' does not exist yet, so the Arc region preflight is skipped."
+    }
     foreach ($candidate in $arcLocationCandidates) {
         if ($arcRegions.Count -gt 0 -and $candidate -notin $arcRegions) { Write-Warning "[$candidate] Microsoft.Kubernetes/connectedClusters is not offered."; continue }
         if ($aioRegions.Count -gt 0 -and $candidate -notin $aioRegions) { Write-Warning "[$candidate] Microsoft.IoTOperations/instances is not offered."; continue }
+        if (-not $canProbe) {
+            $arcControlPlaneLocation = $candidate
+            break
+        }
         try {
             if (Test-LabArcLocation -Location $candidate -ResourceGroupName $effectiveResourceGroup) {
                 $arcControlPlaneLocation = $candidate
@@ -227,84 +179,49 @@ else {
 }
 Write-Host "Arc and Azure IoT Operations control-plane region: $arcControlPlaneLocation"
 
-# Updates a lab that already exists, in its own region, with a plain incremental deployment. Called without
-# -DeploymentName, Invoke-MhhDeploymentWithRegionFallback can delete and recreate the resource group when a
-# rerun fails (its Recycle phase); this never does, so a transient error on a rerun cannot wipe a working lab.
-# It returns the helper's LocationUsed and Outputs fields.
-# TODO: move to one helper call with a stable -DeploymentName and -Variations (per-region sizing), available
-# from MicrohackJobRunner 1.25.0, and remove this function. Adding only -DeploymentName to the per-region loop
-# is not enough: the helper stops when a failed named deployment is in a region outside PreferredLocations.
-function Invoke-LabInPlaceDeployment {
-    param(
-        [Parameter(Mandatory = $true)][string]$ResourceGroupName,
-        [Parameter(Mandatory = $true)][string]$Location,
-        [Parameter(Mandatory = $true)][string]$TemplateFile,
-        [Parameter(Mandatory = $true)][hashtable]$TemplateParameterObject,
-        [Parameter(Mandatory = $true)][string]$Name
-    )
-    $lastError = ''
-    for ($attempt = 1; $attempt -le 2; $attempt++) {
-        if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
-        try {
-            $result = New-AzResourceGroupDeployment -Name $Name -ResourceGroupName $ResourceGroupName -Mode Incremental `
-                -TemplateFile $TemplateFile -TemplateParameterObject $TemplateParameterObject -ErrorAction Stop
-            if ($result.ProvisioningState -eq 'Succeeded') {
-                $outputs = @{}
-                if ($result.Outputs) { foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value } }
-                return [pscustomobject]@{ Success = $true; LocationUsed = $Location; DeploymentName = $Name; Outputs = $outputs; DeploymentResult = $result }
-            }
-            $lastError = "deployment '$Name' ended in state '$($result.ProvisioningState)'"
-        }
-        catch { $lastError = $_.Exception.Message }
-        if ($attempt -eq 1) {
-            Write-Warning "Updating the lab in '$Location' failed; retrying once in place in 60 seconds. $lastError"
-            Start-Sleep -Seconds 60
-        }
-    }
-    throw "This lab could not be updated in '$Location'. Its resources were kept; re-run the deployment. Last error: $lastError"
-}
-# Round 1 deploys the first usable size of every region, with region fallback. If every region fails
-# (for example AllocationFailed), the next round tries the next usable size in each region.
-$deploymentResult = $null
-$lastFailure = $null
-for ($round = 0; $null -eq $deploymentResult; $round++) {
-    $roundRegions = @($sizesByRegion.Keys | Where-Object { $sizesByRegion[$_].Count -gt $round })
-    if ($roundRegions.Count -eq 0) { throw $lastFailure }
-    $vmSizeByLocation = @{}
-    foreach ($region in $roundRegions) { $vmSizeByLocation[$region] = $sizesByRegion[$region][$round] }
-    Write-Host "Edge host size per region (round $($round + 1)): $(($roundRegions | ForEach-Object { "$_=$($vmSizeByLocation[$_])" }) -join ', ')"
-    Update-MhhToken | Out-Null
-    $templateParameters = @{
-        edgeProfile         = 'fast-k3s'
-        adminUsername       = $adminUsername
-        adminPasswordOrKey  = $adminPassword
-        authType            = 'password'
-        deployBastion       = $true
-        participantObjectId = $participantObjectId
-        vmSizeByLocation    = $vmSizeByLocation
-        arcControlPlaneLocation = $arcControlPlaneLocation
-    }
+# Returns one variation per edge host size that the region offers to this subscription without restrictions
+# and that fits the free vCPU quota (size family and regional total), most headroom first. Nothing skips the region.
+$vmSizeVariations = {
+    param($Location)
+    Update-LabToken
     try {
-        $deploymentResult = if ($existingVm) {
-            Invoke-LabInPlaceDeployment -ResourceGroupName $effectiveResourceGroup -Location $existingVm.Location `
-                -TemplateFile $templatePath -TemplateParameterObject $templateParameters -Name 'edgeai'
-        }
-        else {
-            Invoke-MhhDeploymentWithRegionFallback `
-                -PreferredLocations    $roundRegions `
-                -ResourceGroupName     $effectiveResourceGroup `
-                -RgOwnerEntraObjectIds $AllowedEntraUserIds `
-                -TemplateFile          $templatePath `
-                -TemplateParameterObject $templateParameters
-        }
+        $sizes = Get-MhhVmSizes -Location $Location -Sizes $vmSizeCandidates -Count 1 -Order Headroom -Refresh
     }
     catch {
-        if ("$($_.Exception.Message)" -notmatch 'RegionFallbackExhausted') { throw }
-        Write-Warning "Every region failed with the sizes of round $($round + 1). Trying the next size in each region."
-        $lastFailure = $_
+        Write-Warning "Skipping region '$Location': could not check the edge host sizes. $($_.Exception.Message)"
+        return
     }
+    if (@($sizes).Count -eq 0) {
+        Write-Warning "Skipping region '$Location': no edge host size ($($vmSizeCandidates -join ', ')) is available to this subscription with 16 free vCPUs of quota."
+        return
+    }
+    Write-Host "[$Location] Edge host sizes to try: $(($sizes | ForEach-Object { "$($_.VmSize) ($($_.Status))" }) -join ', ')"
+    foreach ($size in $sizes) { @{ vmSize = [string]$size.VmSize } }
 }
-Write-Host "Edge host deployed in $($deploymentResult.LocationUsed) as $($deploymentResult.Outputs.vmSizeUsed)."
+
+# One helper call for every preferred region. The stable -DeploymentName makes reruns safe: a lab that deployed
+# returns its outputs without redeploying, and a failed or interrupted run retries in place first with the size it
+# recorded. The template takes its region from the resource group, so a region fallback really moves the lab.
+Update-LabToken
+$deploymentResult = Invoke-MhhDeploymentWithRegionFallback `
+    -PreferredLocations    $regionsToTry `
+    -ResourceGroupName     $effectiveResourceGroup `
+    -RgOwnerEntraObjectIds $AllowedEntraUserIds `
+    -TemplateFile          $templatePath `
+    -DeploymentName        'lab' `
+    -TemplateParameterObject @{
+        edgeProfile             = 'fast-k3s'
+        adminUsername           = $adminUsername
+        adminPasswordOrKey      = $adminPassword
+        authType                = 'password'
+        deployBastion           = $true
+        participantObjectId     = $participantObjectId
+        arcControlPlaneLocation = $arcControlPlaneLocation
+    } `
+    -Variations    $vmSizeVariations `
+    -VariationKeys 'vmSize'
+Update-LabToken
+Write-Host "Edge host deployed in $($deploymentResult.LocationUsed) as $($deploymentResult.Values.vmSize)$(if ($deploymentResult.Skipped) { ' (already deployed, nothing changed)' })."
 
 $outputs = $deploymentResult.Outputs
 $tenantId = (Get-AzContext).Tenant.Id

@@ -21,7 +21,7 @@ param analysisDeploymentName string = 'gpt-5.4'
 @description('Review processing geography and model availability before approving deployment.')
 param modelSku string = 'GlobalStandard'
 
-// Model capacities are in thousands of tokens per minute. deploy-lab.ps1 sizes them to the free quota.
+// Model capacities are in thousands of tokens per minute. deploy-lab.ps1 picks one of its fixed capacity tiers.
 @minValue(1)
 param chatCapacity int = 200
 

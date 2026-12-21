@@ -58,208 +58,110 @@ $sourceBaseUrl = if ($env:MH_AIGW_SOURCE_BASE_URL) { $env:MH_AIGW_SOURCE_BASE_UR
     'https://raw.githubusercontent.com/microsoft/MicroHack/main/03-Azure/01-04-AI/16_AI_Gateway/src/services'
 }
 
-# Model capacity in thousands of tokens per minute. Target is what a lab gets when quota allows (the defaults in
-# modules/foundry.bicep). Minimum is the least the challenges still work with. The tiny deployment stays at 1 on purpose.
-$modelPlan = @(
-    @{ Deployment = 'gpt-5-mini';             Model = 'gpt-5-mini';             Version = '2025-08-07'; Quota = 'OpenAI.GlobalStandard.gpt-5-mini';             Target = 100; Minimum = 20 }
-    @{ Deployment = 'gpt-5-mini-tiny';        Model = 'gpt-5-mini';             Version = '2025-08-07'; Quota = 'OpenAI.GlobalStandard.gpt-5-mini';             Target = 1;   Minimum = 1 }
-    @{ Deployment = 'gpt-5.4-mini';           Model = 'gpt-5.4-mini';           Version = '2026-03-17'; Quota = 'OpenAI.GlobalStandard.gpt-5.4-mini';           Target = 50;  Minimum = 10 }
-    @{ Deployment = 'gpt-6.1-sol';            Model = 'gpt-6.1-sol';            Version = '2026-09-29'; Quota = 'OpenAI.GlobalStandard.gpt-6.1-sol';            Target = 50;  Minimum = 10 }
-    @{ Deployment = 'text-embedding-3-small'; Model = 'text-embedding-3-small'; Version = '1';          Quota = 'OpenAI.GlobalStandard.text-embedding-3-small'; Target = 50;  Minimum = 10 }
-    @{ Deployment = 'mistral-medium-3-5';     Model = 'mistral-medium-3-5';     Version = '1';          Quota = 'AIServices.GlobalStandard.mistral-medium-3-5'; Target = 50;  Minimum = 10 }
+# Model deployments in main.bicep, in thousands of tokens per minute. Each lab gets fixed capacity tiers rather than a
+# share of the live free quota: labs deploy in parallel, so a free-quota reading is out of date by the time it is used.
+# The tiers are tried in order (the first is the target, the last the minimum the challenges work with); a region that
+# cannot fit the last tier is skipped. gpt-5-mini-tiny stays at 1K on purpose and shares the gpt-5-mini quota (Extra).
+$models = @(
+    @{ Parameter = 'gpt5MiniCapacity';  Name = 'gpt-5-mini';             Version = '2025-08-07'; Format = 'OpenAI';     Extra = 1; Tiers = @(100, 50, 20) }
+    @{ Parameter = 'gpt54MiniCapacity'; Name = 'gpt-5.4-mini';           Version = '2026-03-17'; Format = 'OpenAI';     Extra = 0; Tiers = @(50, 30, 10) }
+    @{ Parameter = 'gpt61SolCapacity';  Name = 'gpt-6.1-sol';            Version = '2026-09-29'; Format = 'OpenAI';     Extra = 0; Tiers = @(50, 30, 10) }
+    @{ Parameter = 'embeddingCapacity'; Name = 'text-embedding-3-small'; Version = '1';          Format = 'OpenAI';     Extra = 0; Tiers = @(50, 30, 10) }
+    @{ Parameter = 'mistralCapacity';   Name = 'mistral-medium-3-5';     Version = '1';          Format = 'Mistral AI'; Extra = 0; Tiers = @(50, 30, 10) }
 )
-$claudePlan = @(
-    @{ Deployment = 'claude-haiku-5-5';  Quota = 'AIServices.GlobalStandard.claude-haiku-5-5';  Version = '2'; Target = 30; Minimum = 10 }
-    @{ Deployment = 'claude-sonnet-5-5'; Quota = 'AIServices.GlobalStandard.claude-sonnet-5-5'; Version = '2'; Target = 50; Minimum = 10 }
+# Claude is deployed after the lab, on the same Foundry account, and only when its quota fits (largest tier first).
+$claudeModels = @(
+    @{ Name = 'claude-haiku-5-5';  Version = '2'; Tiers = @(30, 20, 10) }
+    @{ Name = 'claude-sonnet-5-5'; Version = '2'; Tiers = @(50, 30, 10) }
 )
-$cogApi = '2025-06-01'
-$accountName = "aif-$suffix"
-$accountPath = "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName/providers/Microsoft.CognitiveServices/accounts/$accountName"
 
-function Get-ArmJson([string]$Path) {
-    $resp = Invoke-AzRestMethod -Method GET -Path $Path
-    if ($resp.StatusCode -eq 200) { return $resp.Content | ConvertFrom-Json }
-    return $null
-}
-
-# Reads one of this lab's own resources: $null only when it does not exist (404). Any other failure stops the run,
-# so a transient error never makes an existing lab look new and move it to another region.
-function Get-LabResourceJson([string]$Path) {
-    $resp = Invoke-AzRestMethod -Method GET -Path $Path
-    if ($resp.StatusCode -eq 404) { return $null }
-    if ($resp.StatusCode -ne 200) { throw "Could not read $Path (HTTP $($resp.StatusCode)); nothing was changed, re-run. $($resp.Content)" }
-    return $resp.Content | ConvertFrom-Json
-}
-
-# Quota is shared by every lab in the subscription. Each lab takes at most its fair share of what is still free,
-# so the labs that are not deployed yet still fit: capacity = min(target, floor(free / labsLeft)).
-$labsPerSubscription = 8
-try { $labsPerSubscription = [int](Get-Content (Join-Path $PSScriptRoot 'lab-defaults.json') -Raw | ConvertFrom-Json).labsPerSubscription } catch { }
-$otherLabs = @(Get-AzResource -ResourceType 'Microsoft.CognitiveServices/accounts' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Tags -and $_.Tags['hack'] -eq 'ai-gateway' -and $_.Name -ne $accountName })
-$labsLeft = [Math]::Max(1, $labsPerSubscription - $otherLabs.Count)
-
-# On a rerun this lab's own deployments already count as used. Add them back, and never shrink a working deployment.
-$existingAccount = Get-LabResourceJson "${accountPath}?api-version=$cogApi"
-$existingRegion = if ($existingAccount) { ([string]$existingAccount.location).ToLower().Replace(' ', '') } else { $null }
-$ownCapacity = @{}
-if ($existingAccount) {
-    foreach ($d in @((Get-LabResourceJson "$accountPath/deployments?api-version=$cogApi").value)) {
-        if ($d) { $ownCapacity[$d.name] = [int]$d.sku.capacity }
-    }
-}
-
-# Returns the capacity per deployment name for the plan in this region, or a string with the reason it does not fit.
-function Get-LabCapacity {
-    param([string]$Region, [object[]]$Plan, [object]$Usages)
-    $capacities = @{}
-    foreach ($group in ($Plan | Group-Object { $_.Quota })) {
-        $items = @($group.Group)
-        $own = 0
-        if ($Region -eq $existingRegion) { foreach ($m in $items) { $own += [int]$ownCapacity[$m.Deployment] } }
-        $usage = $Usages.value | Where-Object { $_.name.value -eq $group.Name } | Select-Object -First 1
-        $budget = [int]::MaxValue
-        if ($usage) { $budget = [Math]::Floor(([int]$usage.limit - [int]$usage.currentValue + $own) / $labsLeft) }
-        $minimum = ($items | Measure-Object -Property Minimum -Sum).Sum
-        if ($budget -lt $minimum -and $own -eq 0) {
-            return "'$($group.Name)' has $([int]$usage.limit - [int]$usage.currentValue)K TPM free for $labsLeft lab(s), below the $($minimum)K this lab needs"
-        }
-        $extra = [Math]::Max(0, $budget - $minimum)
-        foreach ($m in $items) {
-            $add = [Math]::Min($m.Target - $m.Minimum, $extra)
-            $extra -= $add
-            $capacities[$m.Deployment] = [Math]::Max($m.Minimum + $add, [Math]::Min($m.Target, [int]$ownCapacity[$m.Deployment]))
-        }
-    }
-    return $capacities
-}
-
-# Keep only regions that offer every model and have the minimum quota; the region of the resource group goes first.
-# A rerun checks only the region this lab already runs in and stops if that check fails: in any other region the
-# helper would recreate the resource group and delete the working lab.
-$regionsToCheck = if ($existingRegion) { @($existingRegion) } else { $PreferredLocation }
-$regionPlans = [ordered]@{}
-foreach ($region in $regionsToCheck) {
-    $catalog = Get-ArmJson "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$region/models?api-version=$cogApi"
-    $usages = Get-ArmJson "/subscriptions/$SubscriptionId/providers/Microsoft.CognitiveServices/locations/$region/usages?api-version=$cogApi"
-    if (-not $catalog -or -not $usages) { Write-Warning "Skipping region '${region}': could not read the model catalog or quota."; continue }
-    $missing = @($modelPlan | Where-Object {
-        $m = $_
-        -not ($catalog.value | Where-Object { $_.kind -eq 'AIServices' -and $_.model.name -eq $m.Model -and $_.model.version -eq $m.Version -and
-            @($_.model.skus | Where-Object { $_.name -eq 'GlobalStandard' }).Count -gt 0 })
-    } | ForEach-Object { $_.Model } | Select-Object -Unique)
-    if ($missing) { Write-Warning "Skipping region '${region}': $($missing -join ', ') not offered as GlobalStandard."; continue }
-    $capacities = Get-LabCapacity -Region $region -Plan $modelPlan -Usages $usages
-    if ($capacities -is [string]) { Write-Warning "Skipping region '${region}': $capacities."; continue }
-    $regionPlans[$region] = @{ Capacities = $capacities; Usages = $usages }
-}
-if ($regionPlans.Count -eq 0) {
-    if ($existingRegion) {
-        throw "This lab already runs in '$existingRegion', which did not pass the checks above. The lab was left in place; re-run once they pass."
-    }
-    throw "None of the preferred regions ($($PreferredLocation -join ', ')) offers every model with the minimum quota. Lower labsPerSubscription or request quota."
-}
-$rgRegion = $existingRegion
-if (-not $rgRegion) { $rgRegion = (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue).Location }
-$regionsToTry = @($regionPlans.Keys | Where-Object { $_ -eq $rgRegion }) + @($regionPlans.Keys | Where-Object { $_ -ne $rgRegion })
-
-# Updates a lab that already exists, in its own region, with a plain incremental deployment. Called without
-# -DeploymentName, Invoke-MhhDeploymentWithRegionFallback can delete and recreate the resource group when a
-# rerun fails (its Recycle phase); this never does, so a transient error on a rerun cannot wipe a working lab.
-# It returns the helper's LocationUsed and Outputs fields.
-# TODO: move to one helper call with a stable -DeploymentName and -Variations (per-region sizing), available
-# from MicrohackJobRunner 1.25.0, and remove this function. Adding only -DeploymentName to the per-region loop
-# is not enough: the helper stops when a failed named deployment is in a region outside PreferredLocations.
-function Invoke-LabInPlaceDeployment {
-    param(
-        [Parameter(Mandatory = $true)][string]$ResourceGroupName,
-        [Parameter(Mandatory = $true)][string]$Location,
-        [Parameter(Mandatory = $true)][string]$TemplateFile,
-        [Parameter(Mandatory = $true)][hashtable]$TemplateParameterObject,
-        [Parameter(Mandatory = $true)][string]$Name
-    )
-    $lastError = ''
-    for ($attempt = 1; $attempt -le 2; $attempt++) {
-        if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
-        try {
-            $result = New-AzResourceGroupDeployment -Name $Name -ResourceGroupName $ResourceGroupName -Mode Incremental `
-                -TemplateFile $TemplateFile -TemplateParameterObject $TemplateParameterObject -ErrorAction Stop
-            if ($result.ProvisioningState -eq 'Succeeded') {
-                $outputs = @{}
-                if ($result.Outputs) { foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value } }
-                return [pscustomobject]@{ Success = $true; LocationUsed = $Location; DeploymentName = $Name; Outputs = $outputs; DeploymentResult = $result }
-            }
-            $lastError = "deployment '$Name' ended in state '$($result.ProvisioningState)'"
-        }
-        catch { $lastError = $_.Exception.Message }
-        if ($attempt -eq 1) {
-            Write-Warning "Updating the lab in '$Location' failed; retrying once in place in 60 seconds. $lastError"
-            Start-Sleep -Seconds 60
-        }
-    }
-    throw "This lab could not be updated in '$Location'. Its resources were kept; re-run the deployment. Last error: $lastError"
-}
-# One helper call per region, each with the capacities sized for that region. A region the helper gives up on
-# (RegionFallbackExhausted) moves on to the next one; any other error stops the deployment.
-$deployment = $null
-foreach ($region in $regionsToTry) {
-    $capacities = $regionPlans[$region].Capacities
-    Write-Host "Deploying in '$region' with capacities (K TPM): $(($capacities.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', ')"
+# Returns, for one region, the capacity tiers that currently fit, largest first. Nothing means the region is skipped.
+$capacityVariations = {
+    param($Location)
     Update-MhhToken | Out-Null
-    try {
-        $templateFile = Join-Path $PSScriptRoot 'main.bicep'
-        $templateParameters = @{
-            suffix          = $suffix
-            userObjectId    = $AllowedEntraUserIds[0]
-            sourceBaseUrl   = $sourceBaseUrl
-            modelCapacities = $capacities
+    $fits = @{}
+    foreach ($model in $models) {
+        $plan = Get-MhhFoundryModelCapacity -Location $Location -Model $model.Name -Version $model.Version -Sku 'GlobalStandard' `
+            -Target ($model.Tiers[0] + $model.Extra) -Minimum ($model.Tiers[-1] + $model.Extra) -ModelFormat $model.Format -AccountKind AIServices
+        if ($plan.Status -eq 'Blocked') {
+            Write-Warning "Skipping region '$Location': $($model.Name): $($plan.Reason.Message)"
+            return
         }
-        $deployment = if ($existingRegion) {
-            Invoke-LabInPlaceDeployment -ResourceGroupName $ResourceGroupName -Location $region `
-                -TemplateFile $templateFile -TemplateParameterObject $templateParameters -Name 'lab'
-        }
-        else {
-            Invoke-MhhDeploymentWithRegionFallback `
-                -PreferredLocations      @($region) `
-                -ResourceGroupName       $ResourceGroupName `
-                -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
-                -TemplateFile            $templateFile `
-                -TemplateParameterObject $templateParameters `
-                -DeploymentNamePrefix    'lab'
-        }
-        break
+        # Unknown: quota could not be verified, so let the deployment try every tier.
+        $fits[$model.Parameter] = if ($plan.Status -eq 'Fits') { [int]$plan.Capacity - $model.Extra } else { $model.Tiers[0] }
     }
-    catch {
-        if ($_.Exception.Message -notlike 'RegionFallbackExhausted*' -or $region -eq $regionsToTry[-1]) { throw }
-        Write-Warning "Region '$region' failed, trying the next one: $($_.Exception.Message)"
+    for ($i = 0; $i -lt $models[0].Tiers.Count; $i++) {
+        $tier = @{}
+        foreach ($model in $models) { $tier[$model.Parameter] = $model.Tiers[$i] }
+        if (@($models | Where-Object { $tier[$_.Parameter] -gt $fits[$_.Parameter] }).Count -eq 0) { $tier }
     }
 }
+
+# One helper call for every preferred region. The stable -DeploymentName makes reruns safe: a lab that deployed
+# returns its outputs without redeploying, and a failed or interrupted run retries in place first. The template
+# takes its region from the resource group, so a region fallback really moves the lab.
+Update-MhhToken | Out-Null
+$deployment = Invoke-MhhDeploymentWithRegionFallback `
+    -PreferredLocations      $PreferredLocation `
+    -ResourceGroupName       $ResourceGroupName `
+    -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
+    -TemplateFile            (Join-Path $PSScriptRoot 'main.bicep') `
+    -DeploymentName          'lab' `
+    -TemplateParameterObject @{
+        suffix        = $suffix
+        userObjectId  = $AllowedEntraUserIds[0]
+        sourceBaseUrl = $sourceBaseUrl
+    } `
+    -Variations              $capacityVariations `
+    -VariationKeys           ($models | ForEach-Object { $_.Parameter })
+Update-MhhToken | Out-Null
+Write-Host "Lab deployed in '$($deployment.LocationUsed)' with $(($models | ForEach-Object { "$($_.Name) $($deployment.Values[$_.Parameter])K" }) -join ', ') TPM$(if ($deployment.Skipped) { ' (already deployed, nothing changed)' })."
 
 $outputs = $deployment.Outputs
-Update-MhhToken | Out-Null
 
-# Claude needs Azure Marketplace terms that some subscriptions block. The hack works without it, so do not fail.
+# Claude needs Azure Marketplace terms that some subscriptions block (internal subscriptions fail with
+# UnsupportedForInternalSubscription). The hack works without it, so never fail the lab here. A Claude deployment
+# that already succeeded is kept as it is.
 $claude = 'Not available in this subscription: use the GPT and Mistral models'
-$claudeCapacities = Get-LabCapacity -Region $deployment.LocationUsed -Plan $claudePlan -Usages $regionPlans[$deployment.LocationUsed].Usages
-if ($claudeCapacities -is [string]) {
-    Write-Warning "Claude deployments skipped: $claudeCapacities."
+$claudeDone = Get-AzResourceGroupDeployment -ResourceGroupName $ResourceGroupName -Name 'claude' -ErrorAction SilentlyContinue
+if ($claudeDone -and $claudeDone.ProvisioningState -eq 'Succeeded') {
+    $claude = ($claudeModels | ForEach-Object { $_.Name }) -join ', '
+    Write-Host "Claude deployments already succeeded; nothing changed."
 }
 else {
-    try {
-        New-AzResourceGroupDeployment -Name 'claude' -ResourceGroupName $ResourceGroupName `
-            -TemplateFile (Join-Path $PSScriptRoot 'modules' 'claude.bicep') `
-            -TemplateParameterObject @{
-                deployments      = @($claudePlan | ForEach-Object { @{ name = $_.Deployment; version = $_.Version; capacity = $claudeCapacities[$_.Deployment] } })
-                accountName      = $outputs['foundryAccountName']
-                # Lab subscriptions belong to Microsoft's tenant. Events in another tenant set these to their own organization.
-                organizationName = if ($env:MH_CLAUDE_ORGANIZATION_NAME) { $env:MH_CLAUDE_ORGANIZATION_NAME } else { 'Microsoft Corporation' }
-                countryCode      = if ($env:MH_CLAUDE_COUNTRY_CODE) { $env:MH_CLAUDE_COUNTRY_CODE } else { 'US' }
-                industry         = if ($env:MH_CLAUDE_INDUSTRY) { $env:MH_CLAUDE_INDUSTRY } else { 'technology' }
-            } | Out-Null
-        $claude = 'claude-haiku-5-5, claude-sonnet-5-5'
+    $claudeCapacities = @{}
+    foreach ($model in $claudeModels) {
+        $plan = Get-MhhFoundryModelCapacity -Location $deployment.LocationUsed -Model $model.Name -Version $model.Version -Sku 'GlobalStandard' `
+            -Target $model.Tiers[0] -Minimum $model.Tiers[-1] -ModelFormat 'Anthropic' -AccountKind AIServices
+        if ($plan.Status -eq 'Blocked') {
+            Write-Warning "Claude deployments skipped: $($model.Name): $($plan.Reason.Message)"
+            $claudeCapacities = $null
+            break
+        }
+        # The largest tier that fits; Unknown tries the first tier.
+        $claudeCapacities[$model.Name] = if ($plan.Status -eq 'Fits') {
+            @($model.Tiers | Where-Object { $_ -le [int]$plan.Capacity })[0]
+        } else { $model.Tiers[0] }
     }
-    catch {
-        Write-Warning "Claude deployments skipped: $(($_.Exception.Message -split "`n" | Where-Object { $_ -match 'Message|error' } | Select-Object -First 1))"
+    if ($claudeCapacities) {
+        try {
+            Update-MhhToken | Out-Null
+            New-AzResourceGroupDeployment -Name 'claude' -ResourceGroupName $ResourceGroupName `
+                -TemplateFile (Join-Path $PSScriptRoot 'modules' 'claude.bicep') `
+                -TemplateParameterObject @{
+                    deployments      = @($claudeModels | ForEach-Object { @{ name = $_.Name; version = $_.Version; capacity = $claudeCapacities[$_.Name] } })
+                    accountName      = $outputs['foundryAccountName']
+                    # Lab subscriptions belong to Microsoft's tenant. Events in another tenant set these to their own organization.
+                    organizationName = if ($env:MH_CLAUDE_ORGANIZATION_NAME) { $env:MH_CLAUDE_ORGANIZATION_NAME } else { 'Microsoft Corporation' }
+                    countryCode      = if ($env:MH_CLAUDE_COUNTRY_CODE) { $env:MH_CLAUDE_COUNTRY_CODE } else { 'US' }
+                    industry         = if ($env:MH_CLAUDE_INDUSTRY) { $env:MH_CLAUDE_INDUSTRY } else { 'technology' }
+                } -ErrorAction Stop | Out-Null
+            $claude = ($claudeModels | ForEach-Object { $_.Name }) -join ', '
+            Write-Host "Claude deployed with $(($claudeModels | ForEach-Object { "$($_.Name) $($claudeCapacities[$_.Name])K" }) -join ', ') TPM."
+        }
+        catch {
+            Write-Warning "Claude deployments skipped: $(($_.Exception.Message -split "`n" | Where-Object { $_ -match 'Message|error' } | Select-Object -First 1))"
+        }
     }
 }
 

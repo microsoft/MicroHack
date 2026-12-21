@@ -24,11 +24,8 @@ param environmentPrefix string = 'edgeai'
 ])
 param edgeProfile string = 'fast-k3s'
 
-@description('VM size for the Ubuntu K3s edge host.')
+@description('VM size for the Ubuntu K3s edge host. deploy-lab.ps1 picks it per region from SKU availability and vCPU quota.')
 param vmSize string = 'Standard_D16s_v5'
-
-@description('Optional VM size per region. deploy-lab.ps1 fills it from SKU availability and vCPU quota. Regions not listed use vmSize.')
-param vmSizeByLocation object = {}
 
 @description('Region for the Arc connected cluster, Device Registry and Azure IoT Operations resources. Stored as a VM tag so the edge host can read it from the Instance Metadata Service.')
 param arcControlPlaneLocation string = 'westeurope'
@@ -53,7 +50,6 @@ param deployBastion bool = true
 @description('Optional Entra Object ID of the lab participant to grant RBAC roles.')
 param participantObjectId string = ''
 
-var effectiveVmSize = vmSizeByLocation[?location] ?? vmSize
 var uniqueSuffix = substring(uniqueString(resourceGroup().id, environmentPrefix), 0, 6)
 var vmName = '${environmentPrefix}-host-${uniqueSuffix}'
 var arcClusterName = '${environmentPrefix}-arck8s-${uniqueSuffix}'
@@ -309,7 +305,7 @@ resource edgeVm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
   }
   properties: {
     hardwareProfile: {
-      vmSize: effectiveVmSize
+      vmSize: vmSize
     }
     osProfile: {
       computerName: take(vmName, 15)
@@ -428,7 +424,7 @@ resource participantStorageRole 'Microsoft.Authorization/roleAssignments@2022-04
 // ----------------------------------------------------------------------------
 output edgeVmName string = edgeVm.name
 output edgeProfileUsed string = edgeProfile
-output vmSizeUsed string = effectiveVmSize
+output vmSizeUsed string = vmSize
 output arcClusterSuggestedName string = arcClusterName
 output schemaStorageAccountName string = schemaStorage.name
 output schemaStorageAccountId string = schemaStorage.id

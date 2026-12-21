@@ -16,11 +16,11 @@ param embeddingDeploymentName string = 'text-embedding-3-small'
 @description('Review processing geography and model availability before approving deployment.')
 param modelSku string = 'GlobalStandard'
 
-@description('Chat model capacity in thousands of tokens per minute. deploy-lab.ps1 sizes it to the free quota.')
+@description('Chat model capacity in thousands of tokens per minute. deploy-lab.ps1 picks one of its fixed capacity tiers.')
 @minValue(1)
 param chatCapacity int = 200
 
-@description('Embedding model capacity in thousands of tokens per minute. deploy-lab.ps1 sizes it to the free quota.')
+@description('Embedding model capacity in thousands of tokens per minute. deploy-lab.ps1 picks one of its fixed capacity tiers.')
 @minValue(1)
 param embeddingCapacity int = 30
 

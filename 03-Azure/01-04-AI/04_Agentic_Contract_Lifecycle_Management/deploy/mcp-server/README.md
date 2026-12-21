@@ -34,7 +34,7 @@ bash deploy/mcp-server/deploy.sh          # Linux / macOS / WSL / Azure Cloud Sh
 Prereq: `az login` on your lab subscription. The script echoes what it discovered
 (resource group / account / region), then prints the `…/mcp` URL. Use that URL in
 the Foundry portal (Task 4 · Part B) or locally with
-`CLM_MCP_URL=<url> python src/orchestrator_mcp.py` (Task 4 · Part C).
+`CLM_MCP_URL=<url> python src/orchestrator_mcp.py` (PowerShell: `$env:CLM_MCP_URL = '<url>'; python src/orchestrator_mcp.py`) (Task 4 · Part C).
 
 ### Overrides
 
@@ -56,6 +56,26 @@ RESOURCE_GROUP=rg-clm-lab \
 FOUNDRY_ACCOUNT_ID=$(az cognitiveservices account list -g rg-clm-lab --query "[0].id" -o tsv) \
   bash deploy/mcp-server/deploy.sh
 ```
+
+### Region capacity
+
+The region defaults to your Foundry account's region (`swedencentral` in this lab). If Container Apps is
+temporarily out of capacity there (`az containerapp up` fails or stalls and the error mentions capacity or
+the region being under heavy load, as happened at a previous event), redeploy **just the app** to another
+region. The MCP server doesn't have to sit next to your models:
+
+```bash
+LOCATION=germanywestcentral bash deploy/mcp-server/deploy.sh
+```
+```powershell
+./deploy/mcp-server/deploy.ps1 -Location germanywestcentral
+```
+
+The printed `…/mcp` URL contains the new region, so use that one in Foundry. If the retry still lands in the
+old region, a failed attempt left an environment there. Delete it first with
+`az containerapp delete -n clm-mcp -g <rg> --yes` (ignore "not found"), then
+`az containerapp env delete -n clm-mcp-env -g <rg> --yes`, and re-run. (Both scripts also print this
+hint when `az containerapp up` fails.)
 
 ## Security note
 

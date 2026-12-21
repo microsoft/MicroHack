@@ -128,11 +128,17 @@ set -e
 if [ "$up_rc" -ne 0 ]; then
   echo "" >&2
   echo "!! 'az containerapp up' failed (exit $up_rc) - stopping before the identity/role steps." >&2
-  echo "   Read the FIRST error above; the two common ones are:" >&2
+  echo "   Read the FIRST error above; the common ones are:" >&2
   echo "   - \"'NoneType' object has no attribute 'linux'\" (in queue_acr_build): Azure CLI 2.86.0 bug" >&2
   echo "     (Azure/azure-cli#33369). Fix: 'az upgrade' (need >= 2.87.0), reopen the shell, re-run." >&2
   echo "   - 'ManagedEnvironmentNotProvisioned': the env '$ENV_NAME' is stuck from a prior run." >&2
   echo "     Fix: az containerapp env delete -n $ENV_NAME -g $RESOURCE_GROUP --yes , then re-run." >&2
+  ALT_LOCATION="germanywestcentral"; [[ "$LOCATION" == "germanywestcentral" ]] && ALT_LOCATION="westeurope"
+  echo "   - Region capacity (the error mentions capacity / 'under heavy load', seen in Sweden Central): the app" >&2
+  echo "     doesn't need to sit next to your models - redeploy it in another region, e.g.:" >&2
+  echo "       LOCATION=$ALT_LOCATION bash deploy/mcp-server/deploy.sh" >&2
+  echo "     (if the retry still lands in '$LOCATION', delete the leftovers first:" >&2
+  echo "      az containerapp delete -n $APP_NAME -g $RESOURCE_GROUP --yes ; az containerapp env delete -n $ENV_NAME -g $RESOURCE_GROUP --yes)" >&2
   echo "   Re-running is safe - the ACR image + a healthy env are reused." >&2
   exit 1
 fi

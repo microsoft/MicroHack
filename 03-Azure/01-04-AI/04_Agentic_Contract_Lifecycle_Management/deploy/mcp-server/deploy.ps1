@@ -144,11 +144,17 @@ $ErrorActionPreference = $eapUp
 if ($upExit -ne 0) {
   Write-Host ""
   Write-Host "!! 'az containerapp up' failed (exit $upExit) - stopping before the identity/role steps." -ForegroundColor Red
-  Write-Host "   Read the FIRST error above; the two common ones are:" -ForegroundColor Red
-  Write-Host "   - \"'NoneType' object has no attribute 'linux'\" (in queue_acr_build): Azure CLI 2.86.0 bug" -ForegroundColor Red
+  Write-Host "   Read the FIRST error above; the common ones are:" -ForegroundColor Red
+  Write-Host "   - ""'NoneType' object has no attribute 'linux'"" (in queue_acr_build): Azure CLI 2.86.0 bug" -ForegroundColor Red
   Write-Host "     (Azure/azure-cli#33369). Fix: 'az upgrade' (need >= 2.87.0), reopen the shell, re-run." -ForegroundColor Red
   Write-Host "   - 'ManagedEnvironmentNotProvisioned': the env '$EnvName' is stuck from a prior run." -ForegroundColor Red
   Write-Host "     Fix: az containerapp env delete -n $EnvName -g $ResourceGroup --yes , then re-run." -ForegroundColor Red
+  $altLocation = if ($Location -eq "germanywestcentral") { "westeurope" } else { "germanywestcentral" }
+  Write-Host "   - Region capacity (the error mentions capacity / 'under heavy load', seen in Sweden Central): the app" -ForegroundColor Red
+  Write-Host "     doesn't need to sit next to your models - redeploy it in another region, e.g.:" -ForegroundColor Red
+  Write-Host "       ./deploy/mcp-server/deploy.ps1 -Location $altLocation" -ForegroundColor Red
+  Write-Host "     (if the retry still lands in '$Location', delete the leftovers first:" -ForegroundColor Red
+  Write-Host "      az containerapp delete -n $AppName -g $ResourceGroup --yes ; az containerapp env delete -n $EnvName -g $ResourceGroup --yes)" -ForegroundColor Red
   Write-Host "   Re-running is safe - the ACR image + a healthy env are reused." -ForegroundColor Red
   exit 1
 }

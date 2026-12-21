@@ -13,7 +13,7 @@
       "type": "string",
       "defaultValue": "[resourceGroup().location]",
       "metadata": {
-        "description": "Azure location where resources should be deployed. deploy-lab.ps1 passes a region it has checked for both the gpt-5.4 and mistral-document-ai-2512 models and their quota."
+        "description": "Azure location where resources should be deployed. Defaults to the resource group region; deploy-lab.ps1 creates the resource group in a region it has checked for both the gpt-5.4 and mistral-document-ai-2512 models and their quota."
       }
     },
     "gptCapacity": {
@@ -213,7 +213,8 @@
       "properties": {
         "model": {
           "name": "gpt-5.4",
-          "format": "OpenAI"
+          "format": "OpenAI",
+          "version": "2026-03-05"
         }
       },
       "dependsOn": [

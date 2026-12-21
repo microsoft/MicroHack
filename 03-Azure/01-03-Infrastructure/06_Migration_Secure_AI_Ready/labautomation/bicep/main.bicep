@@ -86,13 +86,21 @@ param autoShutdownEmailRecipient string = ''
 @description('Option to enable spot pricing for the ArcBox Client VM')
 param enableAzureSpotPricing bool = false
 
-@description('The availability zone for the Virtual Machine, public IP, and data disk for the ArcBox client VM')
+@description('The Hyper-V host SKU. Retain the original SKU when retrying an existing deployment.')
 @allowed([
+  'Standard_D16s_v5'
+  'Standard_D16s_v7'
+])
+param hostVmSize string = 'Standard_D16s_v7'
+
+@description('The zone for the Hyper-V host, data disk, and optional host public IP. Empty deploys without a fixed zone.')
+@allowed([
+  ''
   '1'
   '2'
   '3'
 ])
-param zones string = '1'
+param zones string = ''
 
 var templateBaseUrl = 'https://raw.githubusercontent.com/${githubAccount}/MicroHack/${githubBranch}/03-Azure/01-03-Infrastructure/06_Migration_Secure_AI_Ready/resources/'
 
@@ -130,6 +138,7 @@ module clientVmDeployment 'clientVm/clientVm.bicep' = {
     autoShutdownTimezone: autoShutdownTimezone
     autoShutdownEmailRecipient: empty(autoShutdownEmailRecipient) ? null : autoShutdownEmailRecipient
     sqlServerEdition: sqlServerEdition
+    hostVmSize: hostVmSize
     zones: zones
     enableAzureSpotPricing: enableAzureSpotPricing
   }

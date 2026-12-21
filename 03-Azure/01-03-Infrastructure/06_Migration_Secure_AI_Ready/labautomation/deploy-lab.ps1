@@ -63,7 +63,7 @@ $locations = @($PreferredLocation | ForEach-Object { $_ -split ',' } |
     ForEach-Object { $_.Trim().Replace(' ', '').ToLowerInvariant() } | Where-Object { $_ } |
     Select-Object -Unique)
 if ($locations.Count -eq 0) {
-    $locations = @('swedencentral')
+    $locations = @('swedencentral', 'westeurope', 'eastus2')
 }
 $labHash = Get-MhhStableHash -Value @($SubscriptionId.ToLowerInvariant(), $ResourceGroupName.ToLowerInvariant()) -Length 12
 if ($labHash -cnotmatch '^[a-f0-9]{12}$') {
@@ -166,6 +166,43 @@ if (-not $alreadyReady -and ($null -eq $deployment -or $deployment.ProvisioningS
             throw 'Cannot identify the previous deployment attempt. Inspect its correlation ID before retrying.'
         }
     }
+    $hostVmSize = 'Standard_D16s_v7'
+    $hostZone = ''
+    if ($null -ne $deployment) {
+        if ($null -eq $deployment.Parameters) {
+            throw 'Cannot determine the existing deployment placement without its ARM parameters.'
+        }
+        # Older templates did not expose the host size and defaulted to zone 1.
+        if ($deployment.Parameters.ContainsKey('hostVmSize')) {
+            $hostVmSize = [string]$deployment.Parameters['hostVmSize'].Value
+        } else {
+            $hostVmSize = 'Standard_D16s_v5'
+            $hostZone = '1'
+        }
+        if ($deployment.Parameters.ContainsKey('zones')) {
+            $hostZone = [string]$deployment.Parameters['zones'].Value
+        }
+    }
+    if ($null -ne $hostVm) {
+        $actualSize = $hostVm.HardwareProfile.VmSize
+        $actualZone = $hostVm.Zones -join ','
+        if ($null -ne $deployment -and ($actualSize -ne $hostVmSize -or $actualZone -ne $hostZone)) {
+            throw 'The existing host size or zone conflicts with its ARM deployment parameters. Inspect it before retrying.'
+        }
+        $hostVmSize = $actualSize
+        $hostZone = $actualZone
+    } elseif ($null -eq $deployment -and
+        $existingResources.ResourceId -contains "$resourceGroupId/providers/Microsoft.Compute/disks/$hostName-VMsDisk") {
+        throw 'Cannot determine placement for the existing host data disk without a host or ARM deployment record.'
+    }
+    $quotaFamilies = @{
+        Standard_D16s_v5 = 'standardDSv5Family'
+        Standard_D16s_v7 = 'StandardDsv7Family'
+    }
+    if ($hostVmSize -notin $quotaFamilies.Keys -or $hostZone -notin @('', '1', '2', '3')) {
+        throw 'The existing host has an unexpected VM size or zone. Inspect it before retrying.'
+    }
+    $placement = if ($hostZone) { "zone $hostZone" } else { 'regional' }
     $providers = @{}
     foreach ($provider in @('Microsoft.Compute', 'Microsoft.Network', 'Microsoft.KeyVault', 'Microsoft.DevTestLab')) {
         Update-MhhToken | Out-Null
@@ -176,9 +213,6 @@ if (-not $alreadyReady -and ($null -eq $deployment -or $deployment.ProvisioningS
         $providers[$provider] = $registration
     }
 
-    if ($null -ne $hostVm -and $hostVm.HardwareProfile.VmSize -ne 'Standard_D16s_v5') {
-        throw 'The existing host has an unexpected VM size. Inspect it instead of resizing an active lab automatically.'
-    }
     $candidateLocations = if ($location) { @($location) } else { $locations }
     $location = $null
     foreach ($candidate in $candidateLocations) {
@@ -201,11 +235,11 @@ if (-not $alreadyReady -and ($null -eq $deployment -or $deployment.ProvisioningS
         }
         $skus = @(Get-AzComputeResourceSku -Location $candidate)
         foreach ($requiredSku in @(
-            @{ Type = 'virtualMachines'; Name = 'Standard_D16s_v5' },
+            @{ Type = 'virtualMachines'; Name = $hostVmSize },
             @{ Type = 'disks'; Name = 'PremiumV2_LRS' }
         )) {
             $sku = @($skus | Where-Object { $_.ResourceType -eq $requiredSku.Type -and $_.Name -eq $requiredSku.Name })
-            $zones = @($sku.LocationInfo | Where-Object Location -EQ $candidate | ForEach-Object Zones)
+            $availableZones = @($sku.LocationInfo | Where-Object Location -EQ $candidate | ForEach-Object Zones)
             $restricted = @($sku.Restrictions | Where-Object {
                 $restrictedLocations = @($_.RestrictionInfo.Locations | Where-Object { $_ })
                 if ($restrictedLocations.Count -eq 0 -and $_.Type -eq 'Location') {
@@ -213,15 +247,15 @@ if (-not $alreadyReady -and ($null -eq $deployment -or $deployment.ProvisioningS
                 }
                 $appliesHere = $restrictedLocations.Count -eq 0 -or $restrictedLocations -contains $candidate
                 $appliesHere -and ($_.Type -eq 'Location' -or
-                    ($_.Type -eq 'Zone' -and $_.RestrictionInfo.Zones -contains '1'))
+                    ($hostZone -and $_.Type -eq 'Zone' -and $_.RestrictionInfo.Zones -contains $hostZone))
             })
-            if ($sku.Count -ne 1 -or $zones -notcontains '1' -or $restricted.Count -gt 0) {
-                $reasons.Add("$($requiredSku.Name) in zone 1 is unavailable")
+            if ($sku.Count -ne 1 -or ($hostZone -and $availableZones -notcontains $hostZone) -or $restricted.Count -gt 0) {
+                $reasons.Add("$($requiredSku.Name) ($placement) is unavailable")
             }
         }
         if ($null -eq $hostVm) {
             $usage = @(Get-AzVMUsage -Location $candidate)
-            foreach ($quotaName in @('cores', 'standardDSv5Family')) {
+            foreach ($quotaName in @('cores', $quotaFamilies[$hostVmSize])) {
                 $quota = $usage | Where-Object { $_.Name.Value -ieq $quotaName } | Select-Object -First 1
                 if ($null -eq $quota -or ($quota.Limit - $quota.CurrentValue) -lt 16) {
                     $reasons.Add("at least 16 available $quotaName vCPUs are required")
@@ -259,13 +293,15 @@ if (-not $alreadyReady -and ($null -eq $deployment -or $deployment.ProvisioningS
             resourceNameSuffix = $resourceNameSuffix
             participantObjectIds = $AllowedEntraUserIds
             location = $location
+            hostVmSize = $hostVmSize
+            zones = $hostZone
             # Use a JSON string here; Bicep's @secure() retains ARM secret protection.
             windowsAdminPassword = $password
             githubAccount = $githubAccount
             githubBranch = $githubBranch
         }
     }
-    Write-Host "Deploying $deploymentName into $ResourceGroupName ($location). Both VNets remain in this RG."
+    Write-Host "Deploying $deploymentName into $ResourceGroupName ($location, $hostVmSize, $placement). Both VNets remain in this RG."
     $submissionJob = New-AzResourceGroupDeployment @deploymentParameters
     $deployment = $null
 } elseif ($null -ne $deployment -and $deployment.ProvisioningState -ne 'Succeeded') {

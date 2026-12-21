@@ -1,9 +1,11 @@
 $ErrorActionPreference = 'Stop'
+$provisioningStarted = $false
+$provisioningLock = $null
 
 trap {
     $failure = $_
     Write-Error -ErrorRecord $failure -ErrorAction Continue
-    Remove-Item -LiteralPath 'C:\MHBox\lab-ready.json' -Force -ErrorAction SilentlyContinue
+    if (-not $provisioningStarted) { exit 1 }
     try {
         Connect-AzAccount -Identity -Tenant $env:tenantId -Subscription $env:subscriptionId -ErrorAction Stop | Out-Null
         $groupId = "/subscriptions/$env:subscriptionId/resourceGroups/$env:resourceGroup"
@@ -17,6 +19,37 @@ trap {
     catch { Write-Warning "Could not authenticate to report guest provisioning failure: $($_.Exception.Message)" }
     exit 1
 }
+
+function Set-LabDeploymentTags {
+    param([hashtable]$Tags)
+    $groupId = "/subscriptions/$env:subscriptionId/resourceGroups/$env:resourceGroup"
+    foreach ($target in @($groupId, "$groupId/providers/Microsoft.Compute/virtualMachines/$env:hostVmName")) {
+        Update-AzTag -ResourceId $target -Operation Merge -Tag $Tags | Out-Null
+    }
+}
+
+function Complete-LabProvisioning {
+    Set-LabDeploymentTags @{ DeploymentProgress = 'Deployment Completed'; LabReady = 'single-rg-v1' }
+    try {
+        Get-ScheduledTask -TaskPath '\' -ErrorAction Stop |
+            Where-Object TaskName -In @('MHServersLogonScript', 'WinGetLogonScript') |
+            Unregister-ScheduledTask -Confirm:$false -ErrorAction Stop
+    }
+    catch { Write-Warning "The baseline is ready, but provisioning task cleanup failed: $($_.Exception.Message)" }
+}
+
+try {
+New-Item -Path 'C:\MHBox' -ItemType Directory -Force | Out-Null
+$provisioningLock = [IO.File]::Open('C:\MHBox\provisioning.lock', 'OpenOrCreate', 'ReadWrite', 'None')
+. "$PSScriptRoot\WinGet.ps1" -FunctionsOnly
+if ([string]::IsNullOrWhiteSpace($env:hostVmName)) { throw 'The hostVmName machine environment variable is required.' }
+if (Test-LabReadyMarker) {
+    Write-Host 'The baseline is already complete; repairing completion tags/task cleanup only. Guests are unchanged.'
+    Connect-AzAccount -Identity -Tenant $env:tenantId -Subscription $env:subscriptionId -ErrorAction Stop | Out-Null
+    Complete-LabProvisioning
+    return
+}
+$provisioningStarted = $true
 
 $Env:MHBoxDir = 'C:\MHBox'
 $Env:MHBoxLogsDir = "$Env:MHBoxDir\Logs"
@@ -35,20 +68,9 @@ Start-Transcript -Path $logFilePath -Force
 $tenantId = $env:tenantId
 $subscriptionId = $env:subscriptionId
 $namingPrefix = $env:namingPrefix
-if (Test-Path -LiteralPath "$Env:MHBoxDir\lab-ready.json") {
-    Remove-Item -LiteralPath "$Env:MHBoxDir\lab-ready.json" -Force
-}
-if ([string]::IsNullOrWhiteSpace($env:hostVmName)) { throw 'The hostVmName machine environment variable is required.' }
 if ($namingPrefix -ne 'MHBox') { throw 'The single-RG baseline requires the nested VM prefix MHBox.' }
 $expectedVmNames = @("$namingPrefix-SQL", "$namingPrefix-Win2K22", "$namingPrefix-Ubuntu-01", "$namingPrefix-AzMigSrv")
 
-function Set-LabDeploymentTags {
-    param([hashtable]$Tags)
-    $groupId = "/subscriptions/$env:subscriptionId/resourceGroups/$env:resourceGroup"
-    foreach ($target in @($groupId, "$groupId/providers/Microsoft.Compute/virtualMachines/$env:hostVmName")) {
-        Update-AzTag -ResourceId $target -Operation Merge -Tag $Tags | Out-Null
-    }
-}
 $templateBaseUrl = [Environment]::GetEnvironmentVariable(
     'templateBaseUrl',
     [EnvironmentVariableTarget]::Machine
@@ -82,6 +104,7 @@ function Wait-Until {
 
     $stopwatch = [Diagnostics.Stopwatch]::StartNew()
     $lastError = $null
+    $nextProgressSeconds = 60
 
     while ($stopwatch.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         try {
@@ -93,6 +116,10 @@ function Wait-Until {
             $lastError = $_.Exception.Message
         }
 
+        if ($stopwatch.Elapsed.TotalSeconds -ge $nextProgressSeconds) {
+            Write-Host "Still waiting for $Description. Last probe: $lastError"
+            $nextProgressSeconds += 60
+        }
         Start-Sleep -Seconds $PollIntervalSeconds
     }
 
@@ -123,12 +150,40 @@ function Wait-VMCommand {
     )
 
     Wait-Until -Description "$Description on '$VMName'" -TimeoutSeconds $TimeoutSeconds -Condition {
-        $result = Invoke-Command -VMName $VMName `
-            -Credential $Credential `
-            -ScriptBlock $ScriptBlock `
-            -ArgumentList $ArgumentList `
-            -ErrorAction Stop
-        @($result) -contains $true
+        $vm = Get-VM -Name $VMName -ErrorAction Stop
+        $heartbeat = Get-VMIntegrationService -VMName $VMName -Name 'Heartbeat' -ErrorAction Stop
+        $state = "State=$($vm.State), Uptime=$($vm.Uptime), Heartbeat=$($heartbeat.PrimaryStatusDescription)"
+        if ($vm.State -ne 'Running' -or -not $heartbeat.Enabled -or $heartbeat.PrimaryOperationalStatus -ne 2) {
+            throw "$VMName is not ready: $state."
+        }
+
+        $job = $null
+        try {
+            $job = Invoke-Command -VMName $VMName `
+                -Credential $Credential `
+                -ScriptBlock $ScriptBlock `
+                -ArgumentList $ArgumentList `
+                -AsJob -ErrorAction Stop
+            if (-not (Wait-Job -Job $job -Timeout 30 -ErrorAction Stop)) {
+                throw 'PowerShell Direct probe exceeded 30 seconds.'
+            }
+            $result = @(Receive-Job -Job $job -ErrorAction Stop)
+            if ($job.State -ne 'Completed' -or $result -notcontains $true) {
+                throw "PowerShell Direct probe did not confirm readiness (job state: $($job.State))."
+            }
+            return $true
+        }
+        catch {
+            throw "$VMName is not ready: $state. $($_.Exception.Message)"
+        }
+        finally {
+            if ($null -ne $job) {
+                if ($job.State -notin @('Completed', 'Failed', 'Stopped')) {
+                    Stop-Job -Job $job -ErrorAction Continue
+                }
+                Remove-Job -Job $job -Force -ErrorAction Continue
+            }
+        }
     }
 }
 
@@ -151,20 +206,30 @@ function Invoke-VMCommandWithRetry {
         [int]$TimeoutSeconds = 600
     )
 
-    $commandResult = $null
-    $commandResultReference = [ref]$commandResult
-    Wait-Until -Description "$Description on '$VMName'" -TimeoutSeconds $TimeoutSeconds -Condition {
-        $commandResultReference.Value = @(
-            Invoke-Command -VMName $VMName `
-                -Credential $Credential `
-                -ScriptBlock $ScriptBlock `
-                -ArgumentList $ArgumentList `
-                -ErrorAction Stop
-        )
-        return $true
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    Wait-VMCommand -VMName $VMName -Credential $Credential -TimeoutSeconds $TimeoutSeconds
+    $remaining = [int][Math]::Floor($TimeoutSeconds - $timer.Elapsed.TotalSeconds)
+    if ($remaining -le 0) { throw "No time remains for $Description on '$VMName'." }
+    $job = $null
+    try {
+        # Retry readiness, not a mutation whose acknowledgement may be lost.
+        $job = Invoke-Command -VMName $VMName -Credential $Credential `
+            -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList -AsJob -ErrorAction Stop
+        if (-not (Wait-Job -Job $job -Timeout $remaining -ErrorAction Stop)) {
+            throw "$Description on '$VMName' timed out. Its execution outcome is unknown; it will not be replayed automatically."
+        }
+        $result = @(Receive-Job -Job $job -ErrorAction Stop)
+        if ($job.State -ne 'Completed') { throw "$Description on '$VMName' ended in job state '$($job.State)'." }
+        return $result
     }
-
-    return $commandResult
+    finally {
+        if ($null -ne $job) {
+            if ($job.State -notin @('Completed', 'Failed', 'Stopped')) {
+                Stop-Job -Job $job -ErrorAction Continue
+            }
+            Remove-Job -Job $job -Force -ErrorAction Continue
+        }
+    }
 }
 
 $removeWallpaperScript = {
@@ -312,7 +377,36 @@ function Wait-TcpPort {
     }
 }
 
-function Restart-VMAndWait {
+function Stop-VMGracefullyAndWait {
+    param(
+        [Parameter(Mandatory)]
+        [string]$VMName
+    )
+
+    $job = $null
+    try {
+        Write-Host "Gracefully shutting down '$VMName'."
+        $job = Stop-VM -Name $VMName -AsJob -ErrorAction Stop
+        if (-not (Wait-Job -Job $job -Timeout 300 -ErrorAction Stop)) {
+            throw "Graceful shutdown of '$VMName' exceeded 300 seconds; no forced reset will be attempted."
+        }
+        Receive-Job -Job $job -ErrorAction Stop | Out-Null
+        $vm = Get-VM -Name $VMName -ErrorAction Stop
+        if ($job.State -ne 'Completed' -or $vm.State -ne 'Off') {
+            throw "Graceful shutdown of '$VMName' did not complete: VM state=$($vm.State), job state=$($job.State)."
+        }
+    }
+    finally {
+        if ($null -ne $job) {
+            if ($job.State -notin @('Completed', 'Failed', 'Stopped')) {
+                Stop-Job -Job $job -ErrorAction Continue
+            }
+            Remove-Job -Job $job -Force -ErrorAction Continue
+        }
+    }
+}
+
+function Restart-WindowsVMAndWait {
     param(
         [Parameter(Mandatory)]
         [string]$VMName,
@@ -321,50 +415,55 @@ function Restart-VMAndWait {
         [pscredential]$Credential
     )
 
-    $previousUptime = (Get-VM -Name $VMName -ErrorAction Stop).Uptime
-    Restart-VM -Name $VMName -Force -ErrorAction Stop
-    Wait-Until `
-        -Description "a completed host-controlled restart of '$VMName'" `
-        -TimeoutSeconds 180 `
-        -PollIntervalSeconds 1 `
-        -Condition {
-            $vm = Get-VM -Name $VMName -ErrorAction Stop
-            $vm.State -eq 'Running' -and $vm.Uptime -lt $previousUptime
-        }
-    Wait-VMCommand `
-        -VMName $VMName `
-        -Credential $Credential `
-        -Description 'PowerShell Direct readiness after host-controlled restart'
+    Write-Host "Gracefully restarting '$VMName' after its computer rename."
+    Stop-VMGracefullyAndWait -VMName $VMName
+    Start-VM -Name $VMName -ErrorAction Stop
+    Wait-VMCommand -VMName $VMName -Credential $Credential `
+        -Description 'heartbeat, PowerShell Direct and effective computer name after restart' `
+        -ScriptBlock {
+            param($expectedName)
+            if ($env:COMPUTERNAME -ine $expectedName) {
+                throw "Effective computer name is '$env:COMPUTERNAME', expected '$expectedName'."
+            }
+            return $true
+        } -ArgumentList @($VMName)
 }
 
-function Restart-VMGracefullyAndWaitForHeartbeat {
+function Set-WindowsVMComputerName {
     param(
         [Parameter(Mandatory)]
-        [string]$VMName
+        [string]$VMName,
+
+        [Parameter(Mandatory)]
+        [pscredential]$Credential
     )
 
-    Stop-VM -Name $VMName -ErrorAction Stop
-    Wait-Until `
-        -Description "a graceful shutdown of '$VMName'" `
-        -TimeoutSeconds 300 `
-        -Condition {
-            (Get-VM -Name $VMName -ErrorAction Stop).State -eq 'Off'
+    Wait-VMCommand -VMName $VMName -Credential $Credential
+    $restartRequired = Invoke-VMCommandWithRetry -VMName $VMName -Credential $Credential `
+        -Description 'state-aware computer rename' -ArgumentList @($VMName) -ScriptBlock {
+            param($newName)
+            $ErrorActionPreference = 'Stop'
+            $nameRoot = 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName'
+            $activeName = (Get-ItemProperty -LiteralPath "$nameRoot\ActiveComputerName" -ErrorAction Stop).ComputerName
+            $pendingName = (Get-ItemProperty -LiteralPath "$nameRoot\ComputerName" -ErrorAction Stop).ComputerName
+            if ($activeName -ieq $newName) {
+                if ($pendingName -ine $newName) {
+                    throw "Computer '$activeName' has a conflicting pending rename to '$pendingName'."
+                }
+                return $false
+            }
+            # A previous attempt may have renamed the guest but lost its reply before reboot.
+            if ($pendingName -ine $newName) {
+                Rename-Computer -NewName $newName -ErrorAction Stop | Out-Null
+            }
+            return $true
         }
-
-    Start-VM -Name $VMName -ErrorAction Stop
-    Wait-Until `
-        -Description "a healthy heartbeat after restarting '$VMName'" `
-        -TimeoutSeconds 600 `
-        -Condition {
-            $vm = Get-VM -Name $VMName -ErrorAction Stop
-            $heartbeat = Get-VMIntegrationService `
-                -VMName $VMName `
-                -Name 'Heartbeat' `
-                -ErrorAction Stop
-            $vm.State -eq 'Running' -and
-                $heartbeat.Enabled -and
-                $heartbeat.PrimaryStatusDescription -eq 'OK'
-        }
+    if ($restartRequired.Count -ne 1 -or $restartRequired[0] -isnot [bool]) {
+        throw "Computer rename on '$VMName' did not return one Boolean restart decision."
+    }
+    if ($restartRequired[0]) {
+        Restart-WindowsVMAndWait -VMName $VMName -Credential $Credential
+    }
 }
 
 function Test-TcpPort {
@@ -793,37 +892,8 @@ if ($Env:flavor -eq 'ITPro') {
     # Create the nested SQL VMs
     $sqlDscConfigurationFile = "$Env:MHBoxDscDir\virtual_machines_sql.dsc.yml"
     (Get-Content -Path $sqlDscConfigurationFile) -replace 'namingPrefixStage', $namingPrefix | Set-Content -Path $sqlDscConfigurationFile
-    winget configure --file C:\MHBox\DSC\virtual_machines_sql.dsc.yml --accept-configuration-agreements --disable-interactivity
-    if ($LASTEXITCODE -ne 0) { throw "SQL VM WinGet configuration failed with exit code $LASTEXITCODE." }
-
-    # Restart the newly created VM from the host before guest configuration.
-    Write-Host 'Restarting the nested SQL VM'
-    Restart-VMAndWait -VMName $SQLvmName -Credential $winCreds
-
-    # Rename server if hostname is not as MHBox-SQL or doesn't match naming prefix
-    $hostname = Invoke-VMCommandWithRetry `
-        -VMName $SQLvmName `
-        -Credential $winCreds `
-        -ScriptBlock { hostname } `
-        -Description 'hostname query'
-
-    if ($hostname -ne $SQLvmName) {
-
-        Write-Host "`n### Renaming the nested SQL VM ###`n"
-        Invoke-VMCommandWithRetry `
-            -VMName $SQLvmName `
-            -Credential $winCreds `
-            -ScriptBlock {
-                param($newName)
-                $ErrorActionPreference = 'Stop'
-                if ($env:COMPUTERNAME -cne $newName) {
-                    Rename-Computer -NewName $newName
-                }
-            } `
-            -ArgumentList $SQLvmName `
-            -Description 'computer rename'
-        Restart-VMAndWait -VMName $SQLvmName -Credential $winCreds
-    }
+    Invoke-LabVMConfiguration -FilePath $sqlDscConfigurationFile
+    Set-WindowsVMComputerName -VMName $SQLvmName -Credential $winCreds
 
     # Enable Windows Firewall rule for SQL Server
     Invoke-VMCommandWithRetry `
@@ -904,19 +974,33 @@ if ($Env:flavor -eq 'ITPro') {
         Write-Host "`n### Create Hyper-V VMs ###`n"
         $serversDscConfigurationFile = "$Env:MHBoxDscDir\virtual_machines_itpro.dsc.yml"
         (Get-Content -Path $serversDscConfigurationFile) -replace 'namingPrefixStage', $namingPrefix | Set-Content -Path $serversDscConfigurationFile
-        winget configure --file C:\MHBox\DSC\virtual_machines_itpro.dsc.yml --accept-configuration-agreements --disable-interactivity
-        if ($LASTEXITCODE -ne 0) { throw "Nested VM WinGet configuration failed with exit code $LASTEXITCODE." }
+        Invoke-LabVMConfiguration -FilePath $serversDscConfigurationFile
 
         # Configure automatic start & stop action for the nested VMs
         foreach ($vmName in $expectedVmNames) {
-            $vm = Get-VM -Name $vmName
-            if ($vm.State -eq 'Running') { Stop-VM -Force -Name $vmName }
-            Set-VM -Name $vmName -AutomaticStopAction ShutDown -AutomaticStartAction Start
-            Start-VM -Name $vmName
-        }
-
-        foreach ($vmName in @($SQLvmName, $Win2k22vmName, $AzMigSrvvmName)) {
-            Wait-VMCommand -VMName $vmName -Credential $winCreds
+            Wait-Until -Description "a stable power state on '$vmName'" -TimeoutSeconds 300 -Condition {
+                $vm = Get-VM -Name $vmName -ErrorAction Stop
+                switch ([string]$vm.State) {
+                    'Off' { return $true }
+                    'Running' { return $true }
+                    { $_ -in @('Starting', 'Stopping') } { throw "VM '$vmName' is still $($vm.State)." }
+                    default { throw "VM '$vmName' is in unsupported state '$($vm.State)'; manual inspection is required." }
+                }
+            }
+            $vm = Get-VM -Name $vmName -ErrorAction Stop
+            if ($vm.State -notin @('Off', 'Running')) {
+                throw "VM '$vmName' changed to unsupported state '$($vm.State)' before power policy configuration."
+            }
+            if ($vm.AutomaticStopAction -ne 'ShutDown' -or $vm.AutomaticStartAction -ne 'Start') {
+                Write-Host "Configuring automatic power actions on '$vmName' while off (current: $($vm.AutomaticStopAction)/$($vm.AutomaticStartAction))."
+                if ($vm.State -eq 'Running') { Stop-VMGracefullyAndWait -VMName $vmName }
+                Set-VM -Name $vmName -AutomaticStopAction ShutDown -AutomaticStartAction Start -ErrorAction Stop
+                $vm = Get-VM -Name $vmName -ErrorAction Stop
+                if ($vm.State -ne 'Off' -or $vm.AutomaticStopAction -ne 'ShutDown' -or $vm.AutomaticStartAction -ne 'Start') {
+                    throw "Automatic power actions on '$vmName' were not applied while off; inspect its Hyper-V configuration."
+                }
+            }
+            if ($vm.State -eq 'Off') { Start-VM -Name $vmName -ErrorAction Stop }
         }
 
         Write-Host "`n### Creating VM Credentials ###`n"
@@ -928,24 +1012,7 @@ if ($Env:flavor -eq 'ITPro') {
             # Renaming the nested VMs
             Write-Host "`n### Renaming the nested Windows VMs ###`n"
             foreach ($vmName in @($Win2k22vmName, $AzMigSrvvmName)) {
-                $restartRequired = Invoke-VMCommandWithRetry `
-                    -VMName $vmName `
-                    -Credential $winCreds `
-                    -ScriptBlock {
-                        param($newName)
-                        $ErrorActionPreference = 'Stop'
-                        if ($env:COMPUTERNAME -ceq $newName) {
-                            return $false
-                        }
-                        Rename-Computer -NewName $newName
-                        return $true
-                    } `
-                    -ArgumentList $vmName `
-                    -Description 'computer rename'
-
-                if ($restartRequired) {
-                    Restart-VMGracefullyAndWaitForHeartbeat -VMName $vmName
-                }
+                Set-WindowsVMComputerName -VMName $vmName -Credential $winCreds
             }
         }
 
@@ -1180,7 +1247,7 @@ if ($Env:flavor -eq 'ITPro') {
                         -UserName $nestedLinuxUsername `
                         -KeyFilePath $linuxKeyFilePath `
                         -PreviousBootId $previousBootId `
-                        -TimeoutSeconds 300
+                        -TimeoutSeconds 600
                 }
                 catch {
                     throw "Ubuntu reboot was not acknowledged and no new boot was observed. Configuration error: $($configurationError.Exception.Message) Reboot error: $($_.Exception.Message)"
@@ -1223,12 +1290,27 @@ if ($Env:flavor -eq 'ITPro') {
 
         $activationScript = {
             $ErrorActionPreference = 'Stop'
+            $kmsServer = 'azkms.core.windows.net'
+            Write-Host "Activating Windows on '$env:COMPUTERNAME' using ${kmsServer}:1688."
+            if (-not (Test-NetConnection -ComputerName $kmsServer -Port 1688 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
+                throw "Windows activation on '$env:COMPUTERNAME' cannot reach ${kmsServer}:1688. Check guest DNS, outbound TCP 1688 and the host NAT path."
+            }
             cscript C:\Windows\system32\slmgr.vbs -ipk VDYBN-27WPP-V4HQT-9VMD4-VMK7H
             if ($LASTEXITCODE -ne 0) { throw "Windows product key installation failed with exit code $LASTEXITCODE." }
-            cscript C:\Windows\system32\slmgr.vbs -skms kms.core.windows.net
+            cscript C:\Windows\system32\slmgr.vbs -skms "${kmsServer}:1688"
             if ($LASTEXITCODE -ne 0) { throw "Windows KMS configuration failed with exit code $LASTEXITCODE." }
-            cscript C:\Windows\system32\slmgr.vbs -ato
-            if ($LASTEXITCODE -ne 0) { throw "Windows activation failed with exit code $LASTEXITCODE." }
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                $activationOutput = @(cscript C:\Windows\system32\slmgr.vbs -ato)
+                $activationExitCode = $LASTEXITCODE
+                $activationOutput | Write-Output
+                if ($activationExitCode -eq 0) { break }
+                $activationCode = '0x{0:X8}' -f ($activationExitCode -band 0xffffffffL)
+                $failure = "Windows activation on '$env:COMPUTERNAME' failed with $activationCode (exit code $activationExitCode; KMS ${kmsServer}:1688). $($activationOutput -join ' ')"
+                if ($activationExitCode -ne -1073418124 -or $attempt -eq 3) { throw $failure }
+                $delay = 30 * $attempt
+                Write-Warning "$failure Retrying KMS activation in $delay seconds (attempt $attempt/3)."
+                Start-Sleep -Seconds $delay
+            }
             cscript C:\Windows\system32\slmgr.vbs -dlv
             if ($LASTEXITCODE -ne 0) { throw "Windows activation query failed with exit code $LASTEXITCODE." }
         }
@@ -1382,7 +1464,11 @@ finally {
     Remove-Item -LiteralPath $pendingMarkerPath -Force -ErrorAction SilentlyContinue
 }
 
-# Only remove the task after the baseline has passed all readiness checks.
-Unregister-ScheduledTask -TaskName 'MHServersLogonScript' -Confirm:$false
-Set-LabDeploymentTags @{ DeploymentProgress = 'Deployment Completed'; LabReady = 'single-rg-v1' }
+# Retain the verified marker and task if publishing completion fails, so a retry only repairs handoff.
+Complete-LabProvisioning
+$provisioningStarted = $false
 Stop-Transcript
+}
+finally {
+    if ($null -ne $provisioningLock) { $provisioningLock.Dispose() }
+}

@@ -165,12 +165,13 @@ $rgRegion = $existingRegion
 if (-not $rgRegion) { $rgRegion = (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue).Location }
 $regionsToTry = @($regionPlans.Keys | Where-Object { $_ -eq $rgRegion }) + @($regionPlans.Keys | Where-Object { $_ -ne $rgRegion })
 
-# Updates a lab that already exists, in its own region, with a plain incremental deployment. Unlike
-# Invoke-MhhDeploymentWithRegionFallback in the platform's MicrohackJobRunner 1.9.0, it never deletes the
-# resource group when an attempt fails, so a transient error on a rerun cannot wipe a working lab.
+# Updates a lab that already exists, in its own region, with a plain incremental deployment. Called without
+# -DeploymentName, Invoke-MhhDeploymentWithRegionFallback can delete and recreate the resource group when a
+# rerun fails (its Recycle phase); this never does, so a transient error on a rerun cannot wipe a working lab.
 # It returns the helper's LocationUsed and Outputs fields.
-# TODO: once the platform image ships the helper's -DeploymentName parameter (a safe in-place rerun), call
-# the helper with a stable -DeploymentName instead and remove this function.
+# TODO: move to one helper call with a stable -DeploymentName and -Variations (per-region sizing), available
+# from MicrohackJobRunner 1.25.0, and remove this function. Adding only -DeploymentName to the per-region loop
+# is not enough: the helper stops when a failed named deployment is in a region outside PreferredLocations.
 function Invoke-LabInPlaceDeployment {
     param(
         [Parameter(Mandatory = $true)][string]$ResourceGroupName,

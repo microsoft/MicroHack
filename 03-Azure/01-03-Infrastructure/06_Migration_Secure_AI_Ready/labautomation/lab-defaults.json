@@ -3,7 +3,7 @@
   "groups": [],
   "deploymentType": "resourcegroup-with-subscriptionowner",
   "labsPerSubscription": 5,
-  "preferredLocation": "swedencentral",
+  "preferredLocation": "swedencentral, westeurope, eastus2",
   "estimatedDailyCostsUsd": 80.0,
   "contentPreparation": {
     "variants": [],

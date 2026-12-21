@@ -63,7 +63,7 @@ $locations = @($PreferredLocation | ForEach-Object { $_ -split ',' } |
     ForEach-Object { $_.Trim().Replace(' ', '').ToLowerInvariant() } | Where-Object { $_ } |
     Select-Object -Unique)
 if ($locations.Count -eq 0) {
-    $locations = @('swedencentral')
+    $locations = @('swedencentral', 'westeurope', 'eastus2')
 }
 $labHash = Get-MhhStableHash -Value @($SubscriptionId.ToLowerInvariant(), $ResourceGroupName.ToLowerInvariant()) -Length 12
 if ($labHash -cnotmatch '^[a-f0-9]{12}$') {

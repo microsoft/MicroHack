@@ -78,13 +78,8 @@ param autoShutdownTime string = '2000' // The time for auto-shutdown in HHmm for
 param autoShutdownTimezone string = 'Central Europe Standard Time' // Timezone for the auto-shutdown
 param autoShutdownEmailRecipient string = ''
 
-@description('The availability zone for the Virtual Machine, public IP, and data disk for the ArcBox client VM')
-@allowed([
-  '1'
-  '2'
-  '3'
-])
-param zones string = '1'
+param hostVmSize string
+param zones string
 
 @description('Option to enable spot pricing for the ArcBox Client VM')
 param enableAzureSpotPricing bool = false
@@ -98,6 +93,7 @@ var bastionName = '${namingPrefix}-Bastion'
 var publicIpAddressName = deployBastion == false ? '${hostName}-PIP' : '${bastionName}-PIP'
 var networkInterfaceName = '${hostName}-NIC'
 var osDiskType = 'Premium_LRS'
+var hostZones = empty(zones) ? null : [zones]
 var PublicIPNoBastion = {
   id: publicIpAddress.id
 }
@@ -125,7 +121,7 @@ resource publicIpAddress 'Microsoft.Network/publicIPAddresses@2024-05-01' = if (
   name: publicIpAddressName
   location: location
   tags: tags
-  zones: [zones]
+  zones: hostZones
   properties: {
     publicIPAllocationMethod: 'Static'
     publicIPAddressVersion: 'IPv4'
@@ -140,7 +136,7 @@ resource vmDisk 'Microsoft.Compute/disks@2024-03-02' = {
   location: location
   tags: tags
   name: '${hostName}-VMsDisk'
-  zones: [zones]
+  zones: hostZones
   sku: {
     name: vmsDiskSku
   }
@@ -159,15 +155,16 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
   name: hostName
   location: location
   tags: tags
-  zones: [zones]
+  zones: hostZones
   identity: {
     type: 'SystemAssigned'
   }
   properties: {
     hardwareProfile: {
-      vmSize: flavor == 'DevOps' ? 'Standard_B4ms' : flavor == 'DataOps' ? 'Standard_D16s_v5' : 'Standard_D16s_v5'
+      vmSize: hostVmSize
     }
     storageProfile: {
+      diskControllerType: hostVmSize == 'Standard_D16s_v7' ? 'NVMe' : null
       osDisk: {
         name: '${hostName}-OSDisk'
         caching: 'ReadWrite'

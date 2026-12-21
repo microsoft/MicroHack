@@ -11,7 +11,7 @@ Instructors prepare Challenge 1 before the session. Both deployment options use 
 
 - Require **Owner on the Hack subscription** for the deployment account and learner accounts. This allows learners to register additional resource providers during the exercises; RG Owner with subscription Reader is not sufficient when those providers are not preregistered. Manual organizers assign subscription Owner themselves.
 - Arrange any separate Microsoft Entra permissions needed for Azure Migrate appliance registration; subscription Owner does not grant directory roles.
-- Check regional capacity and quota. The host needs **Standard_D16s_v5**, zone **1**, a **PremiumV2_LRS** data disk, and Azure Bastion support; the default region is **swedencentral**. Budget per learner for 30 regional vCPUs, including 16 DSv5 and 10 BS-family vCPUs, and five Standard public IPs across the Hack. See [quota requests](https://learn.microsoft.com/azure/quotas/quickstart-increase-quota-portal).
+- Check regional capacity and quota. New labs use a **Standard_D16s_v7** host and a **PremiumV2_LRS** data disk without a fixed availability zone. The default region is **swedencentral**; if changing regions, confirm support for [nonzonal Premium SSD v2](https://learn.microsoft.com/azure/virtual-machines/disks-deploy-premium-v2#nonzonal-disks) and Azure Bastion. Budget per learner for 30 regional vCPUs, including 16 DSv7 and 10 BS-family vCPUs, and five Standard public IPs across the Hack. Quota and SKU availability don't guarantee allocation. See [quota requests](https://learn.microsoft.com/azure/quotas/quickstart-increase-quota-portal).
 - Resolve subscription policy restrictions and any required feature registrations with the organizer. Optional Defender plans must be separately approved and enabled; deployment does not change subscription-wide Defender plans.
 - Allow **35-90+ minutes** for initial setup. The USD 80 daily baseline estimate in [lab-defaults.json](../labautomation/lab-defaults.json) is a conservative planning value, not a quote; later exercises add costs.
 
@@ -37,7 +37,7 @@ Content import explicitly uses no variants, file removals, renames, ZIP exclusio
 
 The dashboard includes **Migration Windows Guest** username and initial-password fields for `MHBox-AzMigSrv`, `MHBox-SQL`, and `MHBox-Win2K22`, plus **Migration Ubuntu Guest** fields for `MHBox-Ubuntu-01`. These are the supplied guest images' lab-only defaults, separate from the generated host login; they are not changed by deployment reruns. If a learner changes a guest password, the dashboard's initial password no longer applies. To add these fields to an already verified Console lab, re-import the updated automation package and rerun its deployment; the completed baseline is reused without restarting guests or resetting learner progress.
 
-Fresh `rg-labuser-0013` labs use `mh-0013-hv` and matching network prefixes. Leading zeros are preserved; learner numbers can contain one to nine digits. Existing labs and nonstandard RG names retain hash-based names. Keep the RG's `LabId`, `LabNameSuffix`, and `LabRegion` records intact: completed reruns preserve learner progress, and incomplete retries retain the original names and region.
+Fresh `rg-labuser-0013` labs use `mh-0013-hv` and matching network prefixes. Leading zeros are preserved; learner numbers can contain one to nine digits. Existing labs and nonstandard RG names retain hash-based names. Keep the RG's `LabId`, `LabNameSuffix`, and `LabRegion` records intact: completed reruns preserve learner progress, and incomplete retries retain the original names, region, host SKU, and zone placement.
 
 ## Option 2: Manual deployment
 
@@ -126,7 +126,7 @@ Invoke-Az deployment group show --resource-group $resourceGroup --name migration
     --query properties.provisioningState --output tsv
 ```
 
-An incomplete deployment retry must retain its RG, names, region, source version, and original password. Do not resubmit a healthy baseline, switch deployment methods in the same RG, or delete resources as a retry shortcut.
+An incomplete deployment retry must retain its RG, names, region, source version, original password, host SKU, and zone placement. Do not apply the new defaults to a lab created with an older template. Do not resubmit a healthy baseline, switch deployment methods in the same RG, or delete resources as a retry shortcut.
 
 ## Verify readiness and hand off
 

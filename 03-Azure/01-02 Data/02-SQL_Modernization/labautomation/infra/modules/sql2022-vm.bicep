@@ -39,6 +39,11 @@ resource virtualMachine 'Microsoft.Compute/virtualMachines@2024-11-01' = {
   location: location
   tags: tags
 
+  // Used to upload the database backups to the storage account from inside the virtual network
+  identity: {
+    type: 'SystemAssigned'
+  }
+
   properties: {
     hardwareProfile: {
       vmSize: vmSize
@@ -59,7 +64,7 @@ resource virtualMachine 'Microsoft.Compute/virtualMachines@2024-11-01' = {
       imageReference: {
         publisher: 'MicrosoftSQLServer'
         offer: 'SQL2022-WS2022'
-        sku: 'sqldev-gen2'
+        sku: 'enterprise-gen2'
         version: 'latest'
       }
 
@@ -125,4 +130,5 @@ resource sqlVirtualMachine 'Microsoft.SqlVirtualMachine/sqlVirtualMachines@2023-
 }
 
 output vmName string = virtualMachine.name
+output principalId string = virtualMachine.identity.principalId
 output privateIPAddress string = privateIPAddress

@@ -1,12 +1,13 @@
 
 ![image](./Images/SQLMicroHack_SmartModernization.jpeg)
 
-# MicroHack - Smart Modernization : SQL + AI in Action 
+# MicroHack - Smart Modernization : SQL + AI in Action
 
 - [**MicroHack introduction**](#MicroHack-introduction)
 - [**MicroHack context**](#microhack-context)
 - [**Objectives**](#objectives)
 - [**MicroHack Challenges**](#microhack-challenges)
+  - [HackConsole deployment capacity](#hackconsole-deployment-capacity)
 - [**Contributors**](#contributors)
 
 # MicroHack introduction
@@ -23,7 +24,7 @@ This MicroHack scenario walks through modernizing SQL Server workloads to Azure,
 
 After completing this MicroHack you will be able to:
 
-* Implement a proof-of-concept (PoC) for migrating an on-premises SQL Server 2016 database into Azure SQL Database Managed Instance  (SQL MI)  
+* Implement a proof-of-concept (PoC) for migrating an on-premises SQL Server 2017 database into Azure SQL Database Managed Instance  (SQL MI)  
 * Perform assessments to reveal any feature parity and compatibility issues between the on-premises SQL Server database and the managed database offerings in Azure   
 * Migrate the on-premises databases into Azure, using Azure migration services  
 * Enable some of the advanced SQL features available in SQL MI to improve security and performance in your customer's application  
@@ -40,6 +41,11 @@ This MicroHack has a few but important prerequisites
 * Basic database knowledge  
 * Microsoft Teams Desktop Sharing should be allowed to collaborate with other participants (only for remote deliveries)  
 
+## HackConsole deployment capacity
+
+The HackConsole deployment is planned for up to 40 labs per Azure subscription. This value is `labsPerSubscription` in [lab-defaults.json](labautomation/lab-defaults.json). It has no technical meaning: it is not an Azure limit and is not enforced or evaluated by the deployment scripts. The HackConsole only uses it to decide how many participants are packed into one subscription (labs divided by 40, rounded up, gives the number of subscriptions) and to forecast the costs. If the quota of a subscription is not sufficient for 40 labs, reduce the value so that the labs are spread across more subscriptions. Each lab deploys a team VM; the shared resources, including the SQL Managed Instance, are deployed once per subscription. Before assigning labs, verify regional quota and availability for the selected VM sizes, SQL Managed Instance vCores, and networking resources. Split the deployment across subscriptions or request quota increases if needed.
+
+The ModernSQL VM (shared deployment) and the TeamVM (per lab) try `Standard_D2s_v5`, `Standard_D2s_v4` and `Standard_D2as_v5` in this order. Before each regional deployment, a `PreDeployHook` of `Invoke-MhhDeploymentWithRegionFallback` selects the first size that has no SKU restriction in the region and enough vCPU quota. If none fits, the deployment fails and the helper tries the next region. Preferred regions are South Africa North, Poland Central, then Sweden Central. TeamVMs are pinned to the region of the shared VNet. Poland Central is not in the list of regions for Azure Arc-enabled SQL Server; participants choose a supported region for the Arc resource when they onboard the ModernSQL VM.
 
 ## Challenges
 

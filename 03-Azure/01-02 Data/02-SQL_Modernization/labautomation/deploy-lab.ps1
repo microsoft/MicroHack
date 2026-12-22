@@ -51,13 +51,11 @@ Write-Host "[$SubscriptionId] Deploying lab resources from template $template"
 #    throw "No Entra user object ID was provided. The MicroHack platform must pass at least one value in AllowedEntraUserIds."
 #}
 
-# set the effective location (example)
-if($PreferredLocation.Count -gt 0) {
-    $effectiveLocation = $PreferredLocation[0]
-} else {
-    $effectiveLocation = "swedencentral" # Default location if no preference is provided
-}
-$deploymentLocations = if ($PreferredLocation.Count -gt 0) { $PreferredLocation } else { @($effectiveLocation) }
+# The team VM joins the shared VNet, so it must be deployed in the region the shared deployment ended up in
+$sharedVnet = Get-AzVirtualNetwork -ResourceGroupName $sharedResourceGroupName -Name 'SQLHACK-SHARED-VNET' -ErrorAction Stop
+$effectiveLocation = ($sharedVnet.Location -replace '\s', '').ToLowerInvariant()
+$deploymentLocations = @($effectiveLocation)
+Write-Host "[$SubscriptionId] Team VM region is pinned to the shared VNet region '$effectiveLocation'."
 
 # set the effective resource group based on deployment type (example)
 if($DeploymentType -eq 'subscription') {
@@ -96,8 +94,7 @@ $SqlMiSysadminUser = $me.UserPrincipalName
 #@{"HackboxCredential" = @{ name = "ResourceGroupName" ; value = $effectiveResourceGroup; note = "The name of the resource group where lab resources are deployed" }}
 @{"HackboxCredential" = @{ name = "Team VM Name" ; value = $vmName; note = "The name of the Team VM"; group = 'Lab-General'}}
 @{"HackboxCredential" = @{ name = "Team / Link Name" ; value = $TeamName; note = "Name of the Team (Prefix for DBs and to use as Link Name for SQLMI)"; group = 'Lab-General'}}
-
-$legacySQLName = "legacySQL2016"
+@{"HackboxCredential" = @{ name = "Local SQL Server Name" ; value = "legacySQL2017"; note = "SQL Alias for the SQL Server 2017 Developer Edition (localhost) on the Team VM (Windows Authentication)"; group = 'Lab-General'}}
 
 $storageAccountName = Get-AzStorageAccount -ResourceGroupName $sharedResourceGroupName -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty StorageAccountName
 $managedInstanceFQDN = Get-AzSqlInstance -ResourceGroupName $sharedResourceGroupName -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullyQualifiedDomainName
@@ -106,26 +103,61 @@ Write-Host "[$SubscriptionId] Using storage account: $storageAccountName"
 Write-Host "[$SubscriptionId] Using managed instance FQDN: $managedInstanceFQDN"
 Write-Host "[$SubscriptionId] Using Computer Name: $vmName"
 
+# VM sizes in order of preference. The helper passes the parameter hashtable by reference and runs the PreDeployHook after the
+# resource group was (re)created, so the hook can set the first size that is available in the region.
+$teamVmSizes = @('Standard_D2s_v5', 'Standard_D2s_v4', 'Standard_D2as_v5')
+
+$labDeploymentParameters = @{
+    environmentName           = $environmentName
+    location                  = $effectiveLocation
+    sharedResourceGroupName   = $sharedResourceGroupName
+    adminUsername             = $adminUsername
+    adminPassword             = $adminPassword
+    storageAccountName        = $storageAccountName
+    managedInstanceFQDN       = $managedInstanceFQDN
+    vmName                    = $vmName
+    teamVmSize                = $teamVmSizes[0]
+    TeamName                  = $TeamName
+    sqlMiAdminUsername        = $sqlMiAdminUsername
+    sqlMiAdminPassword        = $sqlMiAdminPassword
+    SqlMiSysadminUser         = $SqlMiSysadminUser
+}
+
 # Deploy lab resources using Invoke-MhhDeploymentWithRegionFallback
 $result = Invoke-MhhDeploymentWithRegionFallback `
     -PreferredLocations      $deploymentLocations `
     -ResourceGroupName       $effectiveResourceGroup `
     -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
     -TemplateFile            $template `
-    -TemplateParameterObject @{
-        environmentName           = $environmentName
-        location                  = $effectiveLocation
-        sharedResourceGroupName   = $sharedResourceGroupName
-        adminUsername             = $adminUsername
-        adminPassword             = $adminPassword
-        storageAccountName        = $storageAccountName
-        managedInstanceFQDN       = $managedInstanceFQDN
-        vmName                    = $vmName
-        TeamName                  = $TeamName
-        legacySQLName             = $legacySQLName
-        sqlMiAdminUsername        = $sqlMiAdminUsername
-        sqlMiAdminPassword        = $sqlMiAdminPassword
-        SqlMiSysadminUser         = $SqlMiSysadminUser
+    -TemplateParameterObject $labDeploymentParameters `
+    -PreDeployHook {
+        param($Location)
+
+        $vmSkus = @(Get-AzComputeResourceSku -Location $Location | Where-Object { $_.ResourceType -eq 'virtualMachines' -and $_.Name -in $teamVmSizes })
+        $vmUsages = @(Get-AzVMUsage -Location $Location)
+        $totalCores = $vmUsages | Where-Object { $_.Name.Value -eq 'cores' }
+
+        $chosenSize = $null
+        foreach ($size in $teamVmSizes) {
+            $sku = $vmSkus | Where-Object { $_.Name -eq $size } | Select-Object -First 1
+            if (-not $sku -or ($sku.Restrictions | Where-Object { $_.Type -eq 'Location' })) { continue }
+
+            $vCpus = [int](($sku.Capabilities | Where-Object { $_.Name -eq 'vCPUs' }).Value)
+            $family = $vmUsages | Where-Object { $_.Name.Value -eq $sku.Family }
+            if ($family -and ($family.Limit - $family.CurrentValue) -lt $vCpus) { continue }
+            if ($totalCores -and ($totalCores.Limit - $totalCores.CurrentValue) -lt $vCpus) { continue }
+
+            $chosenSize = $size
+            break
+        }
+
+        if ($chosenSize) {
+            $labDeploymentParameters.teamVmSize = $chosenSize
+            Write-Host "[$SubscriptionId] $Location`: Team VM size $chosenSize."
+        }
+        else {
+            Write-Warning "[$SubscriptionId] $Location`: none of the VM sizes ($($teamVmSizes -join ', ')) is available with enough quota; the deployment will fail."
+        }
     }
 
 Write-Host "[$SubscriptionId] Lab deployment completed successfully"

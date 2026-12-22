@@ -25,9 +25,49 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Step timings. Only Write-Host is used here: the pipeline output of this script carries the HackboxCredential entries.
+$script:sharedTimings = [System.Collections.Generic.List[object]]::new()
+$script:sharedStep = $null
+$script:sharedStart = Get-Date
+
+function Format-SharedDuration([timespan]$Duration) {
+    '{0}:{1:00}:{2:00}' -f [int][math]::Floor($Duration.TotalHours), $Duration.Minutes, $Duration.Seconds
+}
+
+function Stop-SharedStep {
+    if ($script:sharedStep) {
+        $duration = (Get-Date) - $script:sharedStep.Start
+        $script:sharedTimings.Add([pscustomobject]@{ Step = $script:sharedStep.Name; Duration = $duration })
+        Write-Host "[Timing] $($script:sharedStep.Name) took $(Format-SharedDuration $duration)"
+        $script:sharedStep = $null
+    }
+}
+
+function Start-SharedStep([string]$Name) {
+    Stop-SharedStep
+    $script:sharedStep = @{ Name = $Name; Start = Get-Date }
+}
+
+function Write-SharedTimings {
+    Stop-SharedStep
+    if ($script:sharedTimings.Count -eq 0) { return }
+    Write-Host "[Timing] Summary of shared-deploy-lab.ps1 (h:mm:ss):"
+    foreach ($timing in $script:sharedTimings) {
+        Write-Host ('[Timing]   {0}  {1}' -f (Format-SharedDuration $timing.Duration), $timing.Step)
+    }
+    Write-Host ('[Timing]   {0}  Total' -f (Format-SharedDuration ((Get-Date) - $script:sharedStart)))
+}
+
+# Show the timings also if a step fails
+trap {
+    Write-SharedTimings
+    break
+}
+
 $scriptPath = Split-Path -Parent $MyInvocation.MyCommand.Definition
 Write-Host "[$SubscriptionId] Running shared-deploy-lab.ps1 in $scriptPath"
 
+Start-SharedStep 'Register resource providers'
 # EXAMPLE: Register Resource Providers here if needed
 $requiredProviders = @(
     "Microsoft.Compute",
@@ -37,7 +77,11 @@ $requiredProviders = @(
     "Microsoft.SqlVirtualMachine",
     "Microsoft.DevTestLab",
     "Microsoft.OperationalInsights",
-    "Microsoft.Insights"
+    "Microsoft.Insights",
+    "Microsoft.HybridCompute",
+    "Microsoft.GuestConfiguration",
+    "Microsoft.HybridConnectivity",
+    "Microsoft.AzureArcData"
 )
 foreach($provider in $requiredProviders) {
     $state = (Get-AzResourceProvider -ProviderNamespace $provider -ErrorAction SilentlyContinue | Select-Object -First 1).RegistrationState
@@ -68,8 +112,41 @@ $adminUsername = "DemoUser"
 $adminPassword = New-MhhStablePassword -Purpose 'vm-admin' -SubscriptionId $SubscriptionId -ResourceGroupName "Default"
 $sqlMiAdminUsername = "DemoUser"
 $sqlMiAdminPassword = New-MhhStablePassword -Purpose 'sqlmi-admin' -SubscriptionId $SubscriptionId -ResourceGroupName "Default"
-$legacySQLName = "legacySQL2016"
-$arcSQLName = "arcSQL2022"
+$modernSQLName = "modernSQL2022"
+$sharedDatabases = @("LocalMasterDataDB.bak", "SharedMasterDataDB.bak", "TenantDataDB.bak", "GlobalDataDB.bak", "TenantCRM.bak")
+$backupContainerName = "backups"
+
+# The managed instance is only reachable from inside the virtual network. T-SQL against it is therefore run on a VM
+# of the shared resource group via Azure Run Command. The script must end with SCRIPT_RESULT=Success.
+function Invoke-SharedVmScript {
+    param(
+        [Parameter(Mandatory)][string]$VmName,
+        [Parameter(Mandatory)][string]$ScriptPath,
+        [hashtable]$Parameter = @{}
+    )
+
+    $runCommandParameters = @{}
+    if ($Parameter.Count -gt 0) { $runCommandParameters.Parameter = $Parameter }
+
+    $maxAttempts = 5
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        try {
+            Write-Host "Running $(Split-Path -Leaf $ScriptPath) on $VmName (attempt $attempt/$maxAttempts)..."
+            $runResult = Invoke-AzVMRunCommand -ResourceGroupName $sharedResourceGroup -VMName $VmName -CommandId 'RunPowerShellScript' -ScriptPath $ScriptPath @runCommandParameters -ErrorAction Stop
+            $output = ($runResult.Value | ForEach-Object { $_.Message }) -join [Environment]::NewLine
+            Write-Host $output
+            if ($output -notmatch 'SCRIPT_RESULT=Success') {
+                throw "$(Split-Path -Leaf $ScriptPath) did not finish successfully."
+            }
+            return
+        }
+        catch {
+            if ($attempt -eq $maxAttempts) { throw }
+            Write-Host "Run command failed: $($_.Exception.Message). Retrying in 60 seconds..." -ForegroundColor Yellow
+            Start-Sleep -Seconds 60
+        }
+    }
+}
 
 
 # deploy shared resources in the shared resource group (do not forget to assign the correct rbac roles to the allowed Entra users)
@@ -100,9 +177,8 @@ if ($SkipSharedDeployment) {
     $managedInstanceName = $managedInstance.ManagedInstanceName
     $managedInstanceFQDN = $managedInstance.FullyQualifiedDomainName
 
-    @{"HackboxCredential" = @{name = 'Legacy SQL Server Name'; value = $legacySQLName; note = 'Name of legacy SQL Server'; group = 'Lab-General'}}
     @{"HackboxCredential" = @{name = 'SQLMI FQDN'; value = $managedInstanceFQDN; note = 'FQDN of SQLMI'; group = 'Lab-General'}}
-    @{"HackboxCredential" = @{name = 'Arc SQL Server Name'; value = $arcSQLName; note = 'Name of new SQL Server'; group = 'Lab-General'}}
+    @{"HackboxCredential" = @{name = 'Modern SQL Server Name'; value = $modernSQLName; note = 'Name of the SQL Server 2022 VM (prepared for Azure Arc onboarding via the Azure portal)'; group = 'Lab-General'}}
 
     @{"HackboxCredential" = @{name = 'VM User Name'; value = $adminUsername; note = 'Username to connect for every VM'; group = 'Lab-Credentials'}}
     @{"HackboxCredential" = @{name = 'VM User Password'; value = $adminPassword; note = 'Password to connect to every VM'; group = 'Lab-Credentials'}}
@@ -113,6 +189,66 @@ if ($SkipSharedDeployment) {
 }
 
 
+# SQL MI reports a missing vCore quota only at the end of a long deployment.
+# Regions that cannot host the deployment are therefore skipped up front.
+function Get-ManagedInstanceVCoreQuotaLeft {
+    param([string]$SubscriptionId, [string]$Location)
+
+    $response = Invoke-AzRestMethod -Method GET -Path "/subscriptions/$SubscriptionId/providers/Microsoft.Sql/locations/$Location/usages?api-version=2021-11-01" -ErrorAction Stop
+    if ($response.StatusCode -ne 200) { throw "HTTP $($response.StatusCode)" }
+
+    $usage = ($response.Content | ConvertFrom-Json).value | Where-Object { $_.name -eq 'SubscriptionSQLManagedInstanceStandardSeriesVCoreQuota' } | Select-Object -First 1
+    if (-not $usage) { throw 'quota entry not found' }
+    [double]$usage.properties.limit - [double]$usage.properties.currentValue
+}
+
+function Get-ProviderResourceTypeLocations {
+    param([string]$SubscriptionId, [string]$Namespace, [string]$ResourceType)
+
+    $response = Invoke-AzRestMethod -Method GET -Path "/subscriptions/$SubscriptionId/providers/${Namespace}?api-version=2021-04-01" -ErrorAction Stop
+    if ($response.StatusCode -ne 200) { throw "HTTP $($response.StatusCode)" }
+
+    $type = ($response.Content | ConvertFrom-Json).resourceTypes | Where-Object { $_.resourceType -eq $ResourceType } | Select-Object -First 1
+    if (-not $type) { throw "resource type $Namespace/$ResourceType not found" }
+    @($type.locations | ForEach-Object { ($_ -replace '\s', '').ToLowerInvariant() })
+}
+
+Start-SharedStep 'Preflight (region checks, quota)'
+$vCoresMatch = Select-String -Path $template -Pattern '^\s*param\s+managedInstanceVCores\s+int\s*=\s*(\d+)' | Select-Object -First 1
+$requiredVCores = if ($vCoresMatch) { [int]$vCoresMatch.Matches[0].Groups[1].Value } else { 8 }
+
+# The SQL Server 2022 VM needs the SQL IaaS extension (the VM is registered with it first), which is not available in every region
+$sqlVmLocations = $null
+try { $sqlVmLocations = Get-ProviderResourceTypeLocations -SubscriptionId $SubscriptionId -Namespace 'Microsoft.SqlVirtualMachine' -ResourceType 'sqlVirtualMachines' }
+catch { Write-Host "[$SubscriptionId] Availability of Microsoft.SqlVirtualMachine could not be checked ($($_.Exception.Message))." -ForegroundColor Yellow }
+
+$usableLocations = @()
+foreach ($candidate in $PreferredLocation) {
+    $apiLocation = ($candidate -replace '\s', '').ToLowerInvariant()
+    if ($sqlVmLocations -and $sqlVmLocations -notcontains $apiLocation) {
+        Write-Host "[$SubscriptionId] $candidate`: skipped, Microsoft.SqlVirtualMachine/sqlVirtualMachines is not available in this region." -ForegroundColor Yellow
+        continue
+    }
+    try {
+        $quotaLeft = Get-ManagedInstanceVCoreQuotaLeft -SubscriptionId $SubscriptionId -Location $apiLocation
+        if ($quotaLeft -ge $requiredVCores) {
+            Write-Host "[$SubscriptionId] $candidate`: SQL MI vCore quota left $quotaLeft (need $requiredVCores)."
+            $usableLocations += $candidate
+        }
+        else {
+            Write-Host "[$SubscriptionId] $candidate`: skipped, SQL MI vCore quota left $quotaLeft but $requiredVCores needed." -ForegroundColor Yellow
+        }
+    }
+    catch {
+        Write-Host "[$SubscriptionId] $candidate`: quota could not be checked ($($_.Exception.Message)), keeping the region." -ForegroundColor Yellow
+        $usableLocations += $candidate
+    }
+}
+if ($usableLocations.Count -eq 0) {
+    throw "None of the preferred regions ($($PreferredLocation -join ', ')) can host the shared deployment (SQL Managed Instance vCore quota of $requiredVCores vCores and SQL IaaS extension availability). Request quota or add another region."
+}
+$PreferredLocation = $usableLocations
+
 New-AzResourceGroup -Name $sharedResourceGroup -Location $PreferredLocation[0] -Force -ErrorAction Stop
 
 $tags = @{
@@ -120,6 +256,23 @@ $tags = @{
 }
 
 Write-Host "Calling Invoke-MhhDeploymentWithRegionFallback ..."
+Start-SharedStep 'Shared infrastructure deployment (Invoke-MhhDeploymentWithRegionFallback)'
+
+# VM sizes in order of preference. The helper passes the parameter hashtable by reference and runs the PreDeployHook after the
+# resource group was (re)created in a region, so the hook can set the region and the first size that is available there.
+$modernSqlVmSizes = @('Standard_D2s_v5', 'Standard_D2s_v4', 'Standard_D2as_v5')
+
+$sharedDeploymentParameters = @{
+    environmentName                     = $environmentName  # z.B. "sqlhack"
+    location                            = $PreferredLocation[0]
+    modernSqlVmSize                     = $modernSqlVmSizes[0]
+    adminUsername                       = $adminUsername
+    adminPassword                       = $adminPassword
+    sqlMiAdminUsername                  = $sqlMiAdminUsername
+    sqlMiAdminPassword                  = $sqlMiAdminPassword
+    modernSQLName                       = $modernSQLName
+}
+
 $result = Invoke-MhhDeploymentWithRegionFallback `
     -PreferredLocations      $PreferredLocation `
     -RgOwnerEntraObjectIds   @($AllowedEntraUserIds) `
@@ -127,15 +280,37 @@ $result = Invoke-MhhDeploymentWithRegionFallback `
     -CleanupTimeoutSeconds   1800 `
     -TemplateFile            $template `
     -Tag                     $tags `
-    -TemplateParameterObject @{
-        environmentName                     = $environmentName  # z.B. "sqlhack"
-        location                            = $PreferredLocation[0]
-        adminUsername                       = $adminUsername
-        adminPassword                       = $adminPassword
-        sqlMiAdminUsername                  = $sqlMiAdminUsername
-        sqlMiAdminPassword                  = $sqlMiAdminPassword
-        legacySQLName                       = $legacySQLName
-        arcSQLName                          = $arcSQLName
+    -TemplateParameterObject $sharedDeploymentParameters `
+    -PreDeployHook {
+        param($Location)
+
+        $sharedDeploymentParameters.location = $Location
+
+        $vmSkus = @(Get-AzComputeResourceSku -Location $Location | Where-Object { $_.ResourceType -eq 'virtualMachines' -and $_.Name -in $modernSqlVmSizes })
+        $vmUsages = @(Get-AzVMUsage -Location $Location)
+        $totalCores = $vmUsages | Where-Object { $_.Name.Value -eq 'cores' }
+
+        $chosenSize = $null
+        foreach ($size in $modernSqlVmSizes) {
+            $sku = $vmSkus | Where-Object { $_.Name -eq $size } | Select-Object -First 1
+            if (-not $sku -or ($sku.Restrictions | Where-Object { $_.Type -eq 'Location' })) { continue }
+
+            $vCpus = [int](($sku.Capabilities | Where-Object { $_.Name -eq 'vCPUs' }).Value)
+            $family = $vmUsages | Where-Object { $_.Name.Value -eq $sku.Family }
+            if ($family -and ($family.Limit - $family.CurrentValue) -lt $vCpus) { continue }
+            if ($totalCores -and ($totalCores.Limit - $totalCores.CurrentValue) -lt $vCpus) { continue }
+
+            $chosenSize = $size
+            break
+        }
+
+        if ($chosenSize) {
+            $sharedDeploymentParameters.modernSqlVmSize = $chosenSize
+            Write-Host "[$SubscriptionId] $Location`: Modern SQL VM size $chosenSize."
+        }
+        else {
+            Write-Warning "[$SubscriptionId] $Location`: none of the VM sizes ($($modernSqlVmSizes -join ', ')) is available with enough quota; the deployment will fail and the next region is tried."
+        }
     }
 
 Write-Host "[$SubscriptionId] Result: $($result)"
@@ -148,15 +323,50 @@ $managedInstance = Get-AzSqlInstance -ResourceGroupName $sharedResourceGroup -Er
 $managedInstanceName = $managedInstance.ManagedInstanceName
 $managedInstanceFQDN = $managedInstance.FullyQualifiedDomainName
 
-@{"HackboxCredential" = @{name = 'Legacy SQL Server Name'; value = $legacySQLName; note = 'Name of legacy SQL Server'; group = 'Lab-General'}}
-@{"HackboxCredential" = @{name = 'SQLMI FQDN'; value = $managedInstanceFQDN; note = 'FQDN of SQLMI'; group = 'Lab-General'}}
-@{"HackboxCredential" = @{name = 'Arc SQL Server Name'; value = $arcSQLName; note = 'Name of new SQL Server'; group = 'Lab-General'}}
+@{"HackboxCredential" = @{name = 'SQLMI FQDN'; value = $managedInstanceFQDN; note = 'FQDN of SQLMI'; group = 'Lab-General'}}
+@{"HackboxCredential" = @{name = 'Modern SQL Server Name'; value = $modernSQLName; note = 'Name of the SQL Server 2022 VM (prepared for Azure Arc onboarding via the Azure portal)'; group = 'Lab-General'}}
 
 @{"HackboxCredential" = @{name = 'VM User Name'; value = $adminUsername; note = 'Username to connect for every VM'; group = 'Lab-Credentials'}}
 @{"HackboxCredential" = @{name = 'VM User Password'; value = $adminPassword; note = 'Password to connect to every VM'; group = 'Lab-Credentials'}}
 @{"HackboxCredential" = @{name = 'SQLMI User Name'; value = $sqlMiAdminUsername; note = 'Username to connect to SQLMI'; group = 'Lab-Credentials'}}
 @{"HackboxCredential" = @{name = 'SQLMI User Password'; value = $sqlMiAdminPassword; note = 'Password to connect to SQLMI'; group = 'Lab-Credentials'}}
 
+#Restore the shared databases and configure the SQLMI (the SQL Server 2016 legacy VM is replaced by SQL Server 2017 on every team VM)
+Start-SharedStep 'Upload database backups to the storage account'
+Write-Host "Uploading database backups to the storage account..."
+$storageAccountName = (Get-AzStorageAccount -ResourceGroupName $sharedResourceGroup -ErrorAction Stop | Select-Object -First 1).StorageAccountName
+
+# The deployment runner cannot resolve the name of the storage account (private endpoint setup), so the upload runs on the VM
+# inside the virtual network. The VM uses its managed identity (Storage Blob Data Contributor), so no key or SAS is involved.
+
+# The backups are downloaded from the repoBaseURL default of main-shared.bicep, so the URL is maintained in the Bicep files only
+$repoBaseURL = $null
+$repoBaseUrlMatch = Select-String -Path $template -Pattern "^\s*param\s+repoBaseURL\s+string\s*=\s*'([^']+)'" | Select-Object -First 1
+if ($repoBaseUrlMatch) { $repoBaseURL = $repoBaseUrlMatch.Matches[0].Groups[1].Value.TrimEnd('/') }
+if (-not $repoBaseURL) { throw "No repoBaseURL default found in $template." }
+
+Invoke-SharedVmScript -VmName $modernSQLName -ScriptPath (Join-Path $scriptPath "scripts\Upload-MIBackups.ps1") -Parameter @{
+    StorageAccountName = $storageAccountName
+    RepoBaseUrl        = $repoBaseURL
+    BackupFileList     = ($sharedDatabases -join ',')
+    ContainerName      = $backupContainerName
+}
+
+Start-SharedStep 'Restore the databases on the managed instance'
+Invoke-SharedVmScript -VmName $modernSQLName -ScriptPath (Join-Path $scriptPath "scripts\Restore-MIDatabases.ps1") -Parameter @{
+    StorageAccountName    = $storageAccountName
+    ManagedInstanceServer = $managedInstanceFQDN
+    sqlusername           = $sqlMiAdminUsername
+    sqlpassword           = $sqlMiAdminPassword
+}
+Start-SharedStep 'Configure the managed instance (Configure-SQLMI.ps1)'
+Invoke-SharedVmScript -VmName $modernSQLName -ScriptPath (Join-Path $scriptPath "scripts\Configure-SQLMI.ps1") -Parameter @{
+    ManagedInstanceServer = $managedInstanceFQDN
+    sqlusername           = $sqlMiAdminUsername
+    sqlpassword           = $sqlMiAdminPassword
+}
+
+Start-SharedStep 'Directory Readers for the managed identity of the MI'
 [string]$managedInstanceResourceId = $managedInstance.Id
 #$managedInstancePrincipalId = $managedInstance.Identity.PrincipalId
 
@@ -175,6 +385,7 @@ catch {
     Write-Error "ERR: $ErrorString"
 }
 
+Start-SharedStep 'Entra ID admin on the managed instance'
 Start-Sleep -Seconds 30
 
 try {
@@ -221,6 +432,7 @@ $found = $false
 for ($elapsed = 0; $elapsed -lt $timeoutSeconds; $elapsed += $pollIntervalSeconds)
 {
     Write-Host "Checking Entra ID Admin ($elapsed seconds)..."
+    Update-MhhToken
     try
     {
         $admin = Get-AzSqlInstanceActiveDirectoryAdministrator `
@@ -247,6 +459,11 @@ if (-not $found)
     throw "Expected Entra ID Admin was not configured within 2 minutes."
 }
 
+Start-SharedStep 'Diagnostic settings (Log Analytics)'
+# Az.Monitor announces that the -Log/-Metric parameters of New-AzDiagnosticSetting change from arrays to lists. Our arrays
+# are converted to either type automatically, so the code needs no change; only the announcement is silenced for this block.
+$previousBreakingChangeWarnings = $env:SuppressAzurePowerShellBreakingChangeWarnings
+$env:SuppressAzurePowerShellBreakingChangeWarnings = 'true'
 #Configure Log Settings for SQLMI
 $ErrorOccurred = $false
 try {
@@ -311,11 +528,22 @@ catch {
     Write-Error "ERR: $ErrorString"
     $ErrorOccurred = $true
 }
+finally {
+    $env:SuppressAzurePowerShellBreakingChangeWarnings = $previousBreakingChangeWarnings
+}
 if ($ErrorOccurred) {
     throw "Errors occurred during log settings configuration. Please check the logs for details."
 }
+
+# Make the SQL Server 2022 VM "Arc ready" so that participants can onboard it with the Azure Arc portal script.
+# This is optional and runs separately: remove this call and run tools\Initialize-ArcReadyVm.ps1 by hand later instead.
+Start-SharedStep 'Prepare the SQL Server 2022 VM for Azure Arc'
+Write-Host "Preparing $modernSQLName for Azure Arc onboarding..."
+& (Join-Path $scriptPath "tools\Initialize-ArcReadyVm.ps1") -SubscriptionId $SubscriptionId -SharedResourceGroupName $sharedResourceGroup -VmName $modernSQLName | Out-Null
 
 $rg = Get-AzResourceGroup -Name $sharedResourceGroup -ErrorAction SilentlyContinue
 $tags = $rg.Tags
 $tags["microhack-shared-deployment"] = "Succeeded"
 Set-AzResourceGroup -Name $sharedResourceGroup -Tags $tags | Out-Null
+
+Write-SharedTimings

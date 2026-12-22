@@ -2,11 +2,10 @@ targetScope = 'resourceGroup'
 
 param environmentName string
 
-param location string
+param location string = resourceGroup().location
 
 param vmName string
 param TeamName string = 'TEAM01'
-param legacySQLName string
 
 @description('Name of the shared resource group for accessing shared resources')
 param sharedResourceGroupName string = ''
@@ -70,7 +69,6 @@ module teamVms_cse 'modules/team-vm-cse.bicep' = {
     managedInstanceServer: managedInstanceFQDN
     storageAccountName: storageAccountName
     TeamName: TeamName
-    legacySQLName: legacySQLName
     adminUsername: adminUsername
     adminPassword: adminPassword
     sqlMiAdminUsername: sqlMiAdminUsername
@@ -87,8 +85,6 @@ output AZURE_LOCATION string = location
 //output SQL_MI_NAME string = managedInstance.outputs.managedInstanceName
 
 //output SQL_MI_FQDN string = managedInstance.outputs.fullyQualifiedDomainName
-
-//output LEGACY_SQL_VM_NAME string = legacySqlVm.outputs.vmName
 
 //output TEAM_VM_NAMES array = teamVms.outputs.vmNames
 

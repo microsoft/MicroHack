@@ -71,7 +71,7 @@ Before you start with the migration, you need to prepare your lab environment. Y
 |:------------|:--------------|:---------|
 |Connect to the Azure Portal with <secret group="Azure" name="Entra ID Username" show="true"></secret> and password <secret group="Azure" name="Entra ID TAP"></secret>.<br>In the Azure Portal open your Win11 VM <secret group="Lab-General" name="Team VM Name" show="true"></secret>.<br>Connect to the VM with Bastion with the following VM connection credentials Username <secret group="Lab-Credentials" name="VM User Name" show="true"></secret> and password <secret group="Lab-Credentials" name="VM User Password"></secret>.<br>Please make sure to select the correct keyboard language.|![Bastion Logon](../../Images/Bastion-VM11.png)| |
 |On the Win11 VM you will find a shortcut for SQL Server Management Studio (SSMS).| ![Shortcuts](../../Images/shortcuts.png)| |
-|Start SQL Server Management Studio (SSMS) from the Start menu or the desktop icon.|![SQL Server Management Studio](../../Images/SSMS%20start%20menu.png)|SQL Server Management Studio (SSMS) is a free download from Microsoft. Since SSMS 22.5 it supports the assessment and migration of SQL Server databases to Azure SQL and it has GitHub Copilot built in.|
+|Start SQL Server Management Studio (SSMS) from the Start menu or the desktop icon.|![SQL Server Management Studio](../../Images/SSMS_start_menu.png)|SQL Server Management Studio (SSMS) is a free download from Microsoft. Since SSMS 22.5 it supports the assessment and migration of SQL Server databases to Azure SQL and it has GitHub Copilot built in.|
 
 ## 1.2 Connect SSMS with your Azure and GitHub Copilot accounts
 
@@ -120,9 +120,9 @@ In this section we will use SQL Server Management Studio to assess the SQL Serve
 |:------------|:--------------|:---------|
 |Ask Copilot how the migration works.|![Copilot explains the migration path](../../Images/How_can_i_migrate_a_database_to_sqlmi.png)|**Prompt**: *"How can I migrate my database from SQL Server to a Managed Instance?"*|
 |Ask Copilot what the migration assessment does before you run it.|![Copilot explains the migration assessment](../../Images/What_happens_during_the_migration_assessment.png)|**Prompt**: *"What exactly happens during the migration assessment?"*|
-|We need to determine the suitability of the database(s) for migration to Azure. This includes checking for compatibility and feature support with Azure SQL. From the context menu of the **localhost** instance select **Migrate SQL Server**.|![Migrate SQL Server](../../Images/Migrate%20SQL%20Server.png)|If the context menu is not visible the Hybrid and Migration workload was not installed with SSMS.|
-|This opens the main screen for the migration experience.|![Migrate SQL Server](../../Images/Migrate%20Screen.png)||
-|Click **Run Readiness Assessment**.|![](../../Images/Run%20Readiness%20Assessment.png)|The assessment will take some seconds to minutes depending on the number of databases and the amount of database objects.|
+|We need to determine the suitability of the database(s) for migration to Azure. This includes checking for compatibility and feature support with Azure SQL. From the context menu of the **localhost** instance select **Migrate SQL Server**.|![Migrate SQL Server](../../Images/Migrate_SQL_Server.png)|If the context menu is not visible the Hybrid and Migration workload was not installed with SSMS.|
+|This opens the main screen for the migration experience.|![Migrate SQL Server](../../Images/Migrate_Screen.png)||
+|Click **Run Readiness Assessment**.|![](../../Images/Run_Readiness_Assessment.png)|The assessment will take some seconds to minutes depending on the number of databases and the amount of database objects.|
 |After the assessment completes we will see that only SQL Server on Azure Virtual Machine is available as a possible migration target.|![](../../Images/AssessmentResult01.png)||
 |Click **View Details** to examine why the migration to Azure SQL Managed Instance will not work for your team databases.|||
 |On the detail view you can see which objects are not ready for migration.|![](../../Images/AssessmentResultDetails01.png)||

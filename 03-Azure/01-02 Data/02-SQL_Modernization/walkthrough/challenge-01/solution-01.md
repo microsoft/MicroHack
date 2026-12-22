@@ -172,8 +172,8 @@ In this section we will use SQL Server Management Studio (SSMS) to migrate the a
 |The Wizard checks the readiness for the failover. All looks good. Click **Next**.|![](../../Images/MILink_Failover_Wizard04.png)||
 |Please acknowledge that you should stop application connectivity against the source database and select that the wizard will remove the distributed availability group.|![](../../Images/MILink_Failover_Wizard05.png)|**Note**: After this step you will have two writable copies of the databases on the source SQL Server and on the Managed Instance.|
 |Click **Next**.|![](../../Images/MILink_Failover_Wizard06.png)||
-|You will see a final summary and have the last option to generate a script. Click **Finish**.|<!--![](../../Images/MILink_Failover_Wizard07.png)-->||
-|The failover was successful.|<!--![](../../Images/MILink_Failover_Wizard08.png)-->||
+|You will see a final summary and have the last option to generate a script. Click **Finish**.|||
+|The failover was successful.|||
 |The database is no longer member of the distributed availability group.|![](../../Images/DB_RemovedFrom_AG.png)||
 
 # 5. Confirm the application databases have been migrated to Azure SQL Managed Instance

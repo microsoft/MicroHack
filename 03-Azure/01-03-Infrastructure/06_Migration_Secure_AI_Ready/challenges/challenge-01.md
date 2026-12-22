@@ -9,10 +9,11 @@
 
 - Understand the preprovisioned single-resource-group lab, its source and destination networks, and the four nested Hyper-V VMs.
 - Receive your platform dashboard connection details and verify that the lab is ready.
+- Identify how the lab maps to the Azure Catalyst stages: Discover, Decide, Plan, and Execute.
 
 ## Actions
 
-- Open the platform dashboard and record your assigned subscription, `<YOUR-LAB-RESOURCE-GROUP>`, Hyper-V host name, and login credential fields.
+- Open the platform dashboard and record your assigned subscription, `<YOUR-LAB-RESOURCE-GROUP>`, Hyper-V host name, and the workload region shown for your lab. Use the supplied credentials without copying them into shared notes.
 - Connect through Azure Bastion, verify the host readiness status and four running nested VMs, and open both web dashboards.
 - Leave discovery, migration, monitoring, and App Service configuration for the later challenges. Instructors handle [predeployment](../resources/README.md).
 
@@ -26,3 +27,4 @@
 ## Learning resources
 
 - [What is Bicep?](https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/overview?tabs=bicep)
+- [What is Azure Catalyst?](https://learn.microsoft.com/en-us/azure/migrate/migrate-services-overview?view=migrate)

@@ -2,49 +2,23 @@
 
 [Previous Challenge](challenge-02.md) - **[Home](../Readme.md)** - [Next Challenge](challenge-04.md)
 
+## Goal
 
-The business case capability helps you build a business proposal to understand how Azure can bring the most value to your business.
-
-It highlights:
-
-- On-premises vs. Azure total cost of ownership.
-- Year-on-year cash flow analysis.
-- Resource-utilization-based insights to identify servers and workloads that are ideal for the cloud.
-- Quick wins for migration and modernization including end of support Windows OS and SQL versions.
-- Long-term cost savings from moving from a capital expenditure model to an operating expenditure model and paying for only what you use.
-
-Other key features:
-
-- Helps remove guesswork from your cost-planning process and adds data-driven calculations.
-- It can be generated in just a few clicks after you have performed discovery using the Azure Migrate appliance.
-- The feature is automatically enabled for existing Azure Migrate projects.
-
-## Goal 
-
-The goal of this exercise is to create a business case. The business case capability helps you build a business proposal to understand how Azure can bring the most value to your business. It highlights:
-
-- On-premises vs. Azure total cost of ownership.
-- Year-on-year cash flow analysis.
-- Resource-utilization-based insights to identify servers and workloads that are ideal for the cloud.
-- Quick wins for migration and modernization including end of support Windows OS and SQL versions.
-- Long-term cost savings from moving from a capital expenditure model to an operating expenditure model and paying for only what you use.
-
-> [!WARNING]
-> The business case capability is currently in public preview.
+Compare rehosting to Azure VMs with a PaaS-preferred strategy for the discovered estate. Use total cost of ownership (TCO), cash flow, and Azure Value Uplift to explain why this Hack rehosts both web VMs first and replatforms one site later.
 
 ## Actions
 
-* Build a business case.
-* Review a business case.
-* Adjust business case assumptions.
+* Define an application for each lab web service using the corresponding discovered server. Check any suggested grouping before using it; a name or an observed connection alone does not establish an application dependency.
+* Review **Decision Insights**, if available, for a generated business case, assessments, and proposed waves. Otherwise build the business case in **Decide > Business case**. Verify that both web workloads and their application records are in scope.
+* Compare the two strategies. Change one pricing assumption and explain how it affects the comparison. Where Value Uplift is calculated, identify one productivity, resiliency, or business agility assumption and how you would measure it in production.
 
 ## Success criteria
 
-* You successfully built a business case.
-* You have successfully reviewed the business case.
-* You understand how to adjust the business case assumptions.
+* Your business case is generated or submitted. If lab data or the report is still pending, use the walkthrough's example and mark the comparison as illustrative.
+* You can explain one cost difference, one non-cost tradeoff, and why the lab rehosts before replatforming. A PaaS estimate is not proof that this lab's IIS site supports native Azure Catalyst web-app migration.
 
 ## Learning resources
 * [Business case overview](https://learn.microsoft.com/en-us/azure/migrate/concepts-business-case-calculation)
 * [Build a business case](https://learn.microsoft.com/en-us/azure/migrate/how-to-build-a-business-case)
 * [Review a business case](https://learn.microsoft.com/en-us/azure/migrate/how-to-view-a-business-case)
+* [Define and manage applications](https://learn.microsoft.com/en-us/azure/migrate/define-manage-applications?view=migrate)

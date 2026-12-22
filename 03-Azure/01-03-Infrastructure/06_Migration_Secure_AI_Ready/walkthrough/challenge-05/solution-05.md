@@ -6,155 +6,33 @@ Duration: 90 minutes
 
 ## Prerequisites
 
-Please make sure that you successfully completed [Challenge 4](../challenge-04/solution-04.md) before continuing with this challenge.
+Complete [Challenge 4](../challenge-04/solution-04.md) before continuing. Use the reviewed cutover sequence, but do not commit or execute a wave. This walkthrough uses [direct Hyper-V server migration](https://learn.microsoft.com/en-us/azure/migrate/tutorial-migrate-hyper-v?view=migrate#execute-direct-migrations-for-hyper-v-servers).
 
-Use the existing `<YOUR-LAB-RESOURCE-GROUP>` for the Azure Migrate project, replication resources you create, and migrated VMs. The source and destination VNets are separate networks in this **same** group. Screenshots are illustrative; the platform dashboard's resource group and host name are authoritative.
+Use the existing `<YOUR-LAB-RESOURCE-GROUP>` for the Azure Catalyst project, replication resources, and migrated VMs. The source and destination VNets are separate networks in this **same** group. Use your dashboard's actual host name and destination VNet region.
 
 > [!IMPORTANT]
-> Native Hyper-V migration uses host-installed replication components: the Azure Site Recovery provider and Recovery Services agent. Install them on the Hyper-V host or cluster nodes. Nothing is installed in the guest VMs, and the Azure Migrate appliance isn't used for migration.
+> Native Hyper-V migration uses the Azure Site Recovery provider and Recovery Services agent on the Hyper-V host. No replication agent is installed on the guest VMs. The Catalyst discovery appliance supplies inventory and assessment data to select workloads; it doesn't replicate them.
 
 ### **Task 1: Configure and register the Hyper-V replication providers**
 
-In the Azure Portal, select *Virtual machines* from the navigation pane on the left. Select the Hyper-V host named in your platform dashboard (for example, `mh-0013-hv` in a fresh `rg-labuser-0013` lab) and log on via Azure Bastion with your host credentials:
-
-> [!NOTE]
-> You can also select *Password from Azure Key Vault* under *Authentication Type* to select the secret stored in the Key Vault.
-
-![image](./img/HVConnect.png)
-
-Open Microsoft Edge on the Hyper-V host, navigate to the [Azure Portal](https://portal.azure.com), and log in.
-In the search bar, enter *Azure Migrate* and select Azure Migrate from the list of services.
-
-![image](./img/PrepRep1.png)
-
-Select *All projects* from the navigation pane on the left. Your previously created Azure Migrate project should be listed. Click it to open the project.
- 
-![image](./img/PrepRep2.png)
-
-Select *Migrations* from the navigation pane on the left and click *Start execution*.
-
-![image](./img/PrepRep3.png)
-
-On *Specify intent*, select *Servers or virtual machines (VMs)* as the workload and *Azure VM* as the destination. Under *How will you select workloads*, select *From replication provider (Hyper-V)*, and then use the link provided to start the replication-provider setup.
-
-![image](./img/PrepRep3-1.png)
-
-> [!IMPORTANT]
-> **Select the target region containing your destination VNet (`10.2.0.0/16`), as shown in the lab dashboard. The source and destination resources use the same lab resource group; the selected migration target region can't be changed afterward.**
-
-Click *Create resources*.
-
-![image](./img/PrepRep4.png)
-
-Next, download the binaries and the registration file.
-
-![image](./img/PrepRep5.png)
-
-Execute the *AzureSiteRecoveryProvider.exe* file to start the installation.
-
-![image](./img/PrepRep6.png)
-
-![image](./img/PrepRep7.png)
-
-![image](./img/PrepRep8.png)
-
-![image](./img/PrepRep9.png)
-
-Register the provider with the previously downloaded registration file.
-
-![image](./img/PrepRep10.png)
-
-Complete the wizard and wait for the provider to be successfully registered.
-
-![image](./img/PrepRep11.png)
-
-Go back to the Azure Portal and finalize the registration.
-
-> [!NOTE]
-> *You might need to refresh the page.*
-
-![image](./img/PrepRep12.png)
-
-> [!NOTE]
-> *This process might take up to 15 minutes to complete. Afterward, VM replication can be started.*
+1. Connect to the assigned Hyper-V host through Azure Bastion using your host credentials. From the host, sign in to the [Azure portal](https://portal.azure.com) and open your Catalyst project.
+2. Select **Manage > Server replication > Start replication**. On **Specify intent**, select **Servers or virtual machines (VMs)** and **Azure VM**. Under **How will you select workloads**, select **From replication provider (Hyper-V)** and open the provider setup link.
+3. Check the actual region of the destination VNet (`10.2.0.0/16`), not the resource group metadata location or Catalyst project geography. Confirm that region before selecting **Create resources**. This creates a Recovery Services vault and locks the migration target region for the project.
+4. Download the provider and registration key file to the Hyper-V host. Run `AzureSiteRecoveryProvider.exe` on the **host**, not on `MHBox-AzMigSrv`. In the installer, select **Install**, then **Register**, browse to the registration key file, and connect directly to Azure Site Recovery without a proxy as described in the [Hyper-V provider setup guide](https://learn.microsoft.com/en-us/azure/migrate/tutorial-migrate-hyper-v?view=migrate#install-and-register-the-provider).
+5. In the Azure portal, return to provider setup and select **Finalize registration**. Refresh if needed; allow up to 15 minutes for discovered VMs to appear.
 
 ### **Task 2: Enable replication**
 
-Once registration is complete, return to the Azure Migrate project in the Azure portal, select *Migrations* from the navigation pane on the left, and click *Start execution*.
-
-![image](./img/Rep1.png) 
-
-Specify the intent as shown on the diagram below:
-
-![image](./img/Rep2.png)
-
-Next, select both web VMs: **MHBox-Win2K22** and **MHBox-Ubuntu-01**. Enable replication for both so that either workload can be selected in Challenges 7 and 8.
-
-> [!NOTE]
-> *If either VM isn't available for selection, verify the Hyper-V provider registration, confirm the VM appears in inventory, and review the current [Hyper-V migration support matrix](https://learn.microsoft.com/en-us/azure/migrate/migrate-support-matrix-hyper-v-migration?view=migrate) before continuing.*
-
-![image](./img/Rep3.png)
-
-Next, select `<YOUR-LAB-RESOURCE-GROUP>` as the target resource group, then its destination VNet (`10.2.0.0/16`) and workload subnet. Do not select the source VNet or create a separate target resource group.
-
-In the *Compute* section, you can adjust target settings such as the VM size.
-
-![image](./img/Rep5.png)
-
-In the *Disk* section, you can adjust target settings such as the disk type.
-
-![image](./img/Rep6.png)
-
-Proceed to the final summary and enable replication.
-
-![image](./img/Rep7.png)
-
-Wait until the *Execution* stage shows *Testing*.
-
-![image](./img/Rep8.png)
+1. Return to **Manage > Server replication > Start replication** and select the same workload and destination types. This time, select **From all inventory** to pick the servers directly or **From an assessment** to use the assessment from Challenge 4. In **Discovery method**, select the existing Hyper-V discovery appliance.
+2. Select **MHBox-Win2K22** and **MHBox-Ubuntu-01** only. If either is missing, verify provider registration and inventory, and check the [Hyper-V support matrix](https://learn.microsoft.com/en-us/azure/migrate/migrate-support-matrix-hyper-v-migration?view=migrate). Review the target security type and **Secure boot** setting against the compatibility checks in Challenge 4. Use a supported configuration for each guest; configure the VMs separately if they need different settings.
+3. In **Target settings**, keep the default project cache storage account and select your lab RG, destination VNet (`10.2.0.0/16`), and workload subnet (`10.2.1.0/24`). Don't select the source network or the dedicated Bastion subnet. In **Compute** and **Disks**, confirm the Azure VM names, sizes, OS disks, and disk types. Use the assessed sizes only if available and suitable for the lab.
+4. In **Review and start execution**, select **Execute migration**. Here this starts **initial replication**, not the final cutover. Under **Manage > Server replication > Other**, check both servers' health and wait for **Delta sync** before testing.
 
 ### **Task 3: Perform a test migration**
 
-When delta replication begins, you can run a test migration for the VMs before running a full migration to Azure. We highly recommend doing this at least once for each machine before migrating it.
-
-+ Running a test migration checks that migration will work as expected without affecting the on-premises machines, which remain operational and continue replicating.
-+ A test migration simulates migration by creating an Azure VM from replicated data, usually in a nonproduction virtual network in your Azure subscription.
-+ You can use the replicated test Azure VM to validate the migration, test the application, and address any issues before full migration.
-
-Open the Azure Portal and navigate to the previously created Azure Migrate project. Select *Migrations*, and then click *Action pending* to initiate the test migration.
-
-![image](./img/TestMig1.png)
-
-On the new page, make sure that *Preparation* is *Completed*. Open the menu next to *Testing*, and then click *Start test migration*.
-
-![image](./img/TestMig2.png)
-
-Select the destination network in your lab resource group and click *Test migration*.
-
-![image](./img/TestMig3.png)
-
-> [!NOTE]
-> **Repeat the preceding steps for the other VM.**
-
-From the Azure Portal, navigate to the Azure Migrate project. Select *Migrations*, and then click *In progress* under *Execution status* to follow the test migration.
-
-![image](./img/TestMig3-1.png)
-
-Wait until all steps are completed.
-
-![image](./img/TestMig3-2.png)
-
-To validate that the test migration was successful, open the Azure Portal and select *Virtual machines* from the navigation pane on the left. Additional VMs ending with *-test* were created during the test migration.
-
-![image](./img/TestMig4.png)
-
-Connect to each test VM via Azure Bastion.
-
-![image](./img/TestMig5.png)
-
-On the Windows VM, open a browser and navigate to *http://localhost*. Confirm that the dashboard shows the VM hostname, `Windows Server 2022`, and `IIS`.
-
-On the Ubuntu VM, run the following commands:
+1. Under **Manage > Server replication > Other**, open each server's menu and select **Test migration**. Use the lab's nonproduction destination VNet and workload subnet. In a production migration, use a test network isolated from production. Leave OS upgrade out of this lab.
+2. Wait for successful test jobs and find the test VMs (normally named with a `-test` suffix) in your lab RG. Confirm that the source VMs are still running and replicating. Connect to each test VM using the destination Bastion; no public VM IP is needed.
+3. On the Windows test VM, open `http://localhost`. Confirm that the dashboard shows the expected guest hostname, `Windows Server 2022`, and `IIS`. On the Ubuntu test VM, run:
 
 ```bash
 curl --fail --silent --show-error --head http://localhost
@@ -163,91 +41,16 @@ curl --fail --silent --show-error http://localhost | grep -E 'mhbox-ubuntu-01|Ub
 
 The first command must return HTTP success. The second command must show the Ubuntu hostname, `Ubuntu Linux`, and `Apache`.
 
-![image](./img/TestMig6.png)
-
-After confirming that the systems work as expected, you can clean up the test migration and proceed with the final migration.
-
-Go back to the *Migrations* section in the Azure Migrate project in the Azure Portal and click *Action pending* for the VMs on which the test migration was performed.
-
-![image](./img/TestMig7.png)
-
-From the *Testing* menu, select *Cleanup test migration*.
-
-![image](./img/TestMig8.png)
-
-Provide a comment, select *Testing is complete....*, and click *Cleanup Test* to remove the test-migration resources only. Do not delete the lab resource group.
-
-![image](./img/TestMig9.png)
-
-> [!NOTE]
-> **Repeat the preceding steps for the other VM.**
+When both workloads pass, use **Clean up test migration** from each server's menu. Confirm that the test VMs and associated test resources are gone, while both source VMs and their replication remain. Fix any failed tests before cutting over; do not delete the lab resource group.
 
 ### **Task 4: Perform the final migration**
 
-After validating and cleaning up both test migrations, proceed with the planned cutover. The source VMs will be shut down during migration to keep the final replicated state consistent.
+1. Check the **Migration status** is **Ready to migrate**, replication is healthy, and the last sync is recent. On **Server replication**, select **Migrate** and choose the servers in your reviewed cutover order. Choose **Yes** to shut down the source VMs for the final synchronization, then select **Migrate**.
+2. Check the migration status and completion time, then verify the source web VMs are off. In **Virtual machines**, filter to your lab RG and confirm that both migrated Azure VMs are attached to the destination network.
+3. Connect to each migrated VM through Bastion and repeat the Windows and Ubuntu HTTP checks from Task 3. Record HTTP success and the expected hostname, OS, and web server on each VM. If either VM or site fails validation, don't stop replication. Follow the recovery decision from Challenge 4 with the instructor, and avoid serving traffic from both copies of a workload.
 
-Open the [Azure Portal](https://portal.azure.com), return to the *Migrations* section in the Azure Migrate project, and click *Action pending* for the VMs to be migrated.
+### **Task 5: Stop Hyper-V replication**
 
-![image](./img/Mig1.png)
-
-Open the *Completion* menu and select *Migrate*.
-
-![image](./img/Mig1-1.png)
-
-
-Select *Yes* to shut down the VMs on the Hyper-V host, and then click *Migrate*.
-
-![image](./img/Mig3.png)
-
-In the *Migrations* section of the Azure Migrate project, click *In progress* to follow the migration steps.
-
-![image](./img/Mig4.png)
-
-You can also click on each job to review the current status of the migration. 
-
-![image](./img/mig5.png)
-
-After a few minutes, the migration should complete successfully.
-
-![image](./img/mig7.png)
-
-On the Hyper-V host, the VMs should also be turned off.
-
-![image](./img/mig6.png)
-
-In the *Virtual machines* section of the Azure Portal, filter to `<YOUR-LAB-RESOURCE-GROUP>`. You should now see the two migrated Azure web VMs alongside the original Hyper-V host; they use the destination VNet.
-
-Connect to both migrated VMs through Azure Bastion and validate each workload directly.
-
-On **MHBox-Win2K22**, open a browser and navigate to *http://localhost*. Confirm that the dashboard returns HTTP success, its hostname matches the migrated Windows VM, and it shows `Windows Server 2022` and `IIS`.
-
-On **MHBox-Ubuntu-01**, run the following commands:
-
-```bash
-curl --fail --silent --show-error --head http://localhost
-curl --fail --silent --show-error http://localhost | grep -E 'mhbox-ubuntu-01|Ubuntu Linux|Apache'
-```
-
-The first command must return HTTP success. The second command must show the Ubuntu hostname, `Ubuntu Linux`, and `Apache`. Validating the VMs separately confirms that both migrated workloads are healthy.
-
-🚀🚀🚀🚀🚀🚀 Congratulations, you've successfully migrated both web workloads to Azure. 🚀🚀🚀🚀🚀🚀
-
-### **Task 5: Complete the migration**
-
-After validating both migrated web VMs, complete the migration to stop replication and clean up each VM's replication state. Open the [Azure Portal](https://portal.azure.com), navigate to the Azure Migrate project, select *Migrations*, and open each migrated VM from the *Completion* stage.
-
-![image](./img/Clean1.png)
-
-Under *Completion*, select *Complete migration*. Repeat this action for both **MHBox-Win2K22** and **MHBox-Ubuntu-01**.
-
-> [!NOTE]
-> In some Azure Migrate portal views, the equivalent action is labeled *Stop replication*.
-
-![image](./img/Clean2.png)
-
-> [!NOTE]
-> Completing migration stops replication for the source VM and removes its replication-state information. Confirm that the migrated Azure VM is healthy before completing this action.
-
-You successfully completed Challenge 5.
+After both migrated workloads are verified and accepted, open **Manage > Server replication > Other** and select **Stop replication** from each migrated server's menu. Check that replication has stopped for both and leave the migrated VMs and remaining lab resources in place. **Complete migration** is a VMware agentless action, not the cleanup step for native Hyper-V replication.
 
 Continue to Challenge 6 to secure the migrated environment. Do not delete `<YOUR-LAB-RESOURCE-GROUP>` during Challenges 2–8: it contains **both** the simulated source and the migrated workloads, and later also monitoring and App Service resources.

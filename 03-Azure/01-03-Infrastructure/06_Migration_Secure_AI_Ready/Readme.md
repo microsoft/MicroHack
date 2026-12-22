@@ -14,21 +14,24 @@
 
 # Hack introduction
 
-This Hack follows an end-to-end datacenter modernization journey. It combines Azure Migrate, security controls, Azure Monitor, intelligent operations, and a deliberate PaaS replatform. The scenario focuses on practical decisions, repeatable validation, cost awareness, and supported product capabilities.
+This Hack follows an end-to-end datacenter modernization journey. It combines **Azure Catalyst (formerly Azure Migrate)**, security controls, Azure Monitor, intelligent operations, and a deliberate PaaS replatform. Catalyst's guided project overview uses **Discover, Decide, Plan, and Execute**. Existing Azure Migrate projects and the native Hyper-V replication workflow still work; reuse your assigned project rather than creating a second one for the new experience.
 
 This lab is not a complete migration-factory or application-modernization program. Use the following articles as foundational reading:
 
 * [Azure Migrate security baseline](https://learn.microsoft.com/en-us/security/benchmark/azure/baselines/azure-migrate-security-baseline)
-* [Build a migration plan](https://learn.microsoft.com/en-us/azure/migrate/concepts-migration-planning)
+* [What's new in Azure Catalyst](https://learn.microsoft.com/en-us/azure/migrate/whats-new?view=migrate)
+* [Plan migration waves](https://learn.microsoft.com/en-us/azure/migrate/how-to-configure-wave-plan?view=migrate)
 * [Azure VM assessment overview](https://learn.microsoft.com/en-us/azure/migrate/concepts-assessment-calculation)
-* [Azure Migrate web-app migration support matrix](https://learn.microsoft.com/en-us/azure/migrate/concepts-migration-webapps?view=migrate)
+* [Azure Catalyst web-app migration support matrix](https://learn.microsoft.com/en-us/azure/migrate/concepts-migration-webapps?view=migrate)
 * [Azure Arc-enabled Extended Security Updates](https://learn.microsoft.com/en-us/windows-server/get-started/extended-security-updates-deploy)
 
 Optional follow-up reading:
 
 * [Support matrix for Hyper-V migration](https://learn.microsoft.com/en-us/azure/migrate/migrate-support-matrix-hyper-v-migration)
 * [Hyper-V migration architecture](https://learn.microsoft.com/en-us/azure/migrate/hyper-v-migration-architecture)
-* [Azure Migrate troubleshooting guide](https://learn.microsoft.com/en-us/azure/migrate/troubleshoot-general)
+* [Azure Catalyst agent for migration planning](https://learn.microsoft.com/en-us/azure/migrate/azure-copilot-migration-agent?view=migrate)
+* [Trusted Launch and Confidential VM migration](https://learn.microsoft.com/en-us/azure/migrate/migrate-to-trusted-launch-virtual-machines-with-azure-migrate?view=migrate)
+* [Azure Catalyst troubleshooting guide](https://learn.microsoft.com/en-us/azure/migrate/troubleshoot-general)
 * [Azure Copilot Observability Agent](https://learn.microsoft.com/en-us/azure/azure-monitor/aiops/observability-agent-overview)
 * [Deploy files to Azure App Service](https://learn.microsoft.com/en-us/azure/app-service/deploy-zip)
 
@@ -38,10 +41,10 @@ Optional follow-up reading:
 
 The Hack follows a coherent modernization storyline:
 
-1. **Discover** the Hyper-V-hosted servers and their inventory.
-2. **Assess** technical readiness and cloud sizing.
-3. **Plan** the migration by building the business case and target design.
-4. **Migrate** the workloads to Azure IaaS.
+1. **Discover** the Hyper-V-hosted servers, software inventory, and application boundaries.
+2. **Decide** by comparing cost, readiness, and business value across migration strategies.
+3. **Plan** the target VM sizes, dependencies, and cutover sequence.
+4. **Execute** a direct Hyper-V server migration to Azure IaaS, with test migrations before cutover.
 5. **Secure** the migrated environment.
 6. **Operate intelligently** with Azure Monitor telemetry, alerting, and AI-assisted investigation.
 7. **Replatform** the selected static IIS or Apache workload to Azure App Service and evaluate the optimal production hosting target.
@@ -51,7 +54,7 @@ Each learner receives one pre-created resource group, shown as `<YOUR-LAB-RESOUR
 Instructors predeploy only the Challenge 1 infrastructure, using either Hackbox Console or the [manual Azure deployment](resources/README.md#option-2-manual-deployment), and verify all four nested VMs and both web dashboards before handoff. Completed Console deployment reruns reuse that baseline without restarting source guests that migration may have stopped. Discovery, assessment, migration, monitoring, and App Service remain learner exercises. In the final challenges, each team operates and manually replatforms either the migrated Windows/IIS workload or the migrated Ubuntu/Apache workload, keeping all user-controlled resources in the same lab resource group.
 
 > [!NOTE]
-> Screenshots throughout the Hack illustrate portal workflows and may show older resource names. The lab dashboard's subscription, resource group, host name, and credentials are authoritative. For manual deployments, use the equivalent details provided securely by your instructor wherever a challenge refers to the dashboard. Do not create separate source and destination resource groups or delete the lab resource group during Challenges 2–8.
+> Screenshots throughout the Hack are illustrative. Older images and installers may still say **Azure Migrate** or show legacy navigation. Use the written steps and linked Microsoft Learn pages for current navigation, and the lab dashboard for the assigned subscription, resource group, host name, and credentials. For manual deployments, use the equivalent details provided securely by your instructor. Do not create separate source and destination resource groups or delete the lab resource group during Challenges 2–8.
 
 The Hyper-V discovery and migration design is described here:
 
@@ -62,8 +65,8 @@ The Hyper-V discovery and migration design is described here:
 
 After completing this Hack, you will be able to:
 
-* Build an assessment and business case for a datacenter transformation.
-* Plan and execute a right-sized Hyper-V VM migration to Azure.
+* Compare rehosting with a PaaS-preferred strategy using a Catalyst business case, including cost assumptions and Azure Value Uplift.
+* Use readiness, sizing, and dependency evidence to plan and execute a direct Hyper-V VM migration to Azure.
 * Apply security practices to migrated workloads.
 * Enable OpenTelemetry VM metrics, DCR-based Windows event collection, and service-specific alerting.
 * Investigate deterministic IIS and Apache incidents with Azure Copilot Observability Agent or the manual/KQL fallback.
@@ -81,7 +84,7 @@ Complete these prerequisites before the session:
 
 * A Microsoft Entra ID tenant.
 * At least one Azure subscription.
-* A Microsoft Entra learner account with **Owner on the Hack subscription**, assigned by Hackbox Console or the manual organizer, so additional resource providers can be registered during the exercises. RG Owner with subscription Reader is not sufficient when providers are not preregistered. Instructors arrange quota and separately approve/enable any optional Defender plans.
+* A Microsoft Entra learner account with **Owner on the Hack subscription**, assigned by Hackbox Console or the manual organizer, so additional resource providers can be registered during the exercises. RG Owner with subscription Reader is not sufficient when providers are not preregistered. The instructor must also arrange the [Microsoft Entra prerequisites for appliance registration](https://learn.microsoft.com/en-us/azure/migrate/prepare-azure-accounts?view=migrate), regional quota, and approval for optional Defender plans.
 * A client network and browser that support the Azure portal, Azure Bastion, and Azure Cloud Shell.
 * A ready lab deployment and connection details from Hackbox Console or the instructor. Instructors should follow the [deployment instructions](resources/README.md) before the session; fresh predeployment can take 35–90+ minutes.
 

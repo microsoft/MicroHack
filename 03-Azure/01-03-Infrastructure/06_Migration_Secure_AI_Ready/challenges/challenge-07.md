@@ -1,44 +1,37 @@
-# Challenge 7 - Operate the migrated workloads with intelligent observability
+# Challenge 7 - Operate the migrated workloads with Azure SRE Agent
 
 [Previous Challenge](challenge-06.md) - **[Home](../Readme.md)** - [Next Challenge](challenge-08.md)
 
-Duration: 90 minutes (allow extra time for first-time agent installation and ingestion)
+Duration: 115 minutes (allow extra time for first-time monitoring ingestion)
 
 ## Goal
 
-Operate both migrated web workloads through a closed-loop incident exercise. Enable modern OpenTelemetry monitoring, create an alert from the authoritative signal for each workload, induce controlled service failures, investigate the fired alerts with Azure Copilot Observability Agent, restore service under human control, and prove recovery.
+Create and configure your own **Azure SRE Agent** in the portal. Use it to investigate Azure Monitor alerts from your migrated IIS and Apache workloads. Review a proposed restart for your IIS VM, approve it only if the action matches your lab scope, and verify that the site recovers. Restore Apache manually for comparison.
 
-## Before you start: understand the agents
+Use the [step-by-step walkthrough](../walkthrough/challenge-07/solution-07.md) for the portal settings, queries, and recovery checks.
 
-Azure Copilot Observability Agent has **two operating models**. Azure SRE Agent is a **separate service**, not a third mode or SKU of Observability Agent.
+## Observability Agent vs. SRE Agent
 
-### Two models for Azure Copilot Observability Agent
+These are two offerings, not three separate agents: **Azure Copilot Observability Agent** has two operating models inside Azure Monitor. **Azure SRE Agent** is a separate service that can use Azure Monitor as an input.
 
-| Aspect | On-demand chat and deep investigations | Deployed Observability Agent resource (preview) |
+| Offering | Setup and identity | What it does |
 | --- | --- | --- |
-| Setup | No agent resource to create. Start from an Azure Monitor alert's **Investigate** action or a supported chat entry point. | Create a `Microsoft.Monitor/observabilityAgents` resource with durable scope and configuration. |
-| Identity | Uses the signed-in user's Azure permissions. | Uses the resource's managed identity for autonomous runs. |
-| Behavior | Investigates when a user asks; correlates telemetry and recommends next steps. | Can run opted-in background alert correlation, issue creation, and investigations, with persistent custom instructions. |
-| VM investigations | Deep investigations support virtual machines, subject to preview availability and telemetry access. | New VM-only scope is **not a supported configuration** in the current preview; the resource currently targets Application Insights. |
-| Used in this Hack? | **Yes, in Task 5.** | **No. Do not deploy this resource for Challenge 7.** |
+| [Azure Copilot Observability Agent: on demand](https://learn.microsoft.com/azure/azure-monitor/aiops/observability-agent-overview) | No agent resource to deploy. You start a chat or deep investigation in Azure Monitor using your own Azure permissions. | Explores telemetry, investigates a supported alert or resource, and recommends next steps. For example, investigate why a VM alert fired. You carry out any fix. |
+| [Azure Copilot Observability Agent resource (preview)](https://learn.microsoft.com/azure/azure-monitor/aiops/observability-agent-resource) | Deploy an Observability Agent resource with a managed identity, a configured scope, and optional custom instructions. The preview targets Application Insights, not new VM-only scopes. | Correlates related alerts in the background and can create Azure Monitor issues for the on-call team. It does not restart workloads or apply fixes. |
+| [Azure SRE Agent](https://learn.microsoft.com/azure/sre-agent/overview) | Deploy an SRE Agent resource, grant its managed identity access, and connect your telemetry and incident sources. | Investigates incidents and can carry out permitted mitigations. For example, it can propose a VM restart and execute it after an **SRE Agent Administrator** approves it in **Review** mode. |
 
-Microsoft notes that existing legacy VM scopes on deployed Observability Agent resources aren't blocked, but aren't a tested path. That exception is not a supported basis for a new VM-only lab deployment.
+**The key difference is what gets automated:** Observability Agent can automate triage, not the fix. SRE Agent can automate both. Its [run mode](https://learn.microsoft.com/azure/sre-agent/run-modes) controls whether a supported infrastructure change waits for approval (**Review**) or can run without per-action approval (**Autonomous**). Neither mode grants extra Azure permissions.
 
-In **both** Observability Agent models, investigation and recommendations do not mean automatic remediation. Even with autonomous operations enabled, the agent does not restart services, change workload configuration, or resolve the incident on its own. Humans decide and execute recovery.
+**In this lab, use Azure SRE Agent in Review mode.** You won't deploy the Observability Agent resource. Azure Monitor still collects the signals and fires the alerts that SRE Agent investigates.
 
-### How Azure SRE Agent differs
+## What you'll configure
 
-**Azure SRE Agent** is a broader operations teammate. It connects Azure resources, observability data, incident-management tools, source repositories, and runbooks to investigate incidents and automate operational workflows.
+Use **one SRE Agent per learner**, in your assigned resource group. Connect your lab's telemetry and Azure Monitor alerts, and configure one **Review** response plan for your two alert rules. The agent's managed identity needs read access to your lab and, for the recovery exercise, permission to restart only your migrated IIS VM. You use your own training account to sign in and approve; do not share credentials or authorize actions on behalf of your Owner account.
 
-Unlike Observability Agent's recommendation-and-handoff model, SRE Agent can **execute permitted mitigations** using configured tools and access. Its permissions and approval controls are separate: in **Review** mode, Azure infrastructure write actions require approval; **Autonomous** mode can execute permitted actions without waiting for per-action approval. RBAC, tool policies, and configured access still constrain what it can do. Autonomous mode does not grant extra permissions or bypass governance.
+Azure Monitor Agent (AMA) collects guest telemetry. The separate `id-mh-monitor-alerts` identity authorizes alert queries. Neither is the SRE Agent identity.
 
-SRE Agent requires its own setup, access configuration, and cost review. **It is not deployed or required in this Hack.** Using SRE Agent for VM operations would be a separate exercise with its own scoped permissions, tools, and approval design; it does not change the Observability Agent resource's preview limitations.
-
-### What you will use in Challenge 7
-
-Tasks 2-4 prepare telemetry and alerts. Task 5 invokes the **on-demand Observability Agent** from the fired alerts. Task 6 is **human-executed recovery**. If preview access is unavailable, the manual fallback still exercises monitoring and incident analysis, but **does not demonstrate the Observability Agent**.
-
-Do not confuse these AI services with **Azure Monitor Agent (AMA)**, which runs on the VMs to collect telemetry. Likewise, `id-mh-monitor-alerts` authorizes alert queries; it is not an Observability Agent resource or the identity used by on-demand investigations.
+> [!IMPORTANT]
+> Use the native Azure Monitor connection only in a dedicated training subscription. It uses subscription-level **Monitoring Contributor** and may show or automatically acknowledge another lab's alerts. Your response plan filters which alerts it investigates; it does not isolate the alert feed. Work only with your own alerts, agent, and resources.
 
 ## Workloads and authoritative signals
 
@@ -59,14 +52,11 @@ The Windows rule detects a service-state transition, not continuous availability
 * Before opening **Infrastructure monitoring**, create or reuse one user-assigned managed identity in the lab resource group for both migrated VMs. The [walkthrough](../walkthrough/challenge-07/solution-07.md#option-a-create-the-monitoring-foundation-with-code) includes creation commands and a small Bicep template.
 * Grant that identity **Monitoring Reader** on the lab resource group for the migrated VMs and monitoring workspace. Do not grant the alert identity a subscription-scoped role.
 * This user-assigned identity authorizes OpenTelemetry query-based and recommended alerts. It is separate from the VM's system-assigned identity used by Azure Monitor Agent; the portal doesn't automatically create the user-assigned alert identity.
-* For the AI-assisted path, confirm Azure Copilot access, preview region availability, telemetry permissions, and instructor-approved credits. Use the manual investigation fallback if unavailable. No Azure OpenAI resource, model deployment, or model quota is required.
-* The client network allows WebSocket connections to `https://directline.botframework.com`.
+* For the agent exercise, confirm access to [the SRE Agent portal](https://sre.azure.com/), `*.azuresre.ai`, and a region and model provider available in the creation wizard. Follow the instructor's [cost guidance](https://learn.microsoft.com/azure/sre-agent/pricing-billing). Sweden Central was used in the pilot. No separate Azure OpenAI resource or model deployment is needed.
+* Verify **SRE Agent Administrator** on your own agent to approve actions. **SRE Agent Standard User** can chat and request actions but cannot approve. Subscription **Owner** alone is not SRE portal access. See the [walkthrough](../walkthrough/challenge-07/solution-07.md#learner-portal-access).
 
 > [!IMPORTANT]
-> Azure Copilot Observability Agent, deep investigations, Azure Monitor issues, and query-based metric alerts include preview experiences whose portal labels and availability can vary by region and tenant. A deep investigation can consume Azure Agent Credits. Follow your instructor's lab access and cost guidance.
-
-> [!NOTE]
-> The lab defaults to `swedencentral`, which is not listed on the current [Observability Agent regions page](https://learn.microsoft.com/azure/azure-monitor/aiops/observability-agent-overview#regions). Do not assume preview access or move the lab to work around it. Confirm availability with the instructor; use the walkthrough's manual investigation fallback when unavailable. Query-based metric alerts have a separate supported-region list.
+> SRE Agent has always-on and usage charges. Delete your lab agent when this challenge is complete. If the agent or a required approval is unavailable, use the manual investigation or recovery steps in the walkthrough.
 
 ## Monitoring models
 
@@ -83,19 +73,12 @@ Enable metrics-based OpenTelemetry monitoring for both VMs. Collect the Windows 
 
 ## Actions
 
-* Warm and validate both web pages before changing either service.
-* Create the monitoring foundation using the walkthrough's code or portal path: an Azure Monitor workspace, Log Analytics workspace, alert identity, RG-scoped Monitoring Reader assignment, email action group, and Windows event DCR/association.
-* Select the pre-created identity for query-based alert rules and, when offered, recommended-alert setup. This is alert authorization, not a setting in the metrics/DCR customization pane.
-* Enable **Use resource or workspace permissions** on the Azure Monitor workspace so VM-resource-scoped PromQL works. Verify the selected VM scope before running queries.
-* Keep all user-controlled workspaces, identities, DCRs, alert rules, and action groups in the lab resource group. Verify the proposed scope before enabling monitoring; do not accept resources in another user-controlled group.
-* Enable default OpenTelemetry metrics on both VMs, per-process metrics on Linux, and recommended infrastructure alerts; use the built-in Grafana dashboards without creating Azure Managed Grafana.
-* Confirm query-based and recommended alerts use the pre-created identity and that it retains the required monitoring read access.
-* Locate the Linux VM's generated `MSVMOtel-<region>-<name>` DCR and ensure that `process.uptime` is collected.
-* Send Windows events to the Log Analytics workspace through the focused Event DCR. Classic log-based performance collection is optional, not a prerequisite for collecting these events.
-* Create an Apache PromQL absence alert and an IIS KQL scheduled-query alert.
-* Stop Apache and IIS in a controlled manner, prove local HTTP failure, and wait for both alerts.
-* Where preview access and credits are available, start a deep investigation from each fired alert and save useful context as an Azure Monitor issue. Otherwise use the manual fallback; in either path, evaluate evidence and ruled-out hypotheses.
-* Restore both services manually, validate both pages and telemetry recovery, confirm alert resolution, and request a post-incident summary and runbook improvements.
+1. **Check the baseline.** Verify that both sites return HTTP `200` and `W3SVC` starts automatically.
+2. **Enable monitoring.** Use the walkthrough's Bicep or portal path for the foundation. Onboard both VMs, enable Linux process metrics and Windows service-event collection, and verify the data arrives in your lab workspaces.
+3. **Create your alerts.** Create the Apache PromQL absence rule and IIS KQL scheduled-query rule with the same lab-specific prefix. Use the lab email action group for both.
+4. **Build your SRE Agent.** Create it in the portal, connect your lab's telemetry and Azure Monitor, and configure a **Review** response plan filtered by your alert prefix. Leave the quickstart plan off. Give the agent identity restart permission on the migrated IIS VM only.
+5. **Trigger and investigate.** Stop Apache and IIS in a controlled manner, prove local HTTP failure, and look for the matching alerts and incident threads. If a matching alert doesn't start an investigation, start a chat with that alert's details and compare the agent's findings with your queries.
+6. **Recover and clean up.** Use the built-in approval card for the proposed restart of your IIS VM only. If the card is unavailable or the action is blocked, start IIS manually. Restore Apache manually, verify both sites and their telemetry, and save your findings before deleting the agent.
 
 ## Success criteria
 
@@ -104,8 +87,9 @@ Enable metrics-based OpenTelemetry monitoring for both VMs. Collect the Windows 
 * Windows System event ID 7036 records for `W3SVC` are visible in the selected compatible Log Analytics workspace in the lab resource group.
 * The Apache PromQL alert and IIS KQL alert are enabled, use the intended signals, and fire after the controlled failures.
 * An inactive service and local HTTP failure prove user-visible impact on each VM; process or service telemetry alone isn't treated as a synthetic availability test.
+* You configured your own SRE Agent and a lab-filtered Review plan, or recorded why the agent path was unavailable. Record whether each alert triggered an investigation or required starting one from chat.
 * The AI-assisted or manual investigation distinguishes service failure from VM/platform failure and produces evidence-backed remediation with rollback and prevention guidance.
-* A human restores `W3SVC` and `apache2`; both sites return HTTP `200`, service/process telemetry returns, and alerts resolve.
+* Both sites return HTTP `200` and service/process telemetry returns. If the agent restarted IIS's VM, capture the approval and confirm the restart in Azure Activity Log; otherwise label the recovery manual. Record alert state separately from service recovery.
 * Both recovered workloads are available for the path selection at the start of Challenge 8.
 
 > [!NOTE]
@@ -126,8 +110,6 @@ Enable metrics-based OpenTelemetry monitoring for both VMs. Collect the Windows 
 * [Assign Azure roles using the Azure portal](https://learn.microsoft.com/azure/role-based-access-control/role-assignments-portal)
 * [Collect Windows events with Azure Monitor Agent](https://learn.microsoft.com/azure/azure-monitor/vm/data-collection-windows-events)
 * [Create Azure Monitor log search alert rules](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-create-log-alert-rule)
-* [Azure Copilot Observability Agent overview](https://learn.microsoft.com/azure/azure-monitor/aiops/observability-agent-overview)
-* [Observability Agent resource: operating models and preview limitations](https://learn.microsoft.com/azure/azure-monitor/aiops/observability-agent-resource)
-* [Deep investigations with Observability Agent](https://learn.microsoft.com/azure/azure-monitor/aiops/observability-agent-deep-investigations)
-* [Azure SRE Agent overview](https://learn.microsoft.com/azure/sre-agent/overview)
+* [Create and set up Azure SRE Agent](https://learn.microsoft.com/azure/sre-agent/create-and-set-up)
+* [Connect Azure Monitor and configure a response plan](https://learn.microsoft.com/azure/sre-agent/automate-incidents)
 * [Azure SRE Agent run modes and approval controls](https://learn.microsoft.com/azure/sre-agent/run-modes)

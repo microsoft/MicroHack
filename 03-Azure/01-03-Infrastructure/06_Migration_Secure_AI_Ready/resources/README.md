@@ -151,6 +151,14 @@ For manual labs, securely provide the subscription, RG, region, host, Key Vault,
 
 Keep the RG through Challenges 2-8: it contains both source and migrated resources. Azure Monitor may create an Azure-managed `MA_*_managed` group for workspace internals; do not delete it separately. At the end, obtain approval, complete supported migration/replication and backup cleanup, then remove the lab RG. Deletion removes the entire lab, not just the source environment.
 
+## Prepare for Challenge 7
+
+Learners create and configure their own Azure SRE Agent in [Challenge 7](../challenges/challenge-07.md); don't predeploy it in Challenge 1. Before class, confirm the creation wizard offers an approved region and model provider, the browser can reach `sre.azure.com` and `*.azuresre.ai`, and the budget covers [one agent per learner](https://learn.microsoft.com/azure/sre-agent/pricing-billing). The learner who creates the agent normally gets **SRE Agent Administrator** on it; subscription Owner alone won't grant portal chat or approval access.
+
+Use the native Azure Monitor integration only in a dedicated training subscription: each agent's **Monitoring Contributor** grant is subscription-scoped, so alert visibility and acknowledgment can cross lab groups. Each learner filters investigations by their own alert prefix. If matching alerts don't start a thread, use the walkthrough's chat path rather than waiting with a service down. Have learners delete their agents and temporary grants at the end of the challenge, leaving both recovered workloads for Challenge 8.
+
+Before teaching the approval exercise, run it once in the training tenant. The pilot confirmed a managed-identity VM restart and IIS recovery after chat confirmation, but did not confirm the end-to-end alert pickup and built-in approval card in one run.
+
 ## Deployment source
 
 [deployment-settings.json](../labautomation/deployment-settings.json) selects the official `microsoft/MicroHack` repository and `main` branch for both deployment options. Import the complete `labautomation` folder from upstream `main` so the Bicep package and downloaded artifacts match. Re-import the Console package after upstream updates; already verified labs continue to reuse their existing baseline.

@@ -1,12 +1,16 @@
-# Walkthrough Challenge 7 - Operate the migrated workloads with intelligent observability
+# Walkthrough Challenge 7 - Operate the migrated workloads with Azure SRE Agent
 
 [Previous Challenge Solution](../challenge-06/solution-06.md) - [**Home**](../../Readme.md) - [Next Challenge Solution](../challenge-08/solution-08.md)
 
-Duration: 90 minutes (allow extra time for first-time agent installation and ingestion)
+Duration: 115 minutes (allow extra time for first-time monitoring ingestion)
+
+You'll set up monitoring and build your own SRE Agent in the portal, then run two controlled incidents. To spend more time on the agent, use the [Bicep path](#option-a-create-the-monitoring-foundation-with-code) for the monitoring foundation. If your VMs already have the required monitoring and both lab-specific alert rules, verify the baseline and go straight to [Task 4](#task-4-create-and-configure-your-sre-agent-25-minutes). You configure the agent yourself either way.
+
+For the difference between the two offerings, see [Observability Agent vs. SRE Agent](../../challenges/challenge-07.md#observability-agent-vs-sre-agent). You don't need an Observability Agent resource for this walkthrough.
 
 ## Task 1: Validate both workloads and complete preflight (10 minutes)
 
-Record both VM names, their region, and their Azure resource IDs in `<YOUR-LAB-RESOURCE-GROUP>`. Use the actual lab group from the platform dashboard throughout. Connect to each VM with Azure Bastion. Monitoring is a learner exercise; it was not preconfigured during Challenge 1.
+Record your subscription ID, both migrated VM names, their region, and their Azure resource IDs (**VM > Properties > Resource ID**). Use the actual lab group from the platform dashboard throughout. Set your alert prefix to `mh7-<your-lab-resource-group>-`, for example `mh7-rg-labuser-0013-`. You'll use the same prefix for both alert names and the agent's response-plan filter. Connect to each VM with Azure Bastion. Monitoring was not preconfigured in Challenge 1.
 
 ### Windows/IIS baseline
 
@@ -23,6 +27,8 @@ if ($service.Status -ne 'Running' -or $response.StatusCode -ne 200) {
     throw 'The IIS baseline is not healthy.'
 }
 ```
+
+Check that `StartType` is `Automatic` before the incident. If needed, run `Set-Service -Name W3SVC -StartupType Automatic` and verify the setting again. Record the current boot time with `(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')`.
 
 ### Linux/Apache baseline
 
@@ -44,21 +50,11 @@ pgrep -a -x apache2
 
 Opening each page before the incident both proves the baseline and warms IIS/Apache. Keep both Bastion sessions available for the recovery task.
 
-### Azure Copilot and permissions
+### Learner portal access
 
-Monitoring setup requires the Owner and identity permissions below in both paths. For the AI-assisted path, also check Copilot, regional availability, and network access. If the preview or credits are unavailable, complete the same monitoring/incident exercise and use the manual fallback in Task 5.
-
-1. The portal **Copilot** entry opens and the current region is listed in the [Observability Agent regions](https://learn.microsoft.com/azure/azure-monitor/aiops/observability-agent-overview#regions).
-2. Your learner account has **Owner on the Hack subscription**, not just subscription Reader. This allows provider registration, monitoring-resource creation, and role assignments, including access to other learners' RGs. Work only in your assigned lab group. Keep the alert identity's **Monitoring Reader** assignments scoped to that group; the identity does not need your subscription-wide access.
-3. The client network allows WebSocket connections to `https://directline.botframework.com`.
-4. Your account can create or reuse a user-assigned managed identity in the lab group and grant it **Monitoring Reader** on that group for the query-based metric alerts.
-
-> [!IMPORTANT]
-> Observability Agent, deep investigations, Azure Monitor issues, and query-based metric alerts include preview experiences. A deep investigation can use up to 300 Azure Agent Credits. Portal labels and availability can vary by tenant and region.
-
-No Azure OpenAI deployment or autonomous Observability Agent resource is required.
-
-The default lab region, `swedencentral`, is not listed on the current Observability Agent regions page. Check whether **Investigate** is available for your lab and confirm access with the instructor. Use the manual fallback in Task 5 if unavailable; do not move VMs or workspaces merely to obtain preview access. Monitoring/alert availability and Observability Agent availability are separate checks.
+- Sign in with the training account that has **Owner on the Hack subscription**. That role lets you create the agent and assign Azure roles, but does not grant SRE chat or approval access. Confirm that your browser can reach [sre.azure.com](https://sre.azure.com/) and `*.azuresre.ai`.
+- The creator normally receives **SRE Agent Administrator** on the new agent. For this exercise, use that role to configure the agent and approve its actions. **SRE Agent Standard User** can chat and request actions but cannot approve; **SRE Agent Reader** can only view. Assign these roles to the **learner account**, not the agent identity, and only on the individual agent. See [SRE Agent user roles](https://learn.microsoft.com/azure/sre-agent/user-roles).
+- Use an instructor-approved region/model provider and [budget](https://learn.microsoft.com/azure/sre-agent/pricing-billing). Sweden Central worked in the pilot. Agent charges can continue while you're not using it; delete it in Task 6. No separate Azure OpenAI deployment is required. If the agent can't be deployed, continue with the manual investigation and recovery in Tasks 5 and 6.
 
 ## Task 2: Enable modern infrastructure monitoring (25 minutes)
 
@@ -302,7 +298,7 @@ Event
 | order by TimeGenerated desc
 ```
 
-Zero rows are valid when the `Event` table exists but no matching service event has arrived. A missing `Event` table is not the same as zero rows: first verify the AMA extension, event DCR association, and destination. If this is the workspace's first event ingestion, use the controlled IIS stop from Task 4 as the first event and wait for ingestion. Restore IIS using Task 6, finish creating the alert below, then repeat Task 4 with a fresh stop time. This avoids losing the initial event outside the ten-minute alert window while configuring the rule. Do not fabricate events or stop unrelated services.
+Zero rows are valid when `Event` exists but no matching event has arrived. If `Event` doesn't exist, check the AMA extension, DCR association, and destination. For a fresh workspace, run `Restart-Service -Name W3SVC` in elevated Windows PowerShell to generate the first events, then repeat the HTTP `200` baseline check immediately. While ingestion catches up, configure the Apache rule and start Task 4. Before creating the IIS rule, run its query below and confirm that the priming stop event is outside the ten-minute window (the query succeeds and returns zero rows). Don't leave IIS stopped while waiting for telemetry.
 
 Create a **Custom log search** scheduled-query alert from the workspace:
 
@@ -322,7 +318,7 @@ Configure:
 
 | Setting | Value |
 | --- | --- |
-| Alert name | `IIS W3SVC stopped` |
+| Alert name | `<alert-prefix>iis-w3svc-stopped` (for example `mh7-rg-labuser-0013-iis-w3svc-stopped`) |
 | Measure | Table rows |
 | Aggregation | Count over 10 minutes |
 | Azure Resource ID column | `_ResourceId`, so the fired alert targets the Windows VM rather than just the workspace |
@@ -348,7 +344,7 @@ Configure:
 
 | Setting | Value |
 | --- | --- |
-| Alert name | `Apache processes absent` |
+| Alert name | `<alert-prefix>apache-processes-absent` (for example `mh7-rg-labuser-0013-apache-processes-absent`) |
 | Condition | The PromQL expression returns a series; `> 0` is already part of the expression |
 | Evaluation frequency | 1 minute |
 | Failing period | 1 minute |
@@ -363,44 +359,58 @@ On **Identity**, select `id-mh-monitor-alerts`; on **Actions**, select `ag-mh-op
 
 An absence alert also fires when the VM or telemetry pipeline stops reporting; it does not by itself prove a service-only outage. Require the healthy preflight sample, local HTTP failure, and continuing host metrics before making that diagnosis.
 
-## Task 4: Induce and prove both controlled incidents (10 minutes)
+## Task 4: Create and configure your SRE Agent (25 minutes)
 
-Warm both pages once more before stopping either service. Process/service telemetry proves component state, while the local HTTP request proves user-visible impact in this private lab. Neither signal is a substitute for production synthetic availability monitoring.
+### Create the agent and connect telemetry
+
+1. In [the SRE Agent portal](https://sre.azure.com/), select **Create agent**. Choose your Hack subscription, your existing lab group, a unique name such as `sre-mh-0013`, and an instructor-approved region and model provider. Use **Create new** for the agent's own Application Insights unless the instructor provided a dedicated instance. Keep the generated resources in your lab group. Skip optional Entra Agent ID, code, and other integrations.
+2. Select **Create**, wait for **Succeeded**, and select **Set up your agent**. If provisioning reports a missing resource provider, check **Subscriptions > your Hack subscription > Resource providers** in Azure portal. Register the named provider there (for example, `Microsoft.App`) only in the approved training subscription, then retry after it shows **Registered**.
+3. Under **Quickstart > Logs**, select **+ > Log Analytics Workspace**, choose the **workload** workspace from Task 2 (not the agent's own Application Insights workspace), and select **Add connector**. If prompted for authentication, select the agent's **user-assigned managed identity** (UAMI). If you already finished the wizard, use [Build + setup > Extensions > Connectors](https://learn.microsoft.com/azure/sre-agent/setup-log-analytics-connector).
+4. Under **Azure resources > Add resources**, choose **Resource group**, select only your lab group, choose **Reader**, and review the assignments. This gives the agent read access to lab resources, metrics, and logs. Skip the **Incidents** quickstart option; you'll set up your own plan below. Select **Done and go to agent**.
+5. In Azure portal, open the agent resource's **Access control (IAM) > Role assignments** and confirm your training account has **SRE Agent Administrator** on that resource. If missing, use **Add > Add role assignment** on the agent. If the SRE portal shows **Access Required**, check the account and directory, wait for the assignment to propagate, then refresh.
+
+**Checkpoint:** In SRE Agent chat, ask `List only the two migrated web VMs in <your lab RG> and query my lab Log Analytics workspace for the most recent System event 7036 on <Windows VM resource ID>. Do not make any changes.` Replace the placeholders first. Verify the resources and workspace it used. Check [managed resource access](https://learn.microsoft.com/azure/sre-agent/manage-permissions) or the connector if the agent can't read them. Don't grant it your Owner access.
+
+### Connect alerts and configure the Review plan
+
+1. In the agent, open **Settings > Basics** and verify the default mode is **Review** for work outside the response plan, including a manual chat. Under **Incidents > Triggers & response plans**, turn off any quickstart/default plan before enabling your own.
+2. Select **Connect an incident platform > Azure Monitor**. Select the Hack subscription and use the agent's managed identity. Save and check for **Azure Monitor connected**. If it doesn't connect or alerts don't flow, check **Access control (IAM)** on that subscription: the agent UAMI needs **Monitoring Contributor** there. Add only that role if missing, with the instructor's approval, and allow time for propagation.
+3. In **Build + setup > Workflows > Agent Canvas**, select **Create > Custom Agent** to create `lab-web-triage`. Use `Investigate IIS and Apache alerts from my lab only` as the handoff description. Enable the built-in Azure CLI and Log Analytics/Kusto query tools if the editor asks you to choose tools. Paste the instructions below, replacing all placeholders with the values from Task 1, then save.
+
+   ```text
+   Investigate only alerts with prefix <alert-prefix> in <lab resource group>.
+   Use alert details, Windows System event 7036 for W3SVC, and available host metrics,
+   Resource Health and Activity Log. For Apache use the process-absence alert and
+   continuing host telemetry; report missing evidence rather than guessing.
+   Report the impact, evidence, and likely cause with timestamps. Do not change
+   resources during triage. For Apache, recommend manual recovery only.
+   If the operator requests IIS recovery after triage, propose one Azure VM restart
+   for <full migrated Windows VM resource ID> using the agent's managed identity.
+   Submit the restart through the built-in Review gate, not a text confirmation.
+   Do not use the operator's credentials, guest Run Command, or any other write
+   action. If blocked, stop.
+   ```
+
+4. Return to **Incidents > Triggers & response plans > Create a response plan**. Enter `mh7-web-review`, select **Sev2**, set **Title contains** to your exact alert prefix (including the trailing `-`), select `lab-web-triage`, and explicitly set **Agent autonomy level** to **Review**. On **Incidents preview**, confirm that any matches are yours. An empty preview is normal before the first alert fires. Select **Create**.
+
+> [!IMPORTANT]
+> The native Azure Monitor connection may show or automatically acknowledge alerts from other labs in this dedicated training subscription. The filter routes investigations; it's not an access boundary. Don't open, approve actions for, or change another lab's alerts. Don't grant the agent subscription-wide workload access.
+
+**Checkpoint:** Your plan is **On**, shows **Review**, and uses your lab prefix. No default or quickstart plan is on.
+
+### Allow one kind of recovery on one VM
+
+1. In SRE Agent **Settings > General**, open the **Managed identity** link. Record the UAMI name and **Object (principal) ID**. This isn't `id-mh-monitor-alerts` or a VM identity.
+2. In Azure portal, open **your lab resource group > Access control (IAM) > Add > Add custom role**. Name it `MH7 Restart <lab resource group>` (use an instructor-provided unique suffix if needed), select **Start from scratch**, and under **Permissions > Add permissions > Microsoft Compute**, select only `Microsoft.Compute/virtualMachines/restart/action`. Under **Assignable scopes**, keep only your lab RG. Check the **JSON** tab for exactly that action, then select **Review + create > Create**. See [Create a custom role in Azure portal](https://learn.microsoft.com/azure/role-based-access-control/custom-roles-portal).
+3. Open **your migrated Windows web VM > Access control (IAM) > Add role assignment**. Select the custom role, choose **Managed identity**, select the agent's UAMI, and save. Assign the role at **this VM** only, not at the RG. Check **Role assignments** on that VM for the right role and identity. The custom role's assignable scope makes the role available in the lab; it does not grant anyone permission by itself.
+
+**Checkpoint:** Both alert rules are enabled, both websites are healthy, IIS starts automatically, and the restart assignment names the agent UAMI on the one migrated Windows VM. Don't grant **Virtual Machine Contributor**, guest **Run Command**, or consent to on-behalf-of access as a workaround. If you can't confirm the assignment, do the investigation and use manual recovery.
+
+## Task 5: Trigger and investigate the incidents (20 minutes)
+
+Warm both pages again. Stop Apache first so its five-minute absence window can elapse while you verify IIS. After each stop, allow up to 10 minutes for the alert to fire. If it doesn't, check the telemetry you have and recover the service rather than leaving it down; see Task 6. Begin recovery no later than 15 minutes after each stop.
 
 Record each stop command and its UTC time (`(Get-Date).ToUniversalTime().ToString('o')` on Windows; `date -u +%FT%TZ` on Linux). Azure Activity Log records Azure control-plane operations, not guest `Stop-Service` or `systemctl` commands. Service events/process metrics prove the state change, not which person or command caused it; use your controlled-incident record as ground truth.
-
-### Stop IIS and prove impact
-
-Run in elevated Windows PowerShell:
-
-```powershell
-$incidentStart = Get-Date
-Stop-Service -Name W3SVC -Force
-$service = Get-Service -Name W3SVC
-
-$siteFailed = $false
-try {
-    Invoke-WebRequest -Uri 'http://localhost/' -UseBasicParsing -TimeoutSec 10 -ErrorAction Stop | Out-Null
-}
-catch {
-    $siteFailed = $true
-    Write-Host "Expected local IIS failure: $($_.Exception.Message)"
-}
-
-if ($service.Status -ne 'Stopped' -or -not $siteFailed) {
-    throw "The controlled IIS incident wasn't proven."
-}
-
-Get-WinEvent -FilterHashtable @{
-    LogName   = 'System'
-    Id        = 7036
-    StartTime = $incidentStart
-} | Where-Object {
-    $_.Message -match 'World Wide Web Publishing Service|W3SVC'
-} | Select-Object TimeCreated, Id, Message
-```
-
-Wait for the stopped event to appear in the Task 3 KQL query, then wait for `IIS W3SVC stopped` to appear under **Monitor** > **Alerts** > **Alert instances**.
 
 ### Stop Apache and prove impact
 
@@ -434,16 +444,52 @@ count({"process.uptime", "process.executable.name"="apache2"})
 absent_over_time({"process.uptime", "process.executable.name"="apache2"}[5m])
 ```
 
-The count disappears after the final process series stops reporting. The absence query becomes `1` only after the complete five-minute gap. Allow up to 10 minutes from the stop command for `Apache processes absent` to fire.
+The count disappears after the final process series stops reporting. The absence query becomes `1` only after the complete five-minute gap. Look for `<alert-prefix>apache-processes-absent` in **Monitor > Alerts**.
+
+### Stop IIS and prove impact
+
+Run in elevated Windows PowerShell:
+
+```powershell
+$incidentStart = Get-Date
+(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')
+Stop-Service -Name W3SVC -Force
+$service = Get-Service -Name W3SVC
+
+$siteFailed = $false
+try {
+    Invoke-WebRequest -Uri 'http://localhost/' -UseBasicParsing -TimeoutSec 10 -ErrorAction Stop | Out-Null
+}
+catch {
+    $siteFailed = $true
+    Write-Host "Expected local IIS failure: $($_.Exception.Message)"
+}
+
+if ($service.Status -ne 'Stopped' -or -not $siteFailed) {
+    throw "The controlled IIS incident wasn't proven."
+}
+
+Get-WinEvent -FilterHashtable @{
+    LogName   = 'System'
+    Id        = 7036
+    StartTime = $incidentStart
+} | Where-Object {
+    $_.Message -match 'World Wide Web Publishing Service|W3SVC'
+} | Select-Object TimeCreated, Id, Message
+```
+
+Verify that the stopped event appears in the Task 3 KQL query. Look for your `<alert-prefix>iis-w3svc-stopped` instance under **Monitor > Alerts**.
 
 > [!NOTE]
 > If either alert doesn't fire, keep the services stopped only long enough to verify DCR association, identity authorization, query scope, ingestion, and alert evaluation. Task 6 contains independent recovery commands and can be run at any time.
 
-## Task 5: Investigate, decide, and preserve context with AI (15 minutes)
+### Open your investigations
 
-Open each fired alert and select **Investigate** when available. Review the Azure Agent Credit notice, verify the resource and incident time window in the temporary chat, and confirm the proposed investigation or provide the prompts below. Some portal versions first show **Start chat**. A deep investigation can consume up to 300 Azure Agent Credits; obtain approval for both investigations before starting. If the entry point, region, tenant access, or credits are unavailable, use the manual fallback below.
+In the SRE portal, open **Incidents** and look for the two alert names with your lab prefix. For each, check the target VM and fired time before using its investigation thread. **Acknowledged** in Azure Monitor does not prove that *your* plan ran. If the alert fired but no matching thread appears within a few minutes, use **New chat** (select `/agent` and `lab-web-triage` if available). Supply your alert name, fired time in UTC, target VM resource ID, and the key query results. Record whether each investigation started automatically or from chat.
 
-### Investigate the IIS alert
+Use the corresponding prompt if you need more evidence. If the agent has no tool for a signal, check it in Azure Monitor and bring back the result.
+
+**IIS**
 
 ```text
 Investigate this IIS availability incident on the Windows VM. Build an evidence-backed
@@ -451,11 +497,11 @@ timeline from the alert, Windows System event ID 7036 for W3SVC, OpenTelemetry h
 metrics, Resource Health, Activity Log, and related alerts. State the user impact and
 blast radius. Determine the most likely root cause, list plausible hypotheses that the
 evidence rules out, and cite the resource and timestamps used. Recommend the safest
-human-executed remediation, rollback, validation steps, and alert-tuning or prevention
+remediation, rollback, validation steps, and alert-tuning or prevention
 improvements. Do not change resources or restart services.
 ```
 
-### Investigate the Apache alert
+**Apache**
 
 ```text
 Investigate this Apache availability incident on the Ubuntu VM. Confirm that all
@@ -467,27 +513,14 @@ and timestamps. Recommend the safest human-executed remediation, rollback, valid
 and alert-tuning or prevention improvements. Do not change resources or start services.
 ```
 
-For the comparison, provide both VM resource IDs, incident times, and the other investigation's findings, or explicitly add the second VM to the investigation scope. An alert-scoped investigation does not automatically have both incidents' context. Then ask:
-
-```text
-Compare the two incidents. Did they share a platform, network, capacity, or regional
-failure, or were they independent service-level failures? Separate observed evidence
-from inference and identify any telemetry gap that prevents a firm conclusion.
-```
-
-Confirm that the report contains impact, scope, chronology, supporting evidence, a likely cause, ruled-out alternatives, safe remediation, rollback, and prevention guidance. Use **Create Issue** when available to preserve the investigation report and conversation as an Azure Monitor issue.
-
-> [!IMPORTANT]
-> This lab uses controlled autonomy. The agent can chat, correlate telemetry, run a user-invoked investigation, create issues, and recommend actions. It doesn't restart services, modify production resources, or resolve the incident automatically. The human operator evaluates and executes remediation.
-
-Do not create an autonomous Observability Agent resource. In the current preview, the portal scopes that resource to Application Insights, and new VM-only scope isn't a supported configuration for this Hack.
+Before recovery, compare each finding with your own query and HTTP evidence. Record the timeline, impact, likely cause, and which plausible alternatives the data ruled out. Save the findings, not just a thread link: you'll delete the lab agent after recovery.
 
 ### Concise manual fallback
 
 If agent output is unavailable, retain the same evidence standard:
 
 1. Use the IIS stopped-event KQL query from Task 3.
-2. Use the Linux `count` and `absent_over_time` PromQL queries from Task 4.
+2. Use the Linux `count` and `absent_over_time` PromQL queries from Task 5.
 3. At each VM's incident time, inspect the default host signals:
 
    ```promql
@@ -506,30 +539,39 @@ If agent output is unavailable, retain the same evidence standard:
 
 Continuing system uptime and normal host signals, combined with a stopped service signal and local HTTP failure, support a service-level diagnosis. Record evidence that rules out VM restart, resource exhaustion, Azure platform impact, or an unrelated configuration change before choosing remediation.
 
-## Task 6: Restore, validate, and improve the runbook (10 minutes)
+## Task 6: Review the IIS recovery, verify both sites, and clean up (15 minutes)
 
-The operator, not the agent, restores both services.
+Restore Apache as soon as you've captured its evidence, even if you're still working on IIS. Restarting a whole VM is deliberately wider than necessary for an IIS-only fault; the lab uses it to demonstrate a narrowly scoped Azure action. In a real incident you'd normally start the stopped service instead.
 
-### Restore IIS
+### IIS: approve one restart, then prove it worked
 
-Run in elevated Windows PowerShell:
+1. In your IIS investigation thread, verify that `W3SVC` is still stopped and scheduled to start automatically (`StartType` is `Automatic`). Check that the thread's response plan is in **Review**, or that the agent's default is **Review** if you started in chat. Ask:
+
+   ```text
+   Propose one `az vm restart --ids <full migrated Windows VM resource ID>` using
+   the SRE Agent's user-assigned managed identity. Submit the action through the
+   built-in Review approval card. Do not ask me to type approval or authorize use
+   of my account. Do not run any other write action. If blocked, stop and tell me why.
+   ```
+
+2. Inspect the built-in **Approve/Deny** card. Verify that the command restarts only your migrated Windows VM, in the correct subscription and lab group, and doesn't use your credentials. Approve once. Deny a different action, wrong target, or on-behalf-of request. A chat message asking you to type `approve` is **not** the built-in approval. If there is no card before the recovery deadline, or the action is denied or fails, use manual recovery below.
+3. After approval, open the Windows VM's **Activity log** in Azure portal. Find the successful **Restart Virtual Machine** operation for the approval time and confirm the caller is the agent UAMI. If the caller isn't obvious, open the event's **JSON** and compare the caller claims (`oid`, when available) with the recorded UAMI principal ID. Reconnect through Bastion after the reboot, repeat the Task 1 IIS baseline, and confirm the boot time advanced. Preserve the approval, audit event time/caller, new boot time, and HTTP `200` in your notes. If execution status is unclear, check Activity Log and VM state rather than approving again.
+
+Record alert pickup and built-in approval separately. A restart in Activity Log verifies execution, not how the action was approved.
+
+### IIS: manual recovery if approval or execution is blocked
+
+Deny any still-pending restart. If a restart is already in progress, let the VM finish rebooting; don't submit another restart. In the Windows VM, run in elevated PowerShell:
 
 ```powershell
-Set-Service -Name W3SVC -StartupType Automatic
 Start-Service -Name W3SVC
-
-$service = Get-Service -Name W3SVC
-$response = Invoke-WebRequest -Uri 'http://localhost/' -UseBasicParsing -TimeoutSec 10
-
-$service | Select-Object Name, Status, StartType
-$response | Select-Object StatusCode
-
-if ($service.Status -ne 'Running' -or $response.StatusCode -ne 200) {
-    throw 'IIS recovery validation failed.'
-}
 ```
 
-Verify the running event:
+Repeat the IIS baseline check from Task 1 and record the recovery as manual if you started the service yourself. If the agent restarted the VM but IIS still needed manual repair, record both.
+
+### Verify the IIS running event
+
+Use the lab workspace to find a `running` event for your VM **after** the recorded stop time:
 
 ```kusto
 Event
@@ -573,7 +615,7 @@ The value must again be greater than zero. Use Bastion to validate both web page
 
 The Apache alert can resolve after process samples return. The IIS transition alert can auto-resolve after the stopped event leaves its query window, regardless of actual service recovery. Require the running event and HTTP `200` before calling IIS recovered. Review both alert timelines rather than forcing closure.
 
-If agent access is available, ask in the saved investigation or issue. Otherwise, write the same summary from your manual evidence:
+Save a short post-incident summary before deleting the agent. If you ask the agent to help, supply the evidence for both VMs and say which recovery path ran:
 
 ```text
 Create a concise post-incident summary for both service failures. Include impact,
@@ -585,7 +627,11 @@ availability monitoring.
 
 ### Cleanup and handoff
 
-Keep monitoring while completing Challenge 8. After the Hack:
+1. In SRE Agent, turn off `mh7-web-review`, deny any pending actions, and disconnect the Azure Monitor incident platform. Save any remaining evidence you need.
+2. In Azure portal, remove the restart role assignment from the Windows VM and delete the lab's custom role from the lab RG's **IAM > Roles**. Open the **agent resource** and delete it. Confirm the agent is gone so its always-on charges stop.
+3. Check IAM on the subscription and lab RG for leftover assignments for **that agent's UAMI**, including **Monitoring Contributor**, and remove those assignments. Delete only the agent-specific UAMI and any Application Insights/Log Analytics resources created solely for the agent, after verifying they aren't used elsewhere. Do not remove the two VM workloads, their monitoring, or `id-mh-monitor-alerts`.
+
+Keep monitoring and both migrated VMs while completing Challenge 8. After the Hack:
 
 * Remove the two lab service alerts, their action-group links, and the Windows service-event DCR if they aren't shared.
 * Remove additional per-process metrics if they were enabled only for this lab and their ongoing cost isn't justified.

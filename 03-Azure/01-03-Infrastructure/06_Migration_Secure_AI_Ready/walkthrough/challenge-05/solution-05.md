@@ -21,6 +21,10 @@ Use the existing `<YOUR-LAB-RESOURCE-GROUP>` for the Azure Catalyst project, rep
 4. Download the provider and registration key file to the Hyper-V host. Run `AzureSiteRecoveryProvider.exe` on the **host**, not on `MHBox-AzMigSrv`. In the installer, select **Install**, then **Register**, browse to the registration key file, and connect directly to Azure Site Recovery without a proxy as described in the [Hyper-V provider setup guide](https://learn.microsoft.com/en-us/azure/migrate/tutorial-migrate-hyper-v?view=migrate#install-and-register-the-provider).
 5. In the Azure portal, return to provider setup and select **Finalize registration**. Refresh if needed; allow up to 15 minutes for discovered VMs to appear.
 
+![Hyper-V provider setup with separate downloads for the installer and registration key file](./img/learn-hyper-v-provider-setup.png)
+
+*This example shows the two downloads. Use your lab's destination VNet region and follow the written portal navigation rather than the older breadcrumb shown here. Source: [Microsoft Learn Hyper-V provider setup](https://learn.microsoft.com/en-us/azure/migrate/tutorial-migrate-hyper-v?view=migrate#download-the-provider).*
+
 ### **Task 2: Enable replication**
 
 1. Return to **Manage > Server replication > Start replication** and select the same workload and destination types. This time, select **From all inventory** to pick the servers directly or **From an assessment** to use the assessment from Challenge 4. In **Discovery method**, select the existing Hyper-V discovery appliance.
@@ -43,6 +47,10 @@ The first command must return HTTP success. The second command must show the Ubu
 
 When both workloads pass, use **Clean up test migration** from each server's menu. Confirm that the test VMs and associated test resources are gone, while both source VMs and their replication remain. Fix any failed tests before cutting over; do not delete the lab resource group.
 
+![Server replication row menu with Test migration and Clean up test migration highlighted, and Stop replication listed below](./img/learn-hyper-v-test-migration.png)
+
+*Open the server's three-dot menu to start the test or clean it up after validation. Leave **Stop replication** until after final cutover and validation. Source: [Microsoft Learn Hyper-V replication and migration guide](https://learn.microsoft.com/en-us/azure/migrate/tutorial-migrate-hyper-v?view=migrate#track-and-migrate-replicating-servers).*
+
 ### **Task 4: Perform the final migration**
 
 1. Check the **Migration status** is **Ready to migrate**, replication is healthy, and the last sync is recent. On **Server replication**, select **Migrate** and choose the servers in your reviewed cutover order. Choose **Yes** to shut down the source VMs for the final synchronization, then select **Migrate**.
@@ -51,6 +59,8 @@ When both workloads pass, use **Clean up test migration** from each server's men
 
 ### **Task 5: Stop Hyper-V replication**
 
-After both migrated workloads are verified and accepted, open **Manage > Server replication > Other** and select **Stop replication** from each migrated server's menu. Check that replication has stopped for both and leave the migrated VMs and remaining lab resources in place. **Complete migration** is a VMware agentless action, not the cleanup step for native Hyper-V replication.
+After both migrated workloads are verified and accepted, open **Manage > Server replication > Other** and select **Stop replication** from each migrated server's menu (shown in [Task 3](#task-3-perform-a-test-migration)). Check that replication has stopped for both and leave the migrated VMs and remaining lab resources in place. **Complete migration** is a VMware agentless action, not the cleanup step for native Hyper-V replication.
 
 Continue to Challenge 6 to secure the migrated environment. Do not delete `<YOUR-LAB-RESOURCE-GROUP>` during Challenges 2–8: it contains **both** the simulated source and the migrated workloads, and later also monitoring and App Service resources.
+
+The Microsoft Learn screenshots are reproduced unchanged from the [Microsoft Azure documentation](https://github.com/MicrosoftDocs/azure-docs) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Used with permission from Microsoft.

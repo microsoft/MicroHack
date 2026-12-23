@@ -245,9 +245,11 @@ Default OpenTelemetry metrics such as `system.uptime`, `system.cpu.time`, and `s
 
 ### Verify metrics on both VMs
 
-From each VM, open **Metrics** and choose **View AMW metrics in editor** or **Add with editor**. Verify that the editor's **Scope** is that single VM, not the workspace, RG, or subscription. Resource-context access must be enabled on the workspace. The queries below rely on this VM scope; a workspace-wide query can accidentally include other machines and mask an Apache outage.
+**Virtual Machine Host** is the platform metrics namespace, not the OpenTelemetry guest metrics store. If **Add with editor** is disabled on the VM's **Metrics** page, or **View AMW metrics in editor** isn't listed under **Metric Namespace**, use the workspace path below. The missing option alone doesn't prove that collection failed.
 
-Run:
+If the VM shortcut is available, open it and confirm that **Scope** is exactly one migrated VM before running these queries. Resource-context access must be enabled on the workspace for this lab.
+
+Run on each VM:
 
 ```promql
 {"system.uptime"}
@@ -260,6 +262,25 @@ count({"process.uptime", "process.executable.name"="apache2"})
 ```
 
 The first query must return recent data for each VM. The Linux query must return a value greater than zero. `process.executable.name` is an enabled per-process resource attribute, and `process.uptime` is a gauge measured in seconds.
+
+#### If the VM PromQL editor is unavailable
+
+1. In Azure portal, open **Azure Monitor workspaces** and select your lab's metrics workspace (for example `amw-mh-0013`, not `law-mh-monitoring`). Open **Metrics** and select **Add metric > Add with editor**. If the existing chart is in builder mode, select **New chart** first. Confirm the scope is that workspace and set a recent time range.
+2. Run `{"system.uptime"}` once to discover the series for both VMs. In the results, copy each VM's exact `Microsoft.resourceid` label value. Use the spelling and casing shown there. Then run the following for each VM, replacing `<vm-resource-id>`:
+
+   ```promql
+   {"system.uptime", "Microsoft.resourceid"="<vm-resource-id>"}
+   ```
+
+3. Use the Linux VM's label value for the Apache check. A healthy baseline returns a count greater than zero:
+
+   ```promql
+   count({"process.uptime", "process.executable.name"="apache2", "Microsoft.resourceid"="<linux-vm-resource-id>"})
+   ```
+
+If the workspace doesn't return recent data for a VM, check that `AzureMonitorWindowsAgent` or `AzureMonitorLinuxAgent` has provisioned successfully under **VM > Extensions + applications**. Then verify **Monitor > Data Collection Rules > Resources** shows that VM associated with an OpenTelemetry `MSVMOtel-...` rule targeting this workspace. The Windows event DCR alone doesn't collect metrics. Allow a few minutes for initial samples. If uptime is present but the Linux process query is empty, confirm `apache2` is running and `process.uptime` is enabled in the Linux DCR before creating the absence alert.
+
+See [Metrics explorer with PromQL](https://learn.microsoft.com/azure/azure-monitor/metrics/metrics-explorer) and [Verify OpenTelemetry data collection](https://learn.microsoft.com/azure/azure-monitor/vm/metrics-opentelemetry-guest-modify#verify-data-collection).
 
 > [!NOTE]
 > Azure Monitor PromQL uses Prometheus 3 UTF-8 syntax. Metric and label names containing dots are quoted inside braces, for example `{"process.uptime", "process.executable.name"="apache2"}`.
@@ -444,6 +465,8 @@ count({"process.uptime", "process.executable.name"="apache2"})
 absent_over_time({"process.uptime", "process.executable.name"="apache2"}[5m])
 ```
 
+If you use the [workspace editor](#if-the-vm-promql-editor-is-unavailable), add `"Microsoft.resourceid"="<linux-vm-resource-id>"` inside the braces of **both** queries. Otherwise another VM's Apache processes can mask the outage. Keep the actual alert rule scoped to the Linux VM.
+
 The count disappears after the final process series stops reporting. The absence query becomes `1` only after the complete five-minute gap. Look for `<alert-prefix>apache-processes-absent` in **Monitor > Alerts**.
 
 ### Stop IIS and prove impact
@@ -521,7 +544,7 @@ If agent output is unavailable, retain the same evidence standard:
 
 1. Use the IIS stopped-event KQL query from Task 3.
 2. Use the Linux `count` and `absent_over_time` PromQL queries from Task 5.
-3. At each VM's incident time, inspect the default host signals:
+3. At each VM's incident time, inspect the default guest metrics below. In the [workspace editor](#if-the-vm-promql-editor-is-unavailable), add the target VM's `"Microsoft.resourceid"` matcher as above.
 
    ```promql
    {"system.uptime"}
@@ -605,7 +628,7 @@ if [[ "$http_status" != 200 ]]; then
 fi
 ```
 
-Verify that process telemetry returns:
+Verify that process telemetry returns. If you're using the [workspace editor](#if-the-vm-promql-editor-is-unavailable), reuse the Linux resource ID filter from the baseline.
 
 ```promql
 count({"process.uptime", "process.executable.name"="apache2"})

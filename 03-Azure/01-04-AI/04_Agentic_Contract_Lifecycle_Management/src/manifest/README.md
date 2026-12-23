@@ -14,8 +14,16 @@ this for you — use this template only if you sideload manually).
 1. Replace `${{MICROSOFT_APP_ID}}` in `manifest.json` with your Bot's App ID (or let the toolkit do
    it).
 2. *(Optional)* swap the included `color.png` / `outline.png` for your own branding.
-3. Zip the three files (flat, no folder):
+3. Zip the three files (flat, no folder). From the repo root:
+
+   ```powershell
+   # Windows (PowerShell)
+   cd src\manifest
+   Compress-Archive -Force -Path manifest.json, color.png, outline.png -DestinationPath ..\clm-assistant.zip
+   ```
+
    ```bash
+   # macOS / Linux
    cd src/manifest && zip ../clm-assistant.zip manifest.json color.png outline.png
    ```
 4. In Teams: **Apps → Manage your apps → Upload an app → Upload a custom app** → pick the zip.

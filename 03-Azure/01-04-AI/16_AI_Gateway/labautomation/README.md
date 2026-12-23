@@ -112,3 +112,15 @@ cd 03-Azure/01-04-AI/16_AI_Gateway
 
 Deployment takes about 10 minutes. Delete the resource group when you are done. The Application Insights managed
 resource group (`ai_appi-..._managed`) is removed with it.
+
+### When a region has no Container Apps capacity
+
+The lab needs a new Container Apps environment. When a region is out of capacity for those,
+every attempt there fails with `ManagedEnvironmentCapacityHeavyUsageError`, and smaller model
+tiers cannot fix that: the platform helper still tries each tier in that region (deleting and
+recreating the resource group each time) before it moves on, which can add an hour or more.
+If the deployment log shows this error, remove that region from **Preferred Locations** for the
+event and redeploy. Wait about 15 minutes before redeploying a failed lab so that its deleted
+Foundry account name is released.
+
+Sweden Central stays first because it is the only region that offers the optional Claude models.

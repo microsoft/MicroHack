@@ -87,6 +87,18 @@ and a failed or interrupted run is retried in place first. A resource group that
 resources but no `lab` deployment (for example a lab created by an older version of this
 script) is not touched; the run stops instead.
 
+### When a region has no Container Apps capacity
+
+The lab needs a new Container Apps environment. When a region is out of capacity for those,
+every attempt there fails with `ManagedEnvironmentCapacityHeavyUsageError`, and smaller model
+tiers cannot fix that: the platform helper still tries each tier in that region (deleting and
+recreating the resource group each time) before it moves on, which can add an hour or more.
+If the deployment log shows this error, remove that region from **Preferred Locations** for the
+event and redeploy. Wait about 15 minutes before redeploying a failed lab so that its deleted
+Foundry account name is released.
+
+Sweden Central is listed last for this reason.
+
 The lab is designed for `labsPerSubscription` = 5. It has not been load-tested beyond that.
 
 For the complete platform contract and helper cmdlet reference, see the [upstream MicroHack template documentation](https://github.com/microsoft/MicroHack/blob/main/99-MicroHack-Template/labautomation/README.md).

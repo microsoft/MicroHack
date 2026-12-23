@@ -4,61 +4,29 @@
 
 Duration: 40 minutes
 
-### **Task 1: Build a business case**
+### **Task 1: Define the applications and build a business case**
 
-Open the [Azure Portal](https://portal.azure.com) and navigate to the previously created Azure Migrate project. Select your Azure Migrate project and expand the *Decide and plan* navigation pane on the right. Select *Business case* and click *Build business case* on the top.
+1. Open your Azure Catalyst project and confirm both web VMs are in the inventory. In **Explore applications > Applications**, review any existing application records. If needed, use **Add applications > Create new application** to create `IIS lab site` with **MHBox-Win2K22** and `Apache lab site` with **MHBox-Ubuntu-01**. Don't include the appliance or SQL VM just because they're on the same host. See [Add applications](https://learn.microsoft.com/en-us/azure/migrate/define-manage-applications?view=migrate#add-applications).
+2. If **Decision Insights** is available on the project overview, use it to generate or review the business case, application-aware assessments, and proposed waves. Verify that the business case includes the two application records and their web workloads, and that the region is the lab's destination region. Treat generated recommendations as a starting point, not an approved plan.
+3. If Decision Insights is unavailable or its output doesn't match your lab scope, go to **Decide > Business case > Create business case**. Choose **Define configuration** and then **Select workloads or applications**. Select the two application records and verify that both web servers are represented. In **General**, set the target region to the destination VNet's region. Start with pay-as-you-go and no savings commitment. Set the migration preference to **Migrate to Azure VMs**; this marks that path as recommended but doesn't prevent comparison with **PaaS preferred**. Save the settings and select **Create business case**.
 
-![image](./img/bc1.png)
+![Business case Basics tab showing Entire data center and Select workloads or applications](./img/learn-business-case-scope.png)
 
-Provide a name for the business case and select *Entire datacenter* for the scope.
-
-![image](./img/bc2.png)
-
-Provide additional details, such as the preferred target region, migration preference, and savings options, and then click *Build business case*.
-
-![image](./img/bc2-1.png)
+*The example shows the default scope. For this lab, choose **Select workloads or applications**, not **Entire data center**. Source: [Microsoft Learn business case setup](https://learn.microsoft.com/en-us/azure/migrate/how-to-build-a-business-case?view=migrate#build-a-business-case).*
 
 > [!NOTE]
-> Please note that business case creation can take up to 30 minutes.
+> Microsoft recommends at least a day of discovery before building a business case. For a same-day lab, check **Action center**, submit a case once the inventory is present, and label fresh-data estimates as provisional. If the result isn't ready during the exercise, compare the instructor's prepared example or the [Microsoft Learn overview and cost reports](https://learn.microsoft.com/en-us/azure/migrate/how-to-view-a-business-case?view=migrate). Record which results came from an example and continue to Challenge 4.
 
-![image](./img/bc3.png)
+### **Task 2: Compare strategies and test an assumption**
 
+1. Open the business case **Overview** and compare **Lift and shift to Azure** with **PaaS preferred**. Under **View details > Current on-premises vs. future**, review total cost of ownership and year-over-year cost or cash flow. Record one difference, the assumptions behind it, and whether both paths recommend the same target for a workload. PaaS preferred can fall back to Azure VMs; it doesn't certify the lab's static IIS site for native App Service migration.
+2. Select **Edit assumptions** to open [Cost assumptions](https://learn.microsoft.com/en-us/azure/migrate/concepts-business-case-calculation?view=migrate#cost-assumptions). Change one modeled pricing input that applies to your case, such as the on-premises electricity rate if power costs are included. Note the baseline, the new value, and the effect on estimated savings. If you're using an example instead of an editable report, explain the expected direction of the change and mark it as hypothetical.
+3. Review **Azure value uplift** for the selected path. Choose one productivity, resiliency, or business agility assumption and say how you'd validate it. For example, compare downtime hours before and after the move. If the report says Value Uplift is not calculated, check whether applications were included and use the example to discuss the metric without inventing a lab result.
+4. Explain the lab decision: rehost both working VM environments through the supported Hyper-V path, verify them independently in Azure, then replatform one site separately. Carry forward any sizing, dependency, or support questions to Challenge 4.
 
-### **Task 2: Review a business case**
+![Business case overview comparing PaaS preferred and Lift and shift to Azure, with Azure Value Uplift and the Edit assumptions button](./img/learn-business-case-comparison.png)
 
-There are multiple reports that you need to review:
+*Use this example to locate **Edit assumptions** and compare cost and Azure Value Uplift while your report is pending. The figures and recommended path are for the example estate, not the lab. Source: [Microsoft Learn business case overview](https://learn.microsoft.com/en-us/azure/migrate/how-to-view-a-business-case?view=migrate#overview-report).*
 
-- Overview: This report is an executive summary of the business case and covers:
-  + Potential savings (TCO).
-  + Estimated year-on-year cash flow savings based on the migrations estimated to be completed that year.
-  + Savings from unique Azure benefits like Azure Hybrid Benefit.
-  + Discovery insights covering the scope of the business case.
-
-![image](./img/bc4.png)
-
-- On-premises vs future: This report covers the breakdown of the total cost of ownership by cost categories and insights on savings.
-
-![image](./img/bc5.png)
-
-- Azure IaaS: This report covers the Azure and on-premises footprint of the servers and workloads recommended for migrating to Azure IaaS.
-
-![image](./img/bc6.png)
-
-- Azure Arc: This report covers the breakdown of the total cost of ownership for your on-premises estate with and without Arc.
-
-![image](./img/bc7.png)
-
-### **Task 3: Adjust business case assumptions**
-
-The business case is calculated based on some [assumptions](https://learn.microsoft.com/en-us/azure/migrate/concepts-business-case-calculation#total-cost-of-ownership-steady-state). To better fit your current scenario, you can adjust those assumptions.
-
-**Azure cost**
-![image](./img/bc8.png)
-
-**On-premises cost**
-![image](./img/bc9.png)
-
-You can adjust those parameters to recalculate the business case, or you can create additional business cases to review different options.
-
-You successfully completed Challenge 3! 🚀🚀🚀
+The Microsoft Learn screenshots are reproduced unchanged from the [Microsoft Azure documentation](https://github.com/MicrosoftDocs/azure-docs) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Used with permission from Microsoft.
 

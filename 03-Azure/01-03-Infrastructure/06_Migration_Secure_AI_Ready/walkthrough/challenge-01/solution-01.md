@@ -9,6 +9,7 @@ Duration: 15 minutes (verification of an already-provisioned lab)
 - Please ensure that you successfully verified the [General prerequisites](../../Readme.md#general-prerequisites) before continuing with this challenge.
 - Your instructor has completed [predeployment](../../resources/README.md) through Hackbox Console or manually. Obtain the subscription, lab resource group, connection details, and login instructions from the Console dashboard or your instructor.
 - Your learner account has **Owner on the Hack subscription**, including access to the assigned resource group and permission to register additional providers. On shared subscriptions, this also grants access to other learners' labs; work only in your assigned RG.
+- Confirm with your instructor that your account meets the [Microsoft Entra registration prerequisites](https://learn.microsoft.com/en-us/azure/migrate/prepare-azure-accounts?view=migrate), including the **Application Developer** directory role for appliance registration. Subscription Owner does not grant that role.
 
 > [!IMPORTANT]
 > **Many of the resource deployments in this Hack are adapted from the [Jumpstart ArcBox for IT Pros](https://jumpstart.azure.com/azure_jumpstart_arcbox/ITPro). Special thanks to the [Jumpstart Team](https://aka.ms/arcjumpstart) for their excellent work.**
@@ -34,7 +35,7 @@ These are **initial-handoff** checks. If you revisit this walkthrough after migr
 ### **Task 2: Verify the deployed VM resources**
 Open *Hyper-V Manager* on the supplied host and ensure that four VMs are running.
 + MHBox-AzMigSrv
-    + This system will be used later to deploy the Azure Migrate appliance, which is required for the discovery process.
+    + This system will run the Azure Catalyst discovery appliance. Replication components are installed separately on the Hyper-V host in Challenge 5.
 + MHBox-SQL
     + This system hosts a Microsoft SQL Server installation to demonstrate the SQL assessment capabilities.
 + MHBox-Ubuntu-01
@@ -83,8 +84,8 @@ Within **the same** `<YOUR-LAB-RESOURCE-GROUP>`, verify the following. `<suffix>
 | Bastion access and NAT Gateways | Private administration and outbound connectivity for the respective networks |
 | Azure Key Vault, `mhkv` plus the unique suffix derived from the RG ID | Stores the host login username and generated password |
 
-**Textual architecture:** one learner resource group contains two networks. The source network contains the Hyper-V host and its nested appliance, SQL, Windows/IIS, and Ubuntu/Apache guests. Azure Migrate will later discover the guests and migrate the two web workloads into the destination network **without changing resource group**. Monitoring and App Service resources will also be created in this lab group during their exercises.
+**Textual architecture:** one learner resource group contains two networks. The source network contains the Hyper-V host and its nested appliance, SQL, Windows/IIS, and Ubuntu/Apache guests. In Azure Catalyst, you'll **Discover** the guests, **Decide** on a migration approach, **Plan** the target and sequence, then **Execute** a migration of the two web workloads into the destination network **without changing resource group**. Monitoring and App Service resources will also be created in this lab group during their exercises.
 
-Do not install the Azure Migrate appliance or configure replication, monitoring, or App Service yet. Keep the whole resource group through Challenges 2–8; deleting it would remove both the simulated source and the migrated environment.
+Do not install the discovery appliance or configure replication, monitoring, or App Service yet. Keep the whole resource group through Challenges 2–8; deleting it would remove both the simulated source and the migrated environment.
 
 You successfully completed Challenge 1! 🚀🚀🚀

@@ -4,179 +4,47 @@
 
 Duration: 60 minutes
 
-### **Task 1: Create an Azure Migrate project**
-
-Open the [Azure Portal](https://portal.azure.com) with your assigned learner account: **Owner on the Hack subscription**. Azure Migrate can register additional providers during project creation; RG Owner alone cannot register them at subscription scope.
-
 > [!NOTE]
-> Screenshots illustrate the portal workflow and may show older resource names. Use the lab resource group and Hyper-V host from your platform dashboard throughout; all learner-created resources belong in that group.
+> These screenshots are examples, not captures from your lab. Some still show **Azure Migrate**. Follow the written steps and use the subscription, resource group, and host assigned to you.
+> Microsoft Learn screenshots: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-In the search bar, enter *Azure Migrate* and select Azure Migrate from the list of services.
+### **Task 1: Create or open your Azure Catalyst project**
 
-![image](./img/AzMig1.png)
+1. Sign in to the [Azure portal](https://portal.azure.com) with your assigned learner account. Search for **Catalyst** and open the service. In **All projects**, open your existing lab project or select **Create project** if you don't have one. Use the assigned subscription and `<YOUR-LAB-RESOURCE-GROUP>`.
+2. Name the project and select the instructor-approved **Geography**. This controls where discovery metadata is stored, not the target region for assessment or migration. Keep the default **Artifact store** in your lab RG and default public endpoint connectivity. Select **Create**, wait for deployment, then open the project.
+3. If you're reusing a project, verify that it belongs to your lab and keep its existing appliance registration if discovery is already working. See the [project quickstart](https://learn.microsoft.com/en-us/azure/migrate/quickstart-create-project?view=migrate) for portal steps and artifact storage details.
 
-Select *All projects* from the navigation pane on the left and click *Create project*.
+![Azure portal All projects page with Create project highlighted](./img/learn-catalyst-create-project.png)
 
-![image](./img/AzMig2.png)
+*Find **Create project** in **All projects**. Source: [Microsoft Learn project quickstart](https://learn.microsoft.com/en-us/azure/migrate/quickstart-create-project?view=migrate#create-additional-projects).*
 
-> [!IMPORTANT]
-> To create a business case, make sure to select **Europe** as the *Geography* for the Azure Migrate project.
+### **Task 2: Install the Hyper-V discovery appliance**
 
-Select your existing `<YOUR-LAB-RESOURCE-GROUP>`, specify a name for the Azure Migrate project, and select a geography where the data will be stored. Do not create another resource group.
+1. Check the [Hyper-V discovery prerequisites](https://learn.microsoft.com/en-us/azure/migrate/tutorial-discover-hyper-v?view=migrate#prerequisites). In the project, start appliance-based discovery from the **Discover** stage on **Overview**. In the discovery wizard, choose **Hyper-V** as the source, supply an alphanumeric appliance name of 14 characters or fewer, and generate the project key. Keep the key private.
+2. Connect to the lab's Hyper-V host with Bastion and the supplied host login (or select **Password from Azure Key Vault**). Open Hyper-V Manager, connect to the existing **MHBox-AzMigSrv** guest, and use the **Migration Windows Guest** credentials from [Challenge 1](../challenge-01/solution-01.md#task-2-verify-the-deployed-vm-resources).
+3. On **MHBox-AzMigSrv**, download the PowerShell installer ZIP from the discovery wizard or the [Microsoft Learn script setup guide](https://learn.microsoft.com/en-us/azure/migrate/deploy-appliance-script?view=migrate#set-up-the-appliance-for-hyper-v). Follow the guide's verification steps and extract the ZIP. Do not import a new appliance VHD or run the appliance installer on the Hyper-V host.
+4. In elevated PowerShell on **MHBox-AzMigSrv**, change to the extracted folder and run `.\AzureMigrateInstaller.ps1`. Choose **Hyper-V**, **Azure public cloud**, and the default **public endpoint** by label, not menu number. Follow any restart prompt, then open **Appliance Configuration Manager**.
 
-Wait until the Azure Migrate project has been created. Select *All projects* from the navigation pane on the left.
-Your previously created Azure Migrate project should be listed. Click on it to open the project.
+![PowerShell installer with Hyper-V, Azure Public, and default public endpoint selected](./img/learn-hyper-v-installer.png)
 
-![image](./img/AzMig4.png)
+*Match the three option labels before confirming installation. Source: [Microsoft Learn Hyper-V appliance script guide](https://learn.microsoft.com/en-us/azure/migrate/deploy-appliance-script?view=migrate#set-up-the-appliance-for-hyper-v).*
 
-![image](./img/AzMig5.png)
+### **Task 3: Register the appliance and start discovery**
 
-### **Task 2: Install the Azure Migrate appliance for Hyper-V discovery**
+1. Accept the license terms and verify the project key in Configuration Manager. Let the connectivity and update checks finish. Use the displayed device code with your assigned learner account to register the appliance. If sign-in succeeds but registration is denied, check the [Microsoft Entra prerequisites](https://learn.microsoft.com/en-us/azure/migrate/prepare-azure-accounts?view=migrate) with the instructor separately from Azure RBAC.
+2. Under **Manage credentials and discovery sources**, add the Hyper-V **host** credentials from your lab Key Vault. Add the assigned host's private IP address or resolvable host name (for example, `mh-0013-hv`) as the discovery source, select the host credentials, and confirm validation succeeds.
+3. Add the separate **Windows guest** and **Ubuntu guest** credentials from [Challenge 1](../challenge-01/solution-01.md#task-2-verify-the-deployed-vm-resources) for software inventory and agentless dependency analysis. Don't reuse the host login. Select **Start discovery**.
 
-Hyper-V discovery uses an Azure Migrate appliance that connects to the Hyper-V host and continuously collects VM configuration, performance metadata, and workload inventory. For this Hack, install and register the appliance by running the PowerShell installation script on the existing **MHBox-AzMigSrv** nested server, and then connect it to the Hyper-V host named in your platform dashboard (for example, `mh-0013-hv` in a fresh `rg-labuser-0013` lab).
+![Appliance Configuration Manager showing Add credentials in Step 3 and Start discovery below](./img/learn-hyper-v-guest-credentials.png)
 
-> [!IMPORTANT]
-> Check the current [Hyper-V discovery prerequisites](https://learn.microsoft.com/en-us/azure/migrate/tutorial-discover-hyper-v?view=migrate#prerequisites) for the Azure Migrate appliance and Hyper-V host.
+*Use **Add credentials** in Step 3 for the guest accounts, not the Hyper-V host login. Source: [Microsoft Learn Hyper-V discovery tutorial](https://learn.microsoft.com/en-us/azure/migrate/tutorial-discover-hyper-v?view=migrate#provide-server-credentials).*
 
-In the Azure Portal select *Virtual machines* from the navigation pane on the left. Select the host named in your dashboard and log on via Azure Bastion with your host credentials:
+### **Task 4: Verify inventory**
 
-> [!NOTE]
-> You can also select *Password from Azure Key Vault* under *Authentication Type* to select the secret stored in the Key Vault.
+Open **Explore inventory > All inventory** or **Infrastructure**, and refresh until both **MHBox-Win2K22** (IIS) and **MHBox-Ubuntu-01** (Apache) appear. Verify the OS and source, and check **Action center** for discovery issues. If a VM is missing, verify that the source guest is running and check the appliance's host validation before you continue.
 
-![image](./img/AzMigApp1.png)
+![Lab example showing MHBox-Win2K22 and MHBox-Ubuntu-01 in All inventory](./img/Discover18.png)
 
-Start the Hyper-V Manager and connect to the **MHBox-AzMigSrv** server.
+*The lab example shows both web VMs. The extra database, web app, and dependency details may appear later.*
 
-The following credentials are being used inside the nested VMs.
-
-**Windows virtual machine credentials:**
-
-```text
-Username: Administrator
-Password: JS123!!
-```
-
-**Ubuntu virtual machine credentials:**
-
-```text
-Username: jumpstart
-Password: JS123!!
-```
-
-> [!IMPORTANT]
-> Run the following commands inside the **MHBox-AzMigSrv** virtual machine that was created for the discovery appliance during the lab deployment.
-
-![image](./img/AzMigApp2.png)
-
-Open Microsoft Edge on the Windows Server 2022 system, navigate to the [Azure Portal](https://portal.azure.com), and log in.
-In the search bar, enter *Azure Migrate* and select Azure Migrate from the list of services.
-
-![image](./img/AzMigApp3.png)
-
-Select *All projects* from the navigation pane on the left. Your previously created Azure Migrate project should be listed. Click it to open the project.
- 
-![image](./img/Discover1.png)
-
-Select *Start Discovery -> Using appliance -> for Azure*.
-
-![image](./img/Discover1-2.png)
-
-Select *Yes, with Hyper-V* from the *Are your servers virtualized* list. Enter a name in the *Name your appliance* field and click *Generate*. Wait until the project key has been created. Copy the project key and click *Download* to download the ZIP file containing the PowerShell script that installs the Azure Migrate appliance.
-
-![image](./img/Discover2.png)
-
-Open the folder containing the download and extract the ZIP file.
-
-![image](./img/Discover3.png)
-
-![image](./img/Discover3-1.png)
-
-Start an elevated PowerShell session and change to the folder where the contents were extracted.
-Run the script named AzureMigrateInstaller.ps1 and select *R* to confirm script execution.
-
-Select option 2 for *Hyper-V*.
-
-![image](./img/Discover4.png)
-
-Select option 1 for *Azure Public*.
-
-![image](./img/Discover6.png)
-
-Select option 1 for *public endpoint* and confirm your selection to start the installation.
-
-![image](./img/Discover7.png)
-
-Select *R* again and continue the installation.
-
-![image](./img/Discover8-1.png)
-
-Select *Y* again to uninstall IE11 and continue the installation.
-
-![image](./img/Discover8-2.png)
-
-The system will reboot automatically. Installation is now complete.
-
-![image](./img/Discover8-3.png)
-
-Wait for the reboot to complete, log in again, and proceed to Task 3.
-
-### **Task 3: Configure the Azure Migrate appliance**
-
-Open Azure Migrate Appliance Configuration Manager using the icon on the desktop.
-
-![image](./img/Discover9-0.png)
-
-Agree to the terms of use.
-
-![image](./img/Discover9.png)
-
-Paste the previously copied Azure Migrate project key and click *Verify*. Once the key is successfully verified, the latest appliance updates will be installed.
-
-> [!IMPORTANT]
-> If you forgot to copy the key, go back to the Azure Migrate project, select *Action center* from the left, click *Pending actions*, and then click *Register* to copy the key again.
-
-![image](./img/Discover9-1.png)
-
-![image](./img/Discover10.png)
-
-Wait for the appliance to check for and install required updates. Once this process is complete, log in to Azure using the provided code.
-
-![image](./img/Discover11.png)
-
-![image](./img/Discover12.png)
-
-![image](./img/Discover13.png)
-
-After successful authentication, the appliance will be registered with the Azure Migrate project.
-
-![image](./img/Discover14.png)
-
-Next, specify the credentials that the appliance will use to connect to the Hyper-V host and discover its VMs.
-
-> [!NOTE]
-> For the username and password, check the secrets in the Key Vault.
-
-![image](./img/Discover15.png)
-
-Next, map the credentials to the Hyper-V host. Make sure that validation is successful.
-
-![image](./img/Discover15-1.png)
-
-![image](./img/Discover15-2.png)
-
-Next, provide the VM credentials used to collect software inventory and workload details from the Windows and Ubuntu VMs.
-
-![image](./img/Discover16.png)
-
-To start discovery, click *Start discovery*.
-
-After discovery has been successfully initiated, go to the Azure portal to review the discovered inventory.
-
-![image](./img/Discover18.png)
-
-> [!NOTE]
-> If no inventory data is available, click *Refresh*.
-
-You successfully completed Challenge 2! 🚀🚀🚀
-
-The Azure Migrate project is in your single lab resource group and the discovery appliance runs inside the source Hyper-V host. Discovery does not create a separate destination resource group or migrate the guests; keep the source and destination networks and all lab resources for the following challenges.
+Leave the appliance running. A VM can appear in inventory before guest software, performance history, or dependency data is ready. Record what is still pending for Challenges 3 and 4. Discovery does not replicate the guests; the native Hyper-V provider handles that in Challenge 5.

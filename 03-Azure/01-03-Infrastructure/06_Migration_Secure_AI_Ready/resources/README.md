@@ -10,7 +10,8 @@ Instructors prepare Challenge 1 before the session. Both deployment options use 
 ## Before either deployment
 
 - Require **Owner on the Hack subscription** for the deployment account and learner accounts. This allows learners to register additional resource providers during the exercises; RG Owner with subscription Reader is not sufficient when those providers are not preregistered. Manual organizers assign subscription Owner themselves.
-- Arrange any separate Microsoft Entra permissions needed for Azure Migrate appliance registration; subscription Owner does not grant directory roles.
+- Arrange the [Microsoft Entra permissions for Azure Catalyst appliance registration](https://learn.microsoft.com/en-us/azure/migrate/prepare-azure-accounts?view=migrate) before handoff; subscription Owner does not grant directory roles. Agree on a [project geography](https://learn.microsoft.com/en-us/azure/migrate/supported-geographies?view=migrate) for discovered metadata separately from the workload's target region.
+- Allow at least 24 hours of collection after Challenge 2 where the schedule permits. For same-day labs, have an instructor business-case example and dependency map ready for discussion, or use the linked Microsoft Learn examples. Learners can submit their own business case and use as-is VM sizing while performance and dependency data are still collecting. Do not present example data as results from a learner's lab.
 - Check regional capacity and quota. New labs use a **Standard_D16s_v7** host and a **PremiumV2_LRS** data disk without a fixed availability zone. Confirm the host SKU, [nonzonal Premium SSD v2](https://learn.microsoft.com/azure/virtual-machines/disks-deploy-premium-v2#nonzonal-disks), and Azure Bastion are available in the chosen region. Budget per learner for 30 regional vCPUs, including 16 DSv7 and 10 BS-family vCPUs, and five Standard public IPs across the Hack. Quota and SKU availability don't guarantee allocation. See [quota requests](https://learn.microsoft.com/azure/quotas/quickstart-increase-quota-portal).
 - Resolve subscription policy restrictions and any required feature registrations with the organizer. Optional Defender plans must be separately approved and enabled; deployment does not change subscription-wide Defender plans.
 - Allow **35-90+ minutes** for initial setup. The USD 80 daily baseline estimate in [lab-defaults.json](../labautomation/lab-defaults.json) is a conservative planning value, not a quote; later exercises add costs.
@@ -149,6 +150,14 @@ For either option, complete [Solution 1's initial-handoff checks](../walkthrough
 For manual labs, securely provide the subscription, RG, region, host, Key Vault, network names, and login instructions to learners. References to the "dashboard" in later challenges mean these instructor-provided details when no Console is used.
 
 Keep the RG through Challenges 2-8: it contains both source and migrated resources. Azure Monitor may create an Azure-managed `MA_*_managed` group for workspace internals; do not delete it separately. At the end, obtain approval, complete supported migration/replication and backup cleanup, then remove the lab RG. Deletion removes the entire lab, not just the source environment.
+
+## Prepare for Challenge 7
+
+Learners create and configure their own Azure SRE Agent in [Challenge 7](../challenges/challenge-07.md); don't predeploy it in Challenge 1. Before class, confirm the creation wizard offers an approved region and model provider, the browser can reach `sre.azure.com` and `*.azuresre.ai`, and the budget covers [one agent per learner](https://learn.microsoft.com/azure/sre-agent/pricing-billing). The learner who creates the agent normally gets **SRE Agent Administrator** on it; subscription Owner alone won't grant portal chat or approval access.
+
+Use the native Azure Monitor integration only in a dedicated training subscription: each agent's **Monitoring Contributor** grant is subscription-scoped, so alert visibility and acknowledgment can cross lab groups. Each learner filters investigations by their own alert prefix. If matching alerts don't start a thread, use the walkthrough's chat path rather than waiting with a service down. Have learners delete their agents and temporary grants at the end of the challenge, leaving both recovered workloads for Challenge 8.
+
+Before teaching the approval exercise, run it once in the training tenant. The pilot confirmed a managed-identity VM restart and IIS recovery after chat confirmation, but did not confirm the end-to-end alert pickup and built-in approval card in one run.
 
 ## Deployment source
 

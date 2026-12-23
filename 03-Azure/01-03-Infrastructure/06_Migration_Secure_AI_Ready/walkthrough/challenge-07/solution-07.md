@@ -10,7 +10,7 @@ For the difference between the two offerings, see [Observability Agent vs. SRE A
 
 ## Task 1: Validate both workloads and complete preflight (10 minutes)
 
-Record your subscription ID, both migrated VM names, their region, and their Azure resource IDs (**VM > Properties > Resource ID**). Use the actual lab group from the platform dashboard throughout. Set your alert prefix to `mh7-<your-lab-resource-group>-`, for example `mh7-rg-labuser-0013-`. You'll use the same prefix for both alert names and the agent's response-plan filter. Connect to each VM with Azure Bastion. Monitoring was not preconfigured in Challenge 1.
+Record your subscription ID, both migrated VM names, their region, and their Azure resource IDs (**VM > Properties > Resource ID**). Use the actual lab group from the platform dashboard throughout. For names containing `<lab-suffix>`, use your learner number (for example `0013` from `rg-labuser-0013`) or an instructor-provided unique suffix. Set your alert prefix to `mh7-<your-lab-resource-group>-`, for example `mh7-rg-labuser-0013-`. You'll use the same prefix for both alert names and the agent's response-plan filter. Connect to each VM with Azure Bastion. Monitoring was not preconfigured in Challenge 1.
 
 ### Windows/IIS baseline
 
@@ -174,9 +174,9 @@ Record the output resource IDs. The template creates the event DCR and associati
 
 ### Option B: Create or reuse the foundation in the portal
 
-1. In the portal, open **Azure Monitor workspaces**. Select a suitable existing workspace in `<YOUR-LAB-RESOURCE-GROUP>`, or select **Create**, choose the Hack subscription and that exact resource group, and create an Azure Monitor workspace in a supported region for the migrated VMs. Follow [Manage an Azure Monitor workspace](https://learn.microsoft.com/azure/azure-monitor/metrics/azure-monitor-workspace-manage).
-2. Open **Log Analytics workspaces** and choose or create a workspace in **the same lab resource group**. Use a regional workspace supported by the Windows Infrastructure monitoring flow, normally in the VM's region. A workspace in another region is usable only if the current portal flow supports it; compatibility is not implied by placing it in the same RG. Azure Monitor workspaces hold metrics; Log Analytics workspaces hold logs and aren't interchangeable.
-3. Record both workspace resource IDs. During onboarding, explicitly select these workspaces rather than accepting a default in another resource group. Keep all user-controlled DCRs, alert rules, action groups, and identities in the lab group too.
+1. In the portal, open **Azure Monitor workspaces**. Reuse a suitable workspace in `<YOUR-LAB-RESOURCE-GROUP>` or select **Create**. Use the Hack subscription, your lab group, and a supported region for the migrated VMs. Enter **Name** `amw-mh-<lab-suffix>` (for example, `amw-mh-0013`). This workspace stores OpenTelemetry metrics. See [Manage an Azure Monitor workspace](https://learn.microsoft.com/azure/azure-monitor/metrics/azure-monitor-workspace-manage).
+2. Open **Log Analytics workspaces**. Reuse a suitable workspace in the **same lab resource group** or select **Create** and enter **Name** `law-mh-monitoring`. Use a region supported by the Windows Infrastructure monitoring flow, normally the Windows VM's region. This workspace stores the Windows service events, not the OpenTelemetry metrics.
+3. Record the actual names and resource IDs of both workspaces, especially if you reused existing ones. During onboarding, select those workspaces rather than accepting a default in another resource group. Keep all user-controlled DCRs, alert rules, action groups, and identities in the lab group too.
 4. Open the Azure Monitor workspace's **Settings > Properties**, turn on **Enable access using resource permissions**, and apply. This is **Use resource or workspace permissions** access mode; old workspaces can require workspace permissions instead.
 
 > [!IMPORTANT]
@@ -188,7 +188,7 @@ Create the identity before opening **Infrastructure monitoring** on either VM:
 
 If you used Option A, the identity and RG-scoped assignment already exist; verify them instead of creating duplicates.
 
-1. In the Azure portal, search for **Managed Identities**, select **Create**, and create a user-assigned managed identity such as `id-mh-monitor-alerts` in `<YOUR-LAB-RESOURCE-GROUP>` and the same region as the migrated VMs.
+1. In the Azure portal, search for **Managed Identities**, select **Create**, and enter **Name** `id-mh-monitor-alerts`. Use `<YOUR-LAB-RESOURCE-GROUP>` and the same region as the migrated VMs.
 2. Open the lab resource group, select **Access control (IAM)** > **Add role assignment**, choose **Monitoring Reader**, and assign it to the new user-assigned managed identity. This lab-scoped assignment covers both migrated VMs and the monitoring workspaces in the group.
 3. Confirm the identity's inherited **Monitoring Reader** access on both VMs and the Azure Monitor workspace. No subscription-level role assignment is needed for the alert identity.
 4. Reuse this identity for both migrated VMs. The [query-based metric alert identity requirements](https://learn.microsoft.com/azure/azure-monitor/alerts/alerts-query-based-metric-alerts-overview#managed-identities-for-query-based-alerts) require read access to the alert scope.
@@ -266,7 +266,7 @@ The first query must return recent data for each VM. The Linux query must return
 
 ## Task 3: Create service-specific alert paths (20 minutes)
 
-If you used Option A, `ag-mh-operators` already exists. Otherwise, open **Monitor > Alerts > Action groups > Create**, choose the Hack subscription and lab RG, name it `ag-mh-operators`, use display name `MHOperators`, and add an **Email** notification to an inbox you can read. Enable the common alert schema when offered. Select **Review + create**, then use **Test action group** to confirm delivery. Do not rely on an automatically selected training-account email address unless it receives mail.
+If you used Option A, `ag-mh-operators` already exists. Otherwise, open **Monitor > Alerts > Action groups > Create** and choose the Hack subscription and lab RG. Enter **Action group name** `ag-mh-operators` and **Display name** `MHOperators`. Add an **Email** notification named `LabOperator` using an inbox you can read. Enable the common alert schema when offered. Select **Review + create**, then use **Test action group** to confirm delivery. Do not rely on an automatically selected training-account email address unless it receives mail.
 
 Save both service-specific alert rules below in the lab group and select this action group on their **Actions** tab. An action-group test checks notification delivery, not VM telemetry or the alert condition.
 
@@ -284,7 +284,7 @@ Option A already created `dcr-iis-service-events` and associated it with the Win
    System!*[System[(EventID=7036)]]
    ```
 
-6. Set the destination to **Azure Monitor Logs** and select the Log Analytics workspace from the monitoring foundation, not the Azure Monitor metrics workspace.
+6. Set the destination to **Azure Monitor Logs** and select `law-mh-monitoring` (or the Log Analytics workspace you reused in Task 2), not the Azure Monitor metrics workspace.
 7. Create the DCR and verify its VM association.
 
 Confirm that the DCR's **Resources** page shows the Windows VM. You can use the Log Analytics workspace's **Logs** page to inspect any service-control records collected after the association:
@@ -363,9 +363,9 @@ An absence alert also fires when the VM or telemetry pipeline stops reporting; i
 
 ### Create the agent and connect telemetry
 
-1. In [the SRE Agent portal](https://sre.azure.com/), select **Create agent**. Choose your Hack subscription, your existing lab group, a unique name such as `sre-mh-0013`, and an instructor-approved region and model provider. Use **Create new** for the agent's own Application Insights unless the instructor provided a dedicated instance. Keep the generated resources in your lab group. Skip optional Entra Agent ID, code, and other integrations.
-2. Select **Create**, wait for **Succeeded**, and select **Set up your agent**. If provisioning reports a missing resource provider, check **Subscriptions > your Hack subscription > Resource providers** in Azure portal. Register the named provider there (for example, `Microsoft.App`) only in the approved training subscription, then retry after it shows **Registered**.
-3. Under **Quickstart > Logs**, select **+ > Log Analytics Workspace**, choose the **workload** workspace from Task 2 (not the agent's own Application Insights workspace), and select **Add connector**. If prompted for authentication, select the agent's **user-assigned managed identity** (UAMI). If you already finished the wizard, use [Build + setup > Extensions > Connectors](https://learn.microsoft.com/azure/sre-agent/setup-log-analytics-connector).
+1. In [the SRE Agent portal](https://sre.azure.com/), select **Create agent**. Choose your Hack subscription, your existing lab group, and an instructor-approved region and model provider. Enter **Agent name** `sre-mh-<lab-suffix>` (for example, `sre-mh-0013`). Use **Create new** for the agent's own Application Insights unless the instructor provided a dedicated instance. Keep the generated resources in your lab group. Skip optional Entra Agent ID, code, and other integrations.
+2. Select **Create**, wait for **Succeeded**, and select **Set up your agent**. Record the names of the agent's generated identity and any Application Insights or Log Analytics resources listed in the deployment details so you can identify them during cleanup. If provisioning reports a missing resource provider, check **Subscriptions > your Hack subscription > Resource providers** in Azure portal. Register the named provider there (for example, `Microsoft.App`) only in the approved training subscription, then retry after it shows **Registered**.
+3. Under **Quickstart > Logs**, select **+ > Log Analytics Workspace**, choose `law-mh-monitoring` (or the **workload** workspace you reused in Task 2), and select **Add connector**. Don't select the agent's own workspace. If prompted for a connector name, enter `lab-workload-logs`; if prompted for authentication, select the agent's **user-assigned managed identity** (UAMI). If you already finished the wizard, use [Build + setup > Extensions > Connectors](https://learn.microsoft.com/azure/sre-agent/setup-log-analytics-connector).
 4. Under **Azure resources > Add resources**, choose **Resource group**, select only your lab group, choose **Reader**, and review the assignments. This gives the agent read access to lab resources, metrics, and logs. Skip the **Incidents** quickstart option; you'll set up your own plan below. Select **Done and go to agent**.
 5. In Azure portal, open the agent resource's **Access control (IAM) > Role assignments** and confirm your training account has **SRE Agent Administrator** on that resource. If missing, use **Add > Add role assignment** on the agent. If the SRE portal shows **Access Required**, check the account and directory, wait for the assignment to propagate, then refresh.
 
@@ -401,7 +401,7 @@ An absence alert also fires when the VM or telemetry pipeline stops reporting; i
 ### Allow one kind of recovery on one VM
 
 1. In SRE Agent **Settings > General**, open the **Managed identity** link. Record the UAMI name and **Object (principal) ID**. This isn't `id-mh-monitor-alerts` or a VM identity.
-2. In Azure portal, open **your lab resource group > Access control (IAM) > Add > Add custom role**. Name it `MH7 Restart <lab resource group>` (use an instructor-provided unique suffix if needed), select **Start from scratch**, and under **Permissions > Add permissions > Microsoft Compute**, select only `Microsoft.Compute/virtualMachines/restart/action`. Under **Assignable scopes**, keep only your lab RG. Check the **JSON** tab for exactly that action, then select **Review + create > Create**. See [Create a custom role in Azure portal](https://learn.microsoft.com/azure/role-based-access-control/custom-roles-portal).
+2. In Azure portal, open **your lab resource group > Access control (IAM) > Add > Add custom role**. Enter **Custom role name** `MH7 Restart <lab resource group>` (for example, `MH7 Restart rg-labuser-0013`; use an instructor-provided unique suffix if needed). Select **Start from scratch**, and under **Permissions > Add permissions > Microsoft Compute**, select only `Microsoft.Compute/virtualMachines/restart/action`. Under **Assignable scopes**, keep only your lab RG. Check the **JSON** tab for exactly that action, then select **Review + create > Create**. See [Create a custom role in Azure portal](https://learn.microsoft.com/azure/role-based-access-control/custom-roles-portal).
 3. Open **your migrated Windows web VM > Access control (IAM) > Add role assignment**. Select the custom role, choose **Managed identity**, select the agent's UAMI, and save. Assign the role at **this VM** only, not at the RG. Check **Role assignments** on that VM for the right role and identity. The custom role's assignable scope makes the role available in the lab; it does not grant anyone permission by itself.
 
 **Checkpoint:** Both alert rules are enabled, both websites are healthy, IIS starts automatically, and the restart assignment names the agent UAMI on the one migrated Windows VM. Don't grant **Virtual Machine Contributor**, guest **Run Command**, or consent to on-behalf-of access as a workaround. If you can't confirm the assignment, do the investigation and use manual recovery.

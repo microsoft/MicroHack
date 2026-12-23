@@ -74,7 +74,7 @@ Enable metrics-based OpenTelemetry monitoring for both VMs. Collect the Windows 
 ## Actions
 
 1. **Check the baseline.** Verify that both sites return HTTP `200` and `W3SVC` starts automatically.
-2. **Enable monitoring.** Use the walkthrough's Bicep or portal path for the foundation. Onboard both VMs, enable Linux process metrics and Windows service-event collection, and verify the data arrives in your lab workspaces.
+2. **Enable monitoring.** Use the walkthrough's Bicep or [manual portal path](../walkthrough/challenge-07/solution-07.md#option-b-create-or-reuse-the-foundation-in-the-portal) for the foundation. The portal steps list the names to enter when creating each resource. Onboard both VMs, enable Linux process metrics and Windows service-event collection, and verify the data arrives in your lab workspaces.
 3. **Create your alerts.** Create the Apache PromQL absence rule and IIS KQL scheduled-query rule with the same lab-specific prefix. Use the lab email action group for both.
 4. **Build your SRE Agent.** Create it in the portal, connect your lab's telemetry and Azure Monitor, and configure a **Review** response plan filtered by your alert prefix. Leave the quickstart plan off. Give the agent identity restart permission on the migrated IIS VM only.
 5. **Trigger and investigate.** Stop Apache and IIS in a controlled manner, prove local HTTP failure, and look for the matching alerts and incident threads. If a matching alert doesn't start an investigation, start a chat with that alert's details and compare the agent's findings with your queries.

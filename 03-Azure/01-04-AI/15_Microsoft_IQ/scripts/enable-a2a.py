@@ -190,7 +190,7 @@ def main():
     say()
     say("Done. The A2A endpoint (the caller's A2A tool points here):")
     say(f"    {a2a_url}")
-    say("Wait 3 to 6 minutes before testing: until the role is active, the caller's run fails with a vague")
+    say("Wait 3 to 7 minutes before testing: until the role is active, the caller's run fails with a vague")
     say(f"\"tool_user_error\". Then test in the Foundry portal: project {caller_project} > Agents > {caller_agent} > Playground.")
 
 

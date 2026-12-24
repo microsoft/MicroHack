@@ -127,7 +127,7 @@ Kolvo's procurement board is at the emulator host + `/board`. Sign in with any l
 | State | What the board shows | Why |
 |---|---|---|
 | Before challenge 2 | All three suppliers "no answer", a red hint about Strandvik | Foundry fails Maria's **whole** response with `tool_user_error` when any A2A target is unreachable |
-| After challenge 2 (and the 3 to 5 minute wait) | Strandvik: case number and handover. Nordic: "in stock, ships today" from a stock list, cannot hold. Hallberg: office hours, answers after 08:45 | All three A2A targets reachable |
+| After challenge 2 (and the 3 to 7 minute wait) | Strandvik: case number and handover. Nordic: "in stock, ships today" from a stock list, cannot hold. Hallberg: office hours, answers after 08:45 | All three A2A targets reachable |
 | After the challenge 7 stretch | Strandvik's card carries the proposal and "final confirmation from Alex by 07:30" | Customer service hands over to `alex-agent` over A2A |
 
 - **Run 02:13** calls `maria-procurement` through the Responses API with the emulator's managed identity. A run takes 30 to 90 seconds; the button waits up to 180 seconds. One run at a time per lab. The last run stays on screen until the emulator restarts.

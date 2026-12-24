@@ -174,7 +174,7 @@ $dcrId = $null
 for ($attempt = 1; $attempt -le 30 -and -not $dcrId; $attempt++) {
     Update-MhhToken | Out-Null
     $component = Get-AzResource -ResourceGroupName $ResourceGroupName -ResourceType 'Microsoft.Insights/components' `
-        -Name $appInsightsName -ExpandProperties -ApiVersion '2020-02-02'
+        -Name $appInsightsName -ExpandProperties -ApiVersion '2020-02-02' -ErrorAction SilentlyContinue
     $dcrId = $component.Properties.DataCollectionRuleResourceId
     if (-not $dcrId) { Start-Sleep -Seconds 10 }
 }

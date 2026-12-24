@@ -109,7 +109,7 @@ $deployment = Invoke-MhhDeploymentWithRegionFallback `
     -DeploymentName          'lab' `
     -TemplateParameterObject @{
         suffix        = $suffix
-        userObjectId  = $AllowedEntraUserIds[0]
+        userObjectIds = @($AllowedEntraUserIds | Sort-Object -Unique)
         sourceBaseUrl = $sourceBaseUrl
     } `
     -Variations              $capacityVariations `

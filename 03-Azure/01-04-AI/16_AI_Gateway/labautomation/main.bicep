@@ -3,7 +3,8 @@
 
 @minLength(6)
 param suffix string
-param userObjectId string
+@description('Microsoft Entra object IDs of everyone in the lab (all hackers of the team), who receive data-plane access.')
+param userObjectIds array
 param location string = resourceGroup().location
 @description('Raw GitHub folder with the Caldova Ops service code (src/services).')
 param sourceBaseUrl string
@@ -34,7 +35,7 @@ module foundry 'modules/foundry.bicep' = {
   params: {
     suffix: suffix
     location: location
-    userObjectId: userObjectId
+    userObjectIds: userObjectIds
     capacities: modelCapacities
     tags: tags
   }

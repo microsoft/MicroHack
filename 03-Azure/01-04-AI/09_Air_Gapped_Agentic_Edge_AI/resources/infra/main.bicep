@@ -47,8 +47,8 @@ param authType string = 'password'
 @description('Whether to deploy Azure Bastion for browser-based SSH/RDP access.')
 param deployBastion bool = true
 
-@description('Optional Entra Object ID of the lab participant to grant RBAC roles.')
-param participantObjectId string = ''
+@description('Microsoft Entra object IDs of everyone in the lab (all hackers of the team), who receive data-plane access.')
+param participantObjectIds array = []
 
 var uniqueSuffix = substring(uniqueString(resourceGroup().id, environmentPrefix), 0, 6)
 var vmName = '${environmentPrefix}-host-${uniqueSuffix}'
@@ -409,15 +409,15 @@ resource identityRbacAdminRole 'Microsoft.Authorization/roleAssignments@2022-04-
   }
 }
 
-resource participantStorageRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(participantObjectId)) {
-  name: guid(schemaStorage.id, participantObjectId, storageBlobDataContributorRoleId)
+resource participantStorageRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for id in participantObjectIds: {
+  name: guid(schemaStorage.id, id, storageBlobDataContributorRoleId)
   scope: schemaStorage
   properties: {
-    principalId: participantObjectId
+    principalId: id
     principalType: 'User'
     roleDefinitionId: storageBlobDataContributorRoleId
   }
-}
+}]
 
 // ----------------------------------------------------------------------------
 // Outputs

@@ -6,13 +6,15 @@ Subscription providers are prepared once by [`shared-deploy-lab.ps1`](shared-dep
 
 | Resource | Type | Notes |
 |----------|------|-------|
-| Azure AI Foundry account | `Microsoft.CognitiveServices/accounts` | One per attendee (AIServices kind) |
+| Azure AI Foundry account | `Microsoft.CognitiveServices/accounts` | One per attendee (AIServices kind), named `invf-<hash>`. The Agentic hack (03) uses `inva-<hash>`, so one person can run both. |
 | Foundry project | `…/projects/inventory-hack` | System-assigned managed identity; provisioning is verified before the lab continues |
-| Model deployment (default gpt-5.4-mini) | GlobalStandard, desired capacity 200, sized from live quota | Used by all three agents. Configurable model/version/name/capacity; verified as Succeeded before readiness is reported. TPM/RPM per unit depend on the model. See [Capacity and scale](#capacity-and-scale). |
-| Fabric capacity (default **F4**) | `Microsoft.Fabric/capacities` | One per attendee; attendee set as **capacity admin**. Rehearse F4 against F8 before an event. SKU via `-FabricSkuName`. |
-| Application Insights (+ Log Analytics) | `Microsoft.Insights/components` + `Microsoft.OperationalInsights/workspaces` | Connected to the project as an `AppInsights` connection so the **Traces** tab works in Challenges 3–5 with no manual setup. Non-fatal if it fails. |
+| Model deployment (default gpt-5.4-mini) | GlobalStandard, fixed capacity tiers 200, 100, 50 | Used by all three agents. Configurable model/version/name/capacity. TPM/RPM per unit depend on the model. See [Capacity and scale](#capacity-and-scale). |
+| Fabric capacity (default **F4**) | `Microsoft.Fabric/capacities` | One per attendee (`invcap<hash>`), in the same region as the Foundry account; attendee set as **capacity admin**. Rehearse F4 against F8 before an event. SKU via `-FabricSkuName`. |
+| Application Insights (+ Log Analytics) | `Microsoft.Insights/components` + `Microsoft.OperationalInsights/workspaces` | Connected to the project as an `AppInsights` connection so the **Traces** tab works in Challenges 3-5 with no manual setup. |
 
-The script grants the **Foundry User** role to each attendee and to the Foundry project's managed identity at the Foundry account scope. It also sets each attendee as **admin of their own F4 capacity** (resolving their Entra object ID to a UPN via the platform `Get-MhhLabUser` helper), so they can create a workspace, assign it to the capacity, and publish their own Data Agent — no shared state, no cross-attendee contention.
+All resources and role assignments are in [`main.bicep`](main.bicep), deployed by one call to the platform helper `Invoke-MhhDeploymentWithRegionFallback` (deployment name `lab`). A rerun of a lab that deployed returns its outputs without redeploying.
+
+The template grants the **Foundry User** role to each attendee and to the Foundry project's managed identity at the Foundry account scope. It also sets each attendee as **admin of their own F4 capacity** (resolving their Entra object ID to a UPN via the platform `Get-MhhLabUser` helper), so they can create a workspace, assign it to the capacity, and publish their own Data Agent. There is no shared state and no cross-attendee contention.
 
 ## What the attendee does themselves (Challenge 1)
 
@@ -115,8 +117,8 @@ Attendees use these in the Foundry and Fabric portals — no SDK or code require
 - The deploying identity (the platform **service principal**) needs **Owner** on each attendee resource group so it can create resources and assign the **Foundry User** role to the attendee and project managed identity — the platform grants this automatically for `resourcegroup` deployments.
 - **`groups: ["M365-E5-Users"]`** in [`lab-defaults.json`](lab-defaults.json) — each attendee's lab Entra user gets a **Microsoft 365 E5** license (includes **Power BI Pro**), which is what lets them sign into the Fabric portal ([app.fabric.microsoft.com](https://app.fabric.microsoft.com)) and create a workspace. Without a Fabric/Power BI license the attendee cannot open the portal.
 - **The lab tenant must have Fabric enabled** — a Fabric **tenant-admin** setting (*“Users can create Fabric items”* / workspaces). This is **not** settable via `lab-defaults.json`; the tenant administrator for the lab tenant must turn it on, or attendees cannot create a workspace even with a license.
-- **Fabric F-SKU quota** in a preferred region (F4 = 4 CU → ~128 attendees per 512-CU subscription; drop to F2 = 2 CU to double that). The script checks the free CU per region and skips regions without enough. `westeurope` is not in the list because many lab subscriptions have 0 Fabric CU there.
-- **Model quota vs. subscription packing**: [`lab-defaults.json`](lab-defaults.json) packs **`labsPerSubscription: 5`**, each wanting capacity **200**. The script sizes each deployment from the live regional quota (see [Capacity and scale](#capacity-and-scale)); still confirm quota before the event so attendees get the full 200. Lower packing alone does not increase a deployment's TPM/RPM.
+- **Fabric F-SKU quota** in a preferred region (F4 = 4 CU, so about 128 attendees per 512-CU subscription; drop to F2 = 2 CU to double that). The script checks the free CU per region and skips regions without enough. `westeurope` is not in the list because many lab subscriptions have 0 Fabric CU there.
+- **Model quota vs. subscription packing**: [`lab-defaults.json`](lab-defaults.json) packs **`labsPerSubscription: 5`**, each wanting capacity **200**. Each lab takes the largest fixed tier (200, 100 or 50) that fits (see [Capacity and scale](#capacity-and-scale)); confirm quota before the event so attendees get the full 200. Lower packing alone does not increase a deployment's TPM/RPM.
 - The shared hook registers **`Microsoft.CognitiveServices`**, **`Microsoft.Fabric`**, **`Microsoft.Insights`**, **`Microsoft.OperationalInsights`**, and **`Microsoft.BotService`**, waiting up to five minutes per provider. The deploying identity needs subscription-level `Microsoft.Resources/subscriptions/providers/register/action`; resource-group Owner alone is insufficient. Registration failure blocks participant deployments. BotService is needed for the optional Teams publishing showcase, even though no shared bot is provisioned.
 
 > [!NOTE]
@@ -141,23 +143,26 @@ Per lab footprint:
 
 How the script uses quota:
 
-- **Model.** Before creating the Foundry account in a region, the script reads the
-  CognitiveServices `usages` API (`OpenAI.GlobalStandard.gpt-5.4-mini`) and sizes the
-  deployment to `min(200, floor(free / labsLeft))`. `labsLeft` is this lab plus the
-  labs of the subscription that have not deployed the model in that region yet (labs still starting in parallel count as left). The share is computed once, before the account is created, and reused for the deployment. If that is
-  below `ModelMinCapacity` (50), or the model is not offered there, the next preferred
-  region is tried. A re-run keeps the capacity of an existing deployment.
-- **Fabric.** Before creating the capacity in a region, the script reads the
-  `Microsoft.Fabric` `usages` API (api-version `2023-11-01`, entry `CapacityQuota`) and skips regions with fewer free
-  CU than the SKU needs. A failed create is cleaned up and the next region is tried.
-  The Fabric capacity can live in a different region from the Foundry account.
+- **One region for the whole lab.** `Invoke-MhhDeploymentWithRegionFallback` tries the
+  preferred regions in order and deploys [`main.bicep`](main.bicep) into the resource
+  group's region. If a deployment fails for capacity or quota, it tries the next tier,
+  then the next region (recreating the resource group there).
+- **Model.** Each lab gets one of three fixed capacity tiers: `ModelCapacity` (200),
+  half of it (100) and `ModelMinCapacity` (50), largest first. It does not divide the
+  live free quota by the labs left: labs deploy in parallel, so that reading is out of
+  date by the time it is used. Per region, `Get-MhhFoundryModelCapacity` keeps the tiers
+  that fit. A region where even 50 does not fit, or where the model is not offered, is
+  skipped with a warning. When quota cannot be read, all tiers are tried.
+- **Fabric.** Before a region is tried, the script checks that `Microsoft.Fabric/capacities`
+  is offered there and reads the `Microsoft.Fabric` `usages` API (api-version `2023-11-01`,
+  entry `CapacityQuota`). A region with fewer free CU than the SKU needs is skipped with a
+  warning. The Fabric capacity lives in the same region as the Foundry account.
 - **When all regions are short**, the lab fails with a clear message instead of
   returning a dashboard that does not work. Free quota or request more, then re-run.
 
 Regions (`swedencentral, norwayeast, francecentral`) were checked for gpt-5.4-mini
 2026-03-17 on GlobalStandard and for Fabric F-SKUs. Quota differs per subscription, so
 the script checks it at deploy time.
-
 Designed for 5 labs per subscription; not load-tested beyond 5 parallel labs.
 
 ## Deployment configuration
@@ -172,17 +177,17 @@ unless its invocation explicitly supplies overrides.
 | `ModelName` | `gpt-5.4-mini` | Underlying model |
 | `ModelVersion` | `2026-03-17` | Explicit version; change with the model |
 | `ModelDeploymentName` | `gpt-5.4-mini` | Name attendees select in every agent |
-| `ModelCapacity` | `200` | Desired GlobalStandard units, **not** a model-independent TPM count |
-| `ModelMinCapacity` | `50` | Smallest capacity the lab accepts; a region with less free quota per lab is skipped |
+| `ModelCapacity` | `200` | First (target) capacity tier in GlobalStandard units, **not** a model-independent TPM count. Half of it is the middle tier. |
+| `ModelMinCapacity` | `50` | Last capacity tier; a region that cannot fit it is skipped |
 | `FabricSkuName` | `F4` | SKU for a newly created capacity |
 
-Rerunning verifies an existing model deployment and keeps its current capacity, so a
-lab in use is never resized. A different model/version/SKU under the same name is
-rejected: use a new deployment name for a fallback. Existing Fabric capacities are
-**not resized** automatically; a different actual SKU is reported. A paused capacity
-is resumed, and a capacity left in a Failed state is deleted and created again.
-Model and Fabric failures do not produce a successful dashboard.
-
+A rerun of a lab that deployed returns the recorded outputs and changes nothing, so a lab
+in use is never resized. A paused Fabric capacity is resumed by a rerun. To change the
+model, SKU or capacity of an existing lab, delete its resource group and deploy again.
+Model and Fabric failures do not produce a successful dashboard. If the Foundry account
+name is already taken by another account (`CustomDomainInUse`), the script says so
+instead of reporting a quota problem; a soft-deleted account of the same lab is purged
+before the deployment.
 If using a fallback, deploy an explicitly supported version with sufficient quota,
 then select its **deployment name in all three agents** and run the same grounding,
 tool-call and approval checks. `gpt-4.1-mini` is a candidate to rehearse, **not a
@@ -279,7 +284,7 @@ python -m unittest discover -s '03-Azure\01-04-AI\02_Inventory_Planning_Fabric\t
 
 These tests execute the notebook's seed and configuration logic with fake SDK
 objects, exercise case-sensitive reference SQL, reject partial-table publication,
-and mock deployment failures/provider registration. They do **not** certify SDK
+and mock the region and model capacity tier selection and provider registration. They do **not** certify SDK
 compatibility, live natural-language query quality, F4/F8 performance or Teams.
 
 ## Live notebook acceptance

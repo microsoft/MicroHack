@@ -33,7 +33,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $scriptPath = Split-Path -Parent $MyInvocation.MyCommand.Definition
-$templatePath = Join-Path (Split-Path -Parent $scriptPath) 'resources\infra\main.bicep'
+# On the platform only labautomation is staged next to this script (as lab/); the rest of the hack sits under
+# solutions/ and challenges/. Locally it is the parent folder. Find whichever holds the hack's 'resources' folder.
+$hackRoot = @((Split-Path -Parent $scriptPath), (Join-Path (Split-Path -Parent $scriptPath) 'solutions'), (Join-Path (Split-Path -Parent $scriptPath) 'challenges')) |
+    Where-Object { Test-Path (Join-Path $_ 'resources') } | Select-Object -First 1
+if (-not $hackRoot) { throw "Could not find the hack's 'resources' folder next to '$scriptPath' or under solutions/ or challenges/." }
+$templatePath = Join-Path $hackRoot 'resources\infra\main.bicep'
 
 if ($DeploymentType -ne 'subscription' -and [string]::IsNullOrEmpty($ResourceGroupName)) {
     throw "ResourceGroupName must be provided when DeploymentType is '$DeploymentType'."
@@ -60,7 +65,7 @@ else {
 $adminUsername = 'edgeadmin'
 # Same password on every run for this lab, so the one on the dashboard keeps working after a rerun or a region fallback.
 $adminPassword = New-MhhStablePassword -Purpose 'edge-admin'
-$participantObjectId = if ($AllowedEntraUserIds.Count -gt 0) { $AllowedEntraUserIds[0] } else { '' }
+$participantObjectIds = @($AllowedEntraUserIds | Sort-Object -Unique)
 
 # The platform injects Update-MhhToken. This no-ops when it is missing, for example in local runs.
 function Update-LabToken {
@@ -215,7 +220,7 @@ $deploymentResult = Invoke-MhhDeploymentWithRegionFallback `
         adminPasswordOrKey      = $adminPassword
         authType                = 'password'
         deployBastion           = $true
-        participantObjectId     = $participantObjectId
+        participantObjectIds    = $participantObjectIds
         arcControlPlaneLocation = $arcControlPlaneLocation
     } `
     -Variations    $vmSizeVariations `

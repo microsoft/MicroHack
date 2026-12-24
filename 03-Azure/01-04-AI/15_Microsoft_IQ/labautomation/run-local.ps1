@@ -1,13 +1,15 @@
 # Local-only wrapper to run deploy-lab.ps1 outside the MicroHack platform.
 # It supplies stand-ins for the platform helpers (Get-MhhStableHash,
-# New-MhhStablePassword, Get-MhhLabUser, Update-MhhToken), pre-creates the
+# New-MhhStablePassword, Get-MhhLabUser, Update-MhhToken, Get-MhhFoundryModelCapacity,
+# Invoke-MhhDeploymentWithRegionFallback), pre-creates the
 # resource group, passes the signed-in user's Entra object ID, runs deploy-lab.ps1
 # and prints the credentials it returns.
 # Not part of the hack deliverable. For local end-to-end verification only.
 # Re-running it against the same resource group is safe (deploy-lab.ps1 is idempotent).
 #
 # Prerequisites: Connect-AzAccount (Az PowerShell) and az login (Azure CLI) to the
-# test subscription, Az.Accounts and Az.Resources installed.
+# test subscription, Az.Accounts and Az.Resources installed, and the Bicep CLI
+# (az bicep install).
 
 param(
     # Defaults to the current Az context subscription.
@@ -126,6 +128,77 @@ function Get-MhhLabUser {
 function Update-MhhToken {
     # Locally the credential is whatever you logged in with; nothing to refresh.
     return @{ Mode = 'Local'; Rotated = $false; Refreshed = @(); Skipped = @('AzPowerShell', 'AzureCli') }
+}
+
+# Reports every model as Unknown, so deploy-lab.ps1 offers every capacity tier and the
+# deployment itself shows whether the quota fits.
+function Get-MhhFoundryModelCapacity {
+    param([string]$Location, [string]$Model, [string]$Version, [string]$Sku, [long]$Target, [long]$Minimum = 1,
+        [string]$ModelFormat = 'OpenAI', [string]$AccountKind)
+    return [ordered]@{ Ok = $false; Status = 'Unknown'; Capacity = $null; Reason = @{ Code = 'LocalRun'; Message = 'not checked in a local run' } }
+}
+
+# Like the platform helper, a lab whose deployment already succeeded is returned as it is, and
+# otherwise each region's variations are tried in order. Unlike the platform helper it never
+# deletes a resource group that has resources: a region other than the group's own is skipped.
+function Invoke-MhhDeploymentWithRegionFallback {
+    param(
+        [string[]]$PreferredLocations, [string]$ResourceGroupName, [string[]]$RgOwnerEntraObjectIds,
+        [string]$TemplateFile, [hashtable]$TemplateParameterObject = @{}, [string]$DeploymentName = 'lab',
+        [hashtable]$Tag = @{}, [scriptblock]$Variations, [string[]]$VariationKeys = @()
+    )
+    $group = Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue
+    if ($group) {
+        $previous = Get-AzResourceGroupDeployment -ResourceGroupName $ResourceGroupName -Name $DeploymentName -ErrorAction SilentlyContinue
+        if ($previous -and $previous.ProvisioningState -eq 'Succeeded') {
+            Write-Host "[local] SKIP '$DeploymentName' already succeeded in '$($group.Location)'."
+            $values = @{}
+            foreach ($key in $VariationKeys) { $values[$key] = $previous.Parameters[$key].Value }
+            $outputs = @{}
+            foreach ($key in $previous.Outputs.Keys) { $outputs[$key] = $previous.Outputs[$key].Value }
+            return @{ Success = $true; Skipped = $true; LocationUsed = $group.Location; Values = $values; Outputs = $outputs }
+        }
+    }
+    foreach ($region in $PreferredLocations) {
+        if ($group -and $group.Location -ne $region -and
+            (Get-AzResource -ResourceGroupName $ResourceGroupName -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+            Write-Warning "[local] Skipping region '$region': resource group '$ResourceGroupName' has resources in '$($group.Location)'."
+            continue
+        }
+        foreach ($values in @(& $Variations $region)) {
+            $group = Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue
+            if ($group -and $group.Location -ne $region) {
+                Remove-AzResourceGroup -Name $ResourceGroupName -Force | Out-Null
+                $group = $null
+            }
+            if (-not $group) { $group = New-AzResourceGroup -Name $ResourceGroupName -Location $region -Tag $Tag }
+            elseif ($Tag.Count) { Update-AzTag -ResourceId $group.ResourceId -Tag $Tag -Operation Merge | Out-Null }
+            Write-Host "[local] Deploying '$DeploymentName' in '$region' with $(($values.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', ')."
+            try {
+                $result = New-AzResourceGroupDeployment -Name $DeploymentName -ResourceGroupName $ResourceGroupName `
+                    -TemplateFile $TemplateFile -TemplateParameterObject ($TemplateParameterObject + $values) -ErrorAction Stop
+                if ($result.ProvisioningState -eq 'Succeeded') {
+                    $outputs = @{}
+                    foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value }
+                    return @{ Success = $true; Skipped = $false; LocationUsed = $region; Values = $values; Outputs = $outputs }
+                }
+                Write-Warning "[local] Deployment ended as '$($result.ProvisioningState)'; trying the next variation."
+            } catch {
+                Write-Warning "[local] Deployment in '$region' failed; trying the next variation. $($_.Exception.Message)"
+            }
+        }
+    }
+    throw "RegionFallbackExhausted: no preferred region ($($PreferredLocations -join ', ')) could host the lab."
+}
+
+# Az PowerShell compiles .bicep with the Bicep CLI on PATH; reuse the Azure CLI's copy if that is the only one.
+if (-not (Get-Command bicep -ErrorAction SilentlyContinue)) {
+    $cliBicep = Join-Path $HOME '.azure/bin'
+    if (Test-Path (Join-Path $cliBicep 'bicep*')) {
+        $env:PATH = "$cliBicep$([IO.Path]::PathSeparator)$env:PATH"
+    } else {
+        throw 'Bicep CLI not found. Run "az bicep install" or see https://aka.ms/bicep-install.'
+    }
 }
 
 # ---------------------------------------------------------------------------

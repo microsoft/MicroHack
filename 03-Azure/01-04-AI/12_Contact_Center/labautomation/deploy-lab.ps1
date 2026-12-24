@@ -15,7 +15,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $scriptPath = Split-Path -Parent $MyInvocation.MyCommand.Definition
-$labRoot = Split-Path -Parent $scriptPath
+# On the platform only labautomation is staged next to this script (as lab/); the rest of the hack sits under
+# solutions/ and challenges/. Locally it is the parent folder. Find whichever holds the hack's 'infra' folder.
+$labRoot = @((Split-Path -Parent $scriptPath), (Join-Path (Split-Path -Parent $scriptPath) 'solutions'), (Join-Path (Split-Path -Parent $scriptPath) 'challenges')) |
+    Where-Object { Test-Path (Join-Path $_ 'infra') } | Select-Object -First 1
+if (-not $labRoot) { throw "Could not find the hack's 'infra' folder next to '$scriptPath' or under solutions/ or challenges/." }
 $context = Get-AzContext
 if (-not $context -or $context.Subscription.Id -ne $SubscriptionId) {
     throw 'The platform Azure context must match SubscriptionId.'

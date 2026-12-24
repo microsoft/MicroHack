@@ -15,6 +15,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $scriptPath = Split-Path -Parent $MyInvocation.MyCommand.Definition
+# On the platform only labautomation is staged next to this script (as lab/); the rest of the hack sits under
+# solutions/ and challenges/. Locally it is the parent folder. Find whichever holds the hack's 'infra' folder.
+$labRoot = @((Split-Path -Parent $scriptPath), (Join-Path (Split-Path -Parent $scriptPath) 'solutions'), (Join-Path (Split-Path -Parent $scriptPath) 'challenges')) |
+    Where-Object { Test-Path (Join-Path $_ 'infra') } | Select-Object -First 1
+if (-not $labRoot) { throw "Could not find the hack's 'infra' folder next to '$scriptPath' or under solutions/ or challenges/." }
 $context = Get-AzContext
 if (-not $context -or $context.Subscription.Id -ne $SubscriptionId) {
     throw 'The platform Azure context must match SubscriptionId.'
@@ -114,11 +119,22 @@ $capacityVariations = {
 # returns its outputs without redeploying, and a failed or interrupted run retries in place first. The template
 # takes its region from the resource group, so a region fallback really moves the lab.
 Update-LabToken
+# shared-deploy-lab.ps1 registers the providers; registration is asynchronous, so wait until they are ready.
+$labProviders = 'Microsoft.CognitiveServices', 'Microsoft.Storage', 'Microsoft.Search', 'Microsoft.OperationalInsights', 'Microsoft.Insights'
+for ($waited = 0; $waited -le 600; $waited += 15) {
+    Update-LabToken
+    $notReady = @($labProviders | Where-Object { (Get-AzResourceProvider -ProviderNamespace $_ -ErrorAction SilentlyContinue | Select-Object -First 1).RegistrationState -ne 'Registered' })
+    if ($notReady.Count -eq 0) { break }
+    if ($waited -ge 600) { throw "These resource providers are still not registered after 10 minutes: $($notReady -join ', '). Re-run the deployment later." }
+    Write-Host "[INFO]  Waiting for resource providers to register: $($notReady -join ', ')"
+    Start-Sleep -Seconds 15
+}
+
 $deployment = Invoke-MhhDeploymentWithRegionFallback `
     -PreferredLocations      $candidateRegions `
     -ResourceGroupName       $ResourceGroupName `
     -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
-    -TemplateFile            (Join-Path $scriptPath '..\infra\main.bicep') `
+    -TemplateFile            (Join-Path $labRoot 'infra\main.bicep') `
     -DeploymentName          'lab' `
     -TemplateParameterObject @{
         resourceSuffix       = $suffix

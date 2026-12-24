@@ -5,7 +5,7 @@
 @minLength(6)
 param suffix string
 param location string = resourceGroup().location
-param userObjectId string
+param userObjectIds array
 param tags object = {}
 
 @description('Model deployments. Capacity is thousands of tokens per minute per lab. All are sold directly by Azure, so no Marketplace purchase is needed.')
@@ -62,15 +62,15 @@ resource modelDeployments 'Microsoft.CognitiveServices/accounts/deployments@2025
 
 var foundryUser = '53ca6127-db72-4b80-b1b0-d745d6d5456d'
 
-resource userFoundry 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(account.id, userObjectId, foundryUser)
+resource userFoundry 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for id in userObjectIds: {
+  name: guid(account.id, id, foundryUser)
   scope: account
   properties: {
-    principalId: userObjectId
+    principalId: id
     principalType: 'User'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', foundryUser)
   }
-}
+}]
 
 output accountName string = account.name
 output accountId string = account.id

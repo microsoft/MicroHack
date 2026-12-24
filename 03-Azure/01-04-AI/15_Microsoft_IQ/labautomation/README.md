@@ -17,6 +17,7 @@ no local install, and they never run these scripts. Several labs share one subsc
 | File | Purpose |
 |------|---------|
 | [`deploy-lab.ps1`](deploy-lab.ps1) | Run by the MicroHack platform once per lab, unattended |
+| [`infra/main.bicep`](infra/main.bicep) | Every Azure resource and role assignment of one lab, deployed by `deploy-lab.ps1` |
 | [`setup-kolvo.ps1`](setup-kolvo.ps1) | Kolvo pre-build (agents, A2A, role). Called by `deploy-lab.ps1`; safe to run again on its own |
 | [`workiq-emulator/`](workiq-emulator/) | Work IQ emulator (MCP server, viewer, procurement board), deployed by `Deploy-WorkIQEmulator.ps1` |
 | [`run-local.ps1`](run-local.ps1) | Local test wrapper (platform helper stand-ins). Never run by the platform |
@@ -29,36 +30,55 @@ no local install, and they never run these scripts. Several labs share one subsc
   `ChatModelCapacity` (200), `GraphModelCapacity` (100), `EmbeddingModelCapacity` (50). The
   capacities are targets: see [Capacity and scale](#capacity-and-scale).
 - The platform pre-sets the Az context and pre-creates the resource group. The scripts never
-  call `Connect-AzAccount`, `Set-AzContext`, `az login` or `az account set`.
+  call `Connect-AzAccount`, `Set-AzContext`, `az login` or `az account set`, and never create
+  or delete the resource group themselves.
 - Helper files are found through `$PSScriptRoot`.
-- Platform helpers used: `Get-MhhStableHash`, `New-MhhStablePassword`, `Get-MhhLabUser`,
-  `Update-MhhToken`.
+- Platform helpers used: `Invoke-MhhDeploymentWithRegionFallback`, `Get-MhhFoundryModelCapacity`,
+  `Get-MhhStableHash`, `New-MhhStablePassword`, `Get-MhhLabUser`, `Update-MhhToken`.
 - Outputs are `@{ HackboxCredential = @{ name; value; note } }` objects (see
   [Outputs](#outputs)).
 
+## How a deployment runs
+
+1. **Template.** [`infra/main.bicep`](infra/main.bicep) holds every Azure resource and role
+   assignment in the table below (except the Work IQ emulator). One
+   `Invoke-MhhDeploymentWithRegionFallback` call deploys it with deployment name `lab`. The
+   template uses `resourceGroup().location`, so the helper's region choice moves the whole lab.
+2. **Post-deploy steps**, from the template outputs. They are not ARM, or they deploy code:
+   - Fabric capacity: resumed if paused; the deployment identity (service principal only) is
+     added as capacity admin.
+   - Fabric workspace on the capacity (Fabric REST API).
+   - Kolvo pre-build ([`setup-kolvo.ps1`](setup-kolvo.ps1), Foundry data plane).
+   - Work IQ emulator (`Deploy-WorkIQEmulator.ps1`). It stays a script: it publishes the code
+     package, holds the persona keys in its app settings and only touches a working app when
+     something changed, because an app update restarts it and resets its in-memory story.
+   - Storage and Search public access are read back and repaired if a policy changed them.
+   - The final Kolvo check waits for the rivals' A2A agent cards.
+
 ## What gets provisioned per lab
 
-Everything except Fabric lives in one region (the "lab region", normally `swedencentral`).
+Everything lives in one region (the "lab region", normally `swedencentral`), Fabric included.
 
 | Resource | Name | Notes |
 |----------|------|-------|
 | Log Analytics workspace | `iq-log-<hash>` | PerGB2018, 30 days |
 | Application Insights (workspace-based) | `iq-appi-<hash>` | Connected to both projects as `appinsights-strandvik` and `appinsights-kolvo` (category `AppInsights`, `ApiKey` = connection string). The names differ because a same-named connection in a second project collides. Also used by the Work IQ emulator. |
-| Foundry account (`AIServices`, S0) | `iq-<account-hash>` | Own hash: user ids plus the resource group name and creation time, so a re-provisioned lab gets a fresh subdomain (a purged and re-created subdomain keeps answering A2A "Project not found" for a long time). A re-run in the same group finds and reuses its tagged account. Custom subdomain, system identity, `allowProjectManagement = true`, public network access on, local auth disabled (Entra only) |
+| Foundry account (`AIServices`, S0) | `iq-<account-hash>` | Own hash: user ids plus the resource group name and creation time, the region and the capacity tier. So a re-provisioned lab, and every region or tier the fallback tries, gets a fresh subdomain (a purged and re-created subdomain can hang in `Creating` and keeps answering A2A "Project not found" for a long time). Custom subdomain, system identity, `allowProjectManagement = true`, public network access on, local auth disabled (Entra only) |
 | Foundry project | `strandvik` | System identity. **Empty**: participants build all Strandvik agents here |
 | Foundry project | `kolvo` | System identity. **Pre-built** by `setup-kolvo.ps1`, see [Kolvo pre-build](#kolvo-pre-build) |
-| Model `gpt-5.4-mini` | GlobalStandard, 200K TPM | Agents, rubric generation |
-| Model `gpt-5.6-luna` | GlobalStandard, 100K TPM | Evaluation judge, knowledge graph extraction |
-| Model `text-embedding-3-large` | GlobalStandard, 50K TPM | Foundry IQ knowledge sources |
+| Model `gpt-5.4-mini` (version `2026-03-17`) | GlobalStandard, 200K TPM | Agents, rubric generation |
+| Model `gpt-5.6-luna` (version `2026-07-09`) | GlobalStandard, 100K TPM | Evaluation judge, knowledge graph extraction |
+| Model `text-embedding-3-large` (version `1`) | GlobalStandard, 50K TPM | Foundry IQ knowledge sources |
 | Azure AI Search (Foundry IQ) | `iq-srch-<hash>` | **Basic**, system identity, `aadOrApiKey` with `http401WithBearerChallenge`, semantic ranker `free`, public network access on |
 | Storage account | `iqst<hash>` | StorageV2, Standard_LRS, TLS 1.2, no anonymous access, shared key off, blob soft delete on (7 days), versioning off (the knowledge graph stretch needs both) |
 | Blob container | `documents` | **Empty**. Participants upload the Strandvik documents (portal or notebook 00) |
-| Fabric capacity | `iqcap<hash>` | Default **F4**, lab user and deployment identity are **capacity admins**, left **Active** |
+| Fabric capacity | `iqcap<hash>` | Default **F4**, lab users (and a service principal deployment identity) are **capacity admins**, left **Active** |
 | Fabric workspace | `strandvik-<hash>` | On the lab capacity, lab user is **Admin**, Spark starter pool limited to 1 node per job and idle sessions end after 10 minutes (so table loads do not queue on F4). Best effort: if the deployment identity cannot call the Fabric API, the lab user creates it in the Fabric portal; if it cannot see the capacity, the workspace stays on Power BI Pro and the lab user switches it to Fabric (challenge 1, Part B) |
 | Work IQ emulator | `iq-wiq-<hash>` | Azure Functions Flex Consumption. MCP server (`/mcp`), viewer (`/viewer`), Kolvo procurement board (`/board`). Persona keys `alex` (participant) and `sam`; admin key stays in the app settings |
 
-Model versions are resolved at deploy time (the default GlobalStandard version), so the script
-does not break when a new version becomes the default.
+Model versions are fixed in `infra/main.bicep` (and in the capacity check in `deploy-lab.ps1`),
+with `versionUpgradeOption = OnceNewDefaultVersionAvailable`, so a deployed lab follows a new
+default version. Update both places when a version is retired.
 
 ## Kolvo pre-build
 
@@ -117,8 +137,8 @@ and the lab user credentials.
 
 ## RBAC
 
-The platform grants the lab user **Owner** on the resource group (control plane only). The
-script adds:
+The platform grants the lab users **Owner** on the resource group (control plane only). The
+template adds, for every id in `AllowedEntraUserIds`:
 
 | Principal | Scope | Roles (role id) |
 |-----------|-------|-----------------|
@@ -127,10 +147,11 @@ script adds:
 | Lab user | Storage account | Storage Blob Data Contributor |
 | Lab user | Application Insights and Log Analytics workspace | Log Analytics Reader (`73c42c96-874c-492b-b04d-ab87d138a893`), so traces show in Foundry (challenge 7) |
 | Lab user | Fabric | Capacity admin (UPN via `Get-MhhLabUser`), workspace Admin |
-| Search identity | Foundry account | Cognitive Services OpenAI User |
+| Search identity | Foundry account | Cognitive Services OpenAI User, Cognitive Services User |
 | Search identity | Storage account | Storage Blob Data Reader |
 | Each project identity | Search service | Search Index Data Reader, Search Index Data Contributor, Search Service Contributor |
 | Each project identity | Foundry account | Foundry User |
+| Each project identity | Application Insights | Monitoring Reader (evaluations on production traces) |
 | `maria-procurement` agent identity | kolvo project | Foundry Agent Consumer (`eed3b665-ab3a-47b6-8f48-c9382fb1dad6`) |
 | Work IQ emulator identity | kolvo project | Foundry User (the board's "Run 02:13" calls `maria-procurement`) |
 | Work IQ emulator identity | Foundry account | Cognitive Services OpenAI User (granted by `Deploy-WorkIQEmulator`) |
@@ -144,9 +165,9 @@ Maria's agent identity **Foundry Agent Consumer** on the strandvik customer serv
 Consumer and Foundry User. That is all the challenge needs, and the platform's Owner role on
 the resource group covers it too.
 
-Role assignments go through ARM REST with deterministic names, check for an existing
-assignment first, treat `RoleAssignmentExists` as success and retry while a new managed
-identity replicates (`PrincipalNotFound`).
+Role assignments live in the template with deterministic `guid()` names, so ARM keeps them
+idempotent and waits for new managed identities itself. The Maria, emulator and Fabric
+roles are set by the post-deploy steps, which read first and only write what is missing.
 
 ## Known waits
 
@@ -162,32 +183,42 @@ identity replicates (`PrincipalNotFound`).
 
 ## Region choice
 
-`preferredLocation` is `swedencentral, francecentral, switzerlandnorth`. On a fresh run the
-script picks the first region where Search offers new **Basic** services with the **semantic
-ranker**, the Search Basic quota is not used up, and all three models have enough
-GlobalStandard quota for at least their minimum capacity (see
-[Capacity and scale](#capacity-and-scale)). If a create still fails with a quota or capacity error, it removes what
-it created there (and purges the soft-deleted Foundry account) and tries the next region. A
-re-run stays in the region where the lab already lives. Fabric tries the lab region first.
+`preferredLocation` is `swedencentral, francecentral, switzerlandnorth`. Before any deployment
+the script checks each region and skips it (with a warning) when Search offers no new **Basic**
+services or no **semantic ranker** there, the Search Basic quota is used up, the Fabric SKU is
+not offered or the Fabric capacity quota (`CapacityQuota`, in CU) has too little left, or a
+model's GlobalStandard quota cannot fit its smallest tier (see
+[Capacity and scale](#capacity-and-scale)). The region fallback helper then deploys the
+template in the first region that passes, trying the capacity tiers in order, and moves on to
+the next region when Azure still rejects it for capacity or quota. Fabric stays in the lab
+region: F4 is offered in all three preferred regions, and the pre-check catches a Fabric
+quota shortage before anything is deployed. A rerun stays where the lab already lives.
 
 ## Deployment robustness
 
 | Concern | How the script handles it |
 |---------|---------------------------|
-| A control-plane call fails but the cmdlet does not throw | Every ARM call goes through `Invoke-MhhArm`, which throws on non-2xx and retries 429 and 5xx |
-| A PUT returns 2xx or 202 and fails later | `Wait-ArmProvisioned` polls every resource (account, both projects, each model deployment, Search, storage, Log Analytics, Fabric) until `Succeeded`; connections, containers and agents are read back after creation |
-| MCAPS policies force `publicNetworkAccess = Disabled` | The resource group gets `SecurityControl = Ignore` (merged, existing tags kept) before anything is created. Storage and Search public access are then re-read and repaired; the script fails rather than hand over a broken lab |
-| Soft-deleted Foundry account holds the subdomain | `CustomDomainInUse` triggers a purge and one retry |
+| A resource fails after its PUT was accepted | The template deployment only succeeds when every resource is `Succeeded`; the helper classifies a failure and resumes, tries the next tier or the next region |
+| A capacity or quota failure in one region | The helper deletes the lab's resource group (purging soft-deleted names) and redeploys in the next tier or region. The script never deletes and re-creates a Foundry account itself, and each tier and region uses its own Foundry subdomain |
+| An interrupted or failed run | The next run resumes the recorded `lab` deployment in place, with the same tier and names |
+| A control-plane call in a post-deploy step fails but the cmdlet does not throw | Those calls go through `Invoke-LabArm`, which throws on non-2xx and retries 429 and 5xx |
+| MCAPS policies force `publicNetworkAccess = Disabled` | The helper merges `SecurityControl = Ignore` into the resource group tags (existing tags kept) before the deployment. Storage and Search public access are then re-read and repaired; the script fails rather than hand over a broken lab |
 | A new data role is not active yet | Foundry data-plane calls in `setup-kolvo.ps1` retry 401/403 for up to 10 minutes |
-| Fabric capacity or workspace cannot be created | Logged as `[WARN]`; the rest of the lab works and the Fabric outputs are omitted |
-| Emulator settings | The Kolvo settings (`KOLVO_PROJECT_ENDPOINT`, `MARIA_AGENT_NAME=maria-procurement`, `WORKIQ_SEED=strandvik`, `WORKIQ_AUTO_SAM=false`) are passed as parameters and merged into the app settings again afterwards |
+| Fabric workspace cannot be created | Logged as `[WARN]`; the rest of the lab works and `FabricWorkspaceId` is omitted. Without any lab user UPN the capacity is skipped too, and the Fabric outputs are omitted |
+| Emulator settings | The Kolvo settings (`KOLVO_PROJECT_ENDPOINT`, `MARIA_AGENT_NAME=maria-procurement`, `WORKIQ_SEED=strandvik`, `WORKIQ_AUTO_SAM=false`) are passed to `Deploy-WorkIQEmulator` as parameters |
 | Long runs outlive the platform credential | `Update-MhhToken` between phases and in poll loops |
-| Re-runs | Every step is check-before-create, including the seeding steps: Application Insights connections, blob settings, the Kolvo agents, A2A and connections, and the Work IQ emulator (its app is not updated and its package not re-published when nothing changed, so a re-run keeps its in-memory story). Keys come from `New-MhhStablePassword`, so a re-run keeps them |
+| Reruns | See [How to re-run](#how-to-re-run). Keys come from `New-MhhStablePassword`, so a rerun keeps them |
 
 ## How to re-run
 
 - **Whole lab:** run `deploy-lab.ps1` again with the same parameters (platform re-deploy, or
-  `run-local.ps1` locally). It converges and changes nothing that is already right.
+  `run-local.ps1` locally). The helper finds the succeeded `lab` deployment and returns its
+  outputs without redeploying (`[fallback] SKIP 'lab' already succeeded`), so the model
+  capacities and role assignments stay as they are. The post-deploy steps run again and change
+  nothing that is already right: the Fabric capacity is resumed if a coach paused it, the
+  workspace and the Kolvo agents are found, and the Work IQ emulator app is not updated and its
+  package not re-published when nothing changed, so it keeps its in-memory story. A changed list
+  of lab users is not applied by a rerun: re-provision the lab instead.
 - **Kolvo only** (for example after a coach changed an agent by mistake):
 
   ```powershell
@@ -230,36 +261,38 @@ Codespaces hours every month), or uses a local clone.
 | Fabric capacity quota, 64 to 512 CU | F4 = 4 CU | 16 to 128 |
 | **Azure AI Search Basic services, 12 (some subscriptions 16)** | 1 | **12** |
 
-Search Basic and the two chat models bind at 10 to 12 labs. The chat models were raised to 200K and 100K because 100K was rate limited during rubric generation and evaluations; if a region has less quota, each lab takes a fair share down to half of that, and below that the deploy moves on to the next preferred region.
+Search Basic and the two chat models bind at 10 to 12 labs. The chat models were raised to 200K and 100K because 100K was rate limited during rubric generation and evaluations; if a region has less quota, a lab takes a smaller tier down to half of that, and below that the deploy moves on to the next preferred region.
 
 ## Capacity and scale
 
 Per lab footprint:
 
-| Scarce item | Per lab (target, minimum) | At `labsPerSubscription = 10` |
+| Scarce item | Per lab (capacity tiers) | At `labsPerSubscription = 10` |
 |-------------|---------------------------|-------------------------------|
-| gpt-5.4-mini GlobalStandard | 200K TPM, at least 100K | 2,000K TPM |
-| gpt-5.6-luna GlobalStandard | 100K TPM, at least 50K | 1,000K TPM |
-| text-embedding-3-large GlobalStandard | 50K TPM, at least 25K | 500K TPM |
+| gpt-5.4-mini GlobalStandard | 200K, 150K or 100K TPM | 2,000K TPM |
+| gpt-5.6-luna GlobalStandard | 100K, 75K or 50K TPM | 1,000K TPM |
+| text-embedding-3-large GlobalStandard | 50K, 40K or 25K TPM | 500K TPM |
 | Fabric capacity | F4 (4 CU) | 40 CU |
 | Azure AI Search Basic | 1 service | 10 services |
 | Functions Flex Consumption | 1 always-ready 2 GB instance | 10 instances |
 | VMs | none | none |
 
-How the model capacity is sized: just before each model deployment, the script reads the
-region's `usages` API (`OpenAI.GlobalStandard.<model>`) and deploys
-`min(target, max(floor(free / labsLeft), minimum))`, where `labsLeft` is `labsPerSubscription`
-minus the labs that already have a Foundry account in the subscription. The minimum is half the
-target. If even the minimum does not fit, the region is skipped (fresh run) or the deploy
-fails with a clear message (re-run in a region that is locked by existing resources). A lab
-that was deployed at a smaller capacity keeps it on a re-run.
+How the model capacity is sized: each lab tries three fixed tiers, all three models together:
+the target (`ChatModelCapacity`, `GraphModelCapacity`, `EmbeddingModelCapacity`), about three
+quarters of it, and half of it (the minimum the challenges work with). Before deploying in a
+region, `Get-MhhFoundryModelCapacity` reads the model quota: tiers that do not fit are left
+out, a region where even the smallest tier does not fit is skipped, and when the quota cannot
+be read every tier is tried. Labs deploy in parallel, so fixed tiers replace the old fair share
+of the live free quota, which was out of date by the time it was used. A rerun keeps the tier
+the lab was deployed with.
 
 When quota runs out:
 
-- **Models:** smaller capacity first (down to the minimum), then the next preferred region.
+- **Models:** the next smaller tier (down to half the target), then the next preferred region.
 - **Search Basic:** the next preferred region.
-- **Fabric:** the lab region first, then the other preferred regions. If none works, the lab
-  is handed over without Fabric and a coach creates the capacity by hand.
+- **Fabric:** the next preferred region (the whole lab moves, Fabric stays with it). Without
+  any lab user UPN the lab is handed over without Fabric and a coach creates the capacity by
+  hand.
 
 Designed for 10 labs per subscription; not load-tested with 10 labs deploying in parallel.
 
@@ -289,9 +322,11 @@ Re-running the script resumes it.
 ./run-local.ps1 -SubscriptionId <sub> -ResourceGroupName rg-iq-v2-test -PreferredLocation swedencentral
 ```
 
-`run-local.ps1` supplies stand-ins for the platform helpers, creates the resource group, uses
-your own object id as the lab user, runs `deploy-lab.ps1` and prints the outputs (secrets
-masked unless `-ShowSecrets`). Then run `bash ../create-env.sh rg-iq-v2-test` to check `.env`.
+`run-local.ps1` supplies stand-ins for the platform helpers (the region fallback stand-in never
+deletes a resource group that has resources, and the quota check reports every model as
+unknown), creates the resource group, uses your own object id as the lab user, runs
+`deploy-lab.ps1` and prints the outputs (secrets masked unless `-ShowSecrets`). It needs the
+Bicep CLI (`az bicep install`). Then run `bash ../create-env.sh rg-iq-v2-test` to check `.env`.
 
 ## Teardown
 
@@ -301,6 +336,8 @@ The platform deletes the lab resource group when the event ends. For a local tes
 az group delete -n rg-iq-v2-test --yes --no-wait
 ```
 
-The Foundry account stays soft-deleted for 48 hours. A new resource group gets a new account
-name, so it does not collide; if it ever does, the script purges the soft-deleted account when it
-hits `CustomDomainInUse` and retries once. Agent identities are removed with their agents.
+The Foundry account stays soft-deleted for 48 hours; purge it if you reuse the group name soon
+(`az cognitiveservices account purge`). A new resource group gets a new account name, so it does
+not collide. The Fabric workspace lives in the Fabric tenant, not in the resource group: delete
+it in the Fabric portal (workspace settings) or with the Fabric REST API. Agent identities are
+removed with their agents.

@@ -41,7 +41,7 @@ TOOL_FAILURE_HINT = (
     "Maria's whole request failed, so no supplier answered. This is the expected state before challenge 2: "
     "one A2A tool failing stops the whole run. Usually the target is Strandvik: the agent strandvik-customer-service "
     "does not exist yet, incoming A2A is not enabled on it, or Maria's agent identity does not have the "
-    "Foundry Agent Consumer role on the strandvik project. After the role grant, wait 3 to 5 minutes and run again."
+    "Foundry Agent Consumer role on the strandvik project. After the role grant, wait 3 to 7 minutes and run again."
 )
 
 _cred_lock = threading.Lock()

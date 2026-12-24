@@ -6,8 +6,16 @@ param location string = resourceGroup().location
 @maxLength(12)
 param resourceSuffix string
 
-@description('Microsoft Entra object ID of the participant who receives lab access.')
-param userObjectId string
+@description('Microsoft Entra object IDs of everyone in the lab (all hackers of the team), who receive data-plane access.')
+param userObjectIds array
+
+@description('gpt-5.6-luna capacity in units of 1K TPM. deploy-lab.ps1 sizes it from live quota.')
+@minValue(1)
+param chatModelCapacity int = 150
+
+@description('text-embedding-3-large capacity in units of 1K TPM. deploy-lab.ps1 sizes it from live quota.')
+@minValue(1)
+param embeddingModelCapacity int = 100
 
 var logAnalyticsName = 'log-fraud-${resourceSuffix}'
 var applicationInsightsName = 'appi-fraud-${resourceSuffix}'
@@ -146,7 +154,7 @@ resource embeddingDeployment 'Microsoft.CognitiveServices/accounts/deployments@2
 	}
 	sku: {
 		name: 'GlobalStandard'
-		capacity: 100
+		capacity: embeddingModelCapacity
 	}
 }
 
@@ -166,19 +174,19 @@ resource chatDeployment 'Microsoft.CognitiveServices/accounts/deployments@2025-0
 	}
 	sku: {
 		name: 'GlobalStandard'
-		capacity: 150
+		capacity: chatModelCapacity
 	}
 }
 
-resource participantFoundryUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-	name: guid(foundryProject.id, userObjectId, foundryUserRoleDefinitionId)
+resource participantFoundryUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for id in userObjectIds: {
+	name: guid(foundryProject.id, id, foundryUserRoleDefinitionId)
 	scope: foundryProject
 	properties: {
-		principalId: userObjectId
+		principalId: id
 		principalType: 'User'
 		roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', foundryUserRoleDefinitionId)
 	}
-}
+}]
 
 resource projectIdentityFoundryUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 	name: guid(foundryAccount.id, foundryProject.id, foundryUserRoleDefinitionId)
@@ -226,15 +234,15 @@ resource cosmosDatabase 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases@2025
 	}
 }
 
-resource participantCosmosDataContributor 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2025-04-15' = {
+resource participantCosmosDataContributor 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2025-04-15' = [for id in userObjectIds: {
 	parent: cosmosAccount
-	name: guid(cosmosAccount.id, userObjectId, cosmosDataContributorRoleDefinitionId)
+	name: guid(cosmosAccount.id, id, cosmosDataContributorRoleDefinitionId)
 	properties: {
-		principalId: userObjectId
+		principalId: id
 		roleDefinitionId: '${cosmosAccount.id}/sqlRoleDefinitions/${cosmosDataContributorRoleDefinitionId}'
 		scope: cosmosAccount.id
 	}
-}
+}]
 
 output applicationInsightsName string = applicationInsights.name
 output applicationInsightsConnectionString string = applicationInsights.properties.ConnectionString

@@ -58,4 +58,47 @@ This means participants never need to run a manual seeding step — by the time 
 Hackbox credentials, the data is already loaded. `walkthrough/challenge-01/solution-01.md`
 documents a manual fallback re-seed command in case this automatic step needs to be repeated.
 
+## Capacity and scale
+
+Per lab, `main.bicep` deploys:
+
+| Item | Per lab | At 5 labs per subscription |
+|---|---|---|
+| `gpt-5.4-mini` (GlobalStandard) | 50K TPM, at least 20K | 250K TPM |
+| `gpt-5.4` (GlobalStandard) | 50K TPM, at least 20K | 250K TPM |
+| `text-embedding-3-large` (Standard, regional) | 10K TPM | 50K TPM |
+| Azure AI Search | 1 Basic service | 5 Basic services |
+| API Management | 1 BasicV2 unit | 5 BasicV2 instances |
+| Cosmos DB, Container Registry, Container Apps environment | Serverless / Basic / no apps | No vCPU quota used |
+
+No VMs and no Fabric capacity are used.
+
+`deploy-lab.ps1` makes one `Invoke-MhhDeploymentWithRegionFallback` call for all preferred
+regions, with fixed capacity tiers as variations: 50K, then 30K, then 20K TPM for each GPT
+model (the embedding model stays at 10K). For each region it checks the model catalog and
+quota with `Get-MhhFoundryModelCapacity`, and whether new Azure AI Search Basic services
+can be created there (the Search offerings API), and offers only the tiers that currently
+fit; a region that cannot fit the last tier, or cannot create Search, is skipped. If a deployment fails on capacity or quota,
+the helper tries the next tier, then the next region. The template takes its region from the
+resource group, so a fallback really moves the lab.
+
+The stable deployment name `lab` makes reruns safe: a lab that deployed is returned as is,
+and a failed or interrupted run is retried in place first. A resource group that has
+resources but no `lab` deployment (for example a lab created by an older version of this
+script) is not touched; the run stops instead.
+
+### When a region has no Container Apps capacity
+
+The lab needs a new Container Apps environment. When a region is out of capacity for those,
+every attempt there fails with `ManagedEnvironmentCapacityHeavyUsageError`, and smaller model
+tiers cannot fix that: the platform helper still tries each tier in that region (deleting and
+recreating the resource group each time) before it moves on, which can add an hour or more.
+If the deployment log shows this error, remove that region from **Preferred Locations** for the
+event and redeploy. Wait about 15 minutes before redeploying a failed lab so that its deleted
+Foundry account name is released.
+
+Sweden Central is listed last for this reason.
+
+The lab is designed for `labsPerSubscription` = 5. It has not been load-tested beyond that.
+
 For the complete platform contract and helper cmdlet reference, see the [upstream MicroHack template documentation](https://github.com/microsoft/MicroHack/blob/main/99-MicroHack-Template/labautomation/README.md).

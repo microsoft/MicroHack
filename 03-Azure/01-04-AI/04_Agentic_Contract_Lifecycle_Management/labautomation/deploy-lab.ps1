@@ -11,12 +11,18 @@
     - imported Az.Accounts and Az.Resources for us
 
   Provisioning engine:
-    - Deploys infra/resources.bicep (resource-group-scoped) via
-      New-AzResourceGroupDeployment. This is the path used by the platform and by `azd up`.
+    - Deploys infra/resources.bicep (resource-group-scoped) through
+      Invoke-MhhDeploymentWithRegionFallback. The template takes its region from the
+      resource group.
 
   Robustness:
-    - Region fallback: the deployment is retried across $PreferredLocation (then
-      swedencentral -> westeurope -> norwayeast) until one region succeeds.
+    - Region fallback: one helper call for every region in $PreferredLocation (or
+      lab-defaults.json for a direct run). A region that cannot host the three models or
+      a new Search Basic service is skipped before any deployment.
+    - Capacity tiers: each model asks for 25K TPM, then 15K, then 10K. Only the tiers that
+      fit the region's quota are tried.
+    - Safe reruns: the stable deployment name 'lab' returns a deployed lab as is and
+      retries a failed or interrupted run in place first.
     - Multi-user RBAC: every id in $AllowedEntraUserIds is granted the data-plane
       roles (not just the first), so team labs work for all members. Idempotent.
     - Grounding RBAC: the Foundry account AND project managed identities are granted
@@ -50,11 +56,23 @@ function Get-OutVal {
     param($Outputs, [string]$Key)
     if (-not $Outputs) { return '' }
     # Some Az.Resources versions change the casing of output names (azurE_AI_PROJECT_ENDPOINT), and the
-    # Outputs dictionary is case-sensitive, so match the key case-insensitively.
+    # Outputs dictionary is case-sensitive, so match the key case-insensitively. Values may be raw
+    # deployment outputs (with .Value) or already flattened by Invoke-MhhDeploymentWithRegionFallback.
     foreach ($name in $Outputs.Keys) {
-        if ($name -ieq $Key) { return "$($Outputs[$name].Value)" }
+        if ($name -ieq $Key) {
+            $v = $Outputs[$name]
+            if ($null -ne $v -and $v.PSObject.Properties['Value']) { return "$($v.Value)" }
+            return "$v"
+        }
     }
     return ''
+}
+
+function Get-ArmJson {
+    param([string]$Path)
+    $resp = Invoke-AzRestMethod -Method GET -Path $Path
+    if ($resp.StatusCode -eq 200) { return $resp.Content | ConvertFrom-Json }
+    return $null
 }
 
 function Grant-MhhRole {
@@ -85,13 +103,17 @@ function Get-MhhIdentityPrincipalId {
     }
 }
 
-# --- Region fallback list ---------------------------------------------------
-# Honour the platform's ordered preference; fall back across regions that offer the
-# gpt-5.4 / gpt-5.4-nano / gpt-5.6-sol deployments.
-$candidateRegions = if ($PreferredLocation.Count -gt 0) { $PreferredLocation } else { @('swedencentral', 'westeurope', 'norwayeast') }
-
+# --- Region list -------------------------------------------------------------
+# Honour the platform's ordered preference. A direct run without -PreferredLocation
+# uses lab-defaults.json, so no region is hard-coded here. Every region is still
+# checked for the gpt-5.4 / gpt-5.4-nano / gpt-5.6-sol models and quota below.
 $scriptPath = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $bicepFile  = Join-Path $scriptPath 'infra/resources.bicep'
+$labDefaults = Get-Content (Join-Path $scriptPath 'lab-defaults.json') -Raw | ConvertFrom-Json
+$candidateRegions = @($PreferredLocation | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+if ($candidateRegions.Count -eq 0) {
+    $candidateRegions = @($labDefaults.preferredLocation -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+}
 
 # Primary RBAC principal — passed into the template (which grants the first user).
 # The multi-user loop below covers every remaining member of a team lab.
@@ -129,12 +151,12 @@ $effectiveLocation      = $null
 # --- Deploy the resource-group-scoped Bicep template ------------------------
 Write-Host "[INFO]  Engine: Bicep (infra/resources.bicep), resource-group-scoped."
 
-# Resolve / create the resource group per the platform contract (once).
+# Resolve the resource group per the platform contract (once).
 if ($DeploymentType -eq 'subscription') {
+    # Invoke-MhhDeploymentWithRegionFallback creates the group in the region it chooses.
     $hashInput = if ($AllowedEntraUserIds.Count -gt 0) { $AllowedEntraUserIds } else { @($SubscriptionId) }
     $stableHash = Get-MhhStableHash $hashInput -Length 24
     $effectiveResourceGroup = "rg-clm-microhack-$stableHash"
-    New-AzResourceGroup -Name $effectiveResourceGroup -Location $candidateRegions[0] -Force | Out-Null
 }
 else {
     # 'resourcegroup' / 'resourcegroup-with-subscriptionowner': RG pre-created, we hold Owner.
@@ -146,36 +168,94 @@ else {
 $resourceToken = (Get-MhhStableHash "$SubscriptionId-$effectiveResourceGroup" -Length 13).ToLower()
 
 # --- Model throughput per lab ------------------------------------------------
-# GlobalStandard capacity is expressed in thousands of tokens per minute.
-$modelCapacity = 25
+# GlobalStandard capacity is expressed in thousands of tokens per minute (TPM). Each lab gets
+# fixed capacity tiers rather than a share of the live free quota: labs deploy in parallel, so
+# a free-quota reading is out of date by the time it is used. The tiers are tried in order (the
+# first tier is the target, the last the minimum the challenges work with); a region that
+# cannot fit the last tier is skipped. Some 429 throttling is expected and part of the exercise.
+$models = @(
+    @{ Parameter = 'orchestratorCapacity'; Name = 'gpt-5.4';      Version = '2026-03-05'; Sku = 'GlobalStandard'; Tiers = @(25, 15, 10) }
+    @{ Parameter = 'clauseRiskCapacity';   Name = 'gpt-5.6-sol';  Version = '2026-07-09'; Sku = 'GlobalStandard'; Tiers = @(25, 15, 10) }
+    @{ Parameter = 'miniCapacity';         Name = 'gpt-5.4-nano'; Version = '2026-03-17'; Sku = 'GlobalStandard'; Tiers = @(25, 15, 10) }
+)
 
-foreach ($region in $candidateRegions) {
-    Write-Host "[INFO]  Model TPM per lab: ${modelCapacity}K for each model (gpt-5.4, gpt-5.6-sol, gpt-5.4-nano)."
-    Write-Host "[INFO]  Deploying Bicep -> RG '$effectiveResourceGroup' in '$region' (token '$resourceToken')..."
-    try {
-        $d = New-AzResourceGroupDeployment `
-            -ResourceGroupName $effectiveResourceGroup `
-            -TemplateFile $bicepFile `
-            -location $region `
-            -resourceToken $resourceToken `
-            -principalId $primaryPrincipalId `
-            -principalType 'User' `
-            -deploySql 'false' `
-            -deployBing 'false' `
-            -orchestratorCapacity $modelCapacity `
-            -clauseRiskCapacity $modelCapacity `
-            -miniCapacity $modelCapacity `
-            -tags $tags `
-            -ErrorAction Stop
-        $deployOutputs     = $d.Outputs
-        $effectiveLocation = $region
-        break
+# Regions where new Azure AI Search Basic services (with the semantic ranker the template
+# enables) can be created right now. Search runs out of capacity in some regions, and smaller
+# model tiers cannot fix that, so such a region is skipped before any deployment.
+$searchOfferings = $null
+try {
+    $offeringsResponse = Invoke-AzRestMethod -Method POST -Path '/providers/Microsoft.Search/fetchOfferings?api-version=2026-09-01-preview' -Payload '{}'
+    if ($offeringsResponse.StatusCode -eq 200) { $searchOfferings = ($offeringsResponse.Content | ConvertFrom-Json).regions }
+} catch { }
+if (-not $searchOfferings) { Write-Warning 'Could not read the Azure AI Search regional offerings; skipping that pre-check.' }
+
+# Returns, for one region, the capacity tiers that currently fit, largest first. Nothing means
+# the region is skipped. A model with fewer tiers keeps its last one.
+$capacityVariations = {
+    param($Location)
+    Update-MhhToken | Out-Null
+    if ($searchOfferings) {
+        $offer = $searchOfferings | Where-Object { ([string]$_.regionName -replace ' ', '').ToLower() -eq $Location } | Select-Object -First 1
+        if (-not $offer -or @($offer.skus | Where-Object { $_.sku.name -eq 'basic' }).Count -eq 0) {
+            Write-Warning "Skipping region '$Location': no new Azure AI Search Basic services can be created there."
+            return
+        }
+        if (@($offer.features | Where-Object { $_.name -eq 'SemanticSearch' }).Count -eq 0) {
+            Write-Warning "Skipping region '$Location': Azure AI Search there does not offer the semantic ranker."
+            return
+        }
     }
-    catch {
-        Write-Host "[WARN]  Bicep deployment failed in '$region': $_ — trying next region."
+    $basic = (Get-ArmJson "/subscriptions/$SubscriptionId/providers/Microsoft.Search/locations/$Location/usages?api-version=2025-05-01").value |
+        Where-Object { $_.name.value -eq 'basic' } | Select-Object -First 1
+    if ($basic -and [int]$basic.currentValue -ge [int]$basic.limit) {
+        Write-Warning "Skipping region '$Location': the Search Basic quota is used up ($($basic.currentValue)/$($basic.limit))."
+        return
+    }
+    $fits = @{}
+    foreach ($model in $models) {
+        $plan = Get-MhhFoundryModelCapacity -Location $Location -Model $model.Name -Version $model.Version -Sku $model.Sku `
+            -Target $model.Tiers[0] -Minimum $model.Tiers[-1] -AccountKind AIServices
+        if ($plan.Status -eq 'Blocked') {
+            Write-Warning "Skipping region '$Location': $($model.Name): $($plan.Reason.Message)"
+            return
+        }
+        # Unknown: quota could not be verified, so let the deployment try every tier.
+        $fits[$model.Parameter] = if ($plan.Status -eq 'Fits') { [int]$plan.Capacity } else { $model.Tiers[0] }
+    }
+    $tierCount = ($models | ForEach-Object { $_.Tiers.Count } | Measure-Object -Maximum).Maximum
+    for ($i = 0; $i -lt $tierCount; $i++) {
+        $tier = @{}
+        foreach ($model in $models) { $tier[$model.Parameter] = $model.Tiers[[Math]::Min($i, $model.Tiers.Count - 1)] }
+        if (@($models | Where-Object { $tier[$_.Parameter] -gt $fits[$_.Parameter] }).Count -eq 0) { $tier }
     }
 }
-if (-not $deployOutputs) { throw "Bicep deployment failed in all candidate regions: $($candidateRegions -join ', ')" }
+
+# One helper call for every preferred region. The stable -DeploymentName makes reruns safe: a
+# lab that deployed returns its outputs without redeploying, and a failed or interrupted run
+# retries in place first. The template takes its region from the resource group, so a region
+# fallback really moves the lab.
+Write-Host "[INFO]  Deploying Bicep -> RG '$effectiveResourceGroup' (token '$resourceToken'), regions: $($candidateRegions -join ', ')."
+Update-MhhToken | Out-Null
+$deployment = Invoke-MhhDeploymentWithRegionFallback `
+    -PreferredLocations      $candidateRegions `
+    -ResourceGroupName       $effectiveResourceGroup `
+    -RgOwnerEntraObjectIds   $AllowedEntraUserIds `
+    -TemplateFile            $bicepFile `
+    -DeploymentName          'lab' `
+    -TemplateParameterObject @{
+        resourceToken = $resourceToken
+        principalId   = $primaryPrincipalId
+        principalType = 'User'
+        deploySql     = 'false'
+        deployBing    = 'false'
+        tags          = $tags
+    } `
+    -Variations              $capacityVariations `
+    -VariationKeys           ($models | ForEach-Object { $_.Parameter })
+Update-MhhToken | Out-Null
+Write-Host "[OK]    Lab deployed in '$($deployment.LocationUsed)' with $(($models | ForEach-Object { "$($_.Name) $($deployment.Values[$_.Parameter])K" }) -join ', ') TPM$(if ($deployment.Skipped) { ' (already deployed, nothing changed)' })."
+$deployOutputs     = $deployment.Outputs
+$effectiveLocation = $deployment.LocationUsed
 
 Write-Host "[OK]    Provisioning complete in '$effectiveLocation' (resource group '$effectiveResourceGroup')."
 

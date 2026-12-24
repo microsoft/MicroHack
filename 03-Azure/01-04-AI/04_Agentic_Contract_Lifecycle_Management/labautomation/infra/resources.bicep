@@ -3,8 +3,8 @@
 // Mirrors labautomation/deploy.sh so `azd up` produces the same resources, model
 // deployments, and .env contract the challenges expect.
 // ==========================================================================
-@description('Azure region for all resources.')
-param location string
+@description('Azure region for all resources. Defaults to the resource group region.')
+param location string = resourceGroup().location
 
 @description('Short, unique token used to name globally-unique resources.')
 param resourceToken string
@@ -30,8 +30,8 @@ param deployBing string = 'false'
 param tags object = {}
 
 // ---- Model throughput (GlobalStandard capacity, in thousands of tokens per minute) ----
-// The platform entry point (deploy-lab.ps1) passes 25K TPM per model for each lab.
-// The defaults suit a single local lab.
+// The platform entry point (deploy-lab.ps1) passes 25K, 15K or 10K TPM per model for each lab,
+// the largest tier that fits the region's quota. The defaults suit a single local lab.
 @description('TPM (thousands) for the gpt-5.4 orchestrator / drafting deployment.')
 @minValue(1)
 param orchestratorCapacity int = 100

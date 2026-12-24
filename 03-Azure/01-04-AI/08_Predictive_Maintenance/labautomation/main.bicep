@@ -6,8 +6,8 @@ param location string = resourceGroup().location
 @maxLength(12)
 param resourceSuffix string
 
-@description('Microsoft Entra object ID of the participant who receives lab access.')
-param userObjectId string
+@description('Microsoft Entra object IDs of everyone in the lab (all hackers of the team), who receive data-plane access.')
+param userObjectIds array
 
 @description('SKU for the Azure AI Search service.')
 @allowed([
@@ -15,6 +15,18 @@ param userObjectId string
   'standard'
 ])
 param searchServiceSku string = 'basic'
+
+@description('gpt-5.4-mini capacity in units of 1K TPM. deploy-lab.ps1 sizes it from live quota.')
+@minValue(1)
+param gpt54MiniCapacity int = 50
+
+@description('gpt-5.4 capacity in units of 1K TPM. deploy-lab.ps1 sizes it from live quota.')
+@minValue(1)
+param gpt54Capacity int = 50
+
+@description('text-embedding-3-large capacity in units of 1K TPM. deploy-lab.ps1 sizes it from live quota.')
+@minValue(1)
+param embeddingCapacity int = 10
 
 var storageAccountName = 'stpdm${resourceSuffix}'
 var logAnalyticsWorkspaceName = 'log-pdm-${resourceSuffix}'
@@ -287,7 +299,7 @@ resource gpt5_4MiniDeployment 'Microsoft.CognitiveServices/accounts/deployments@
     aiProject
   ]
   sku: {
-    capacity: 50
+    capacity: gpt54MiniCapacity
     name: 'GlobalStandard'
   }
   properties: {
@@ -303,7 +315,7 @@ resource gpt5_4Deployment 'Microsoft.CognitiveServices/accounts/deployments@2025
   parent: aiFoundry
   name: 'gpt-5.4'
   sku: {
-    capacity: 50
+    capacity: gpt54Capacity
     name: 'GlobalStandard'
   }
   properties: {
@@ -322,7 +334,7 @@ resource textEmbeddingDeployment 'Microsoft.CognitiveServices/accounts/deploymen
   parent: aiFoundry
   name: 'text-embedding-3-large'
   sku: {
-    capacity: 10
+    capacity: embeddingCapacity
     name: 'Standard'
   }
   properties: {
@@ -449,57 +461,57 @@ resource apimCosmosDataContributor 'Microsoft.DocumentDB/databaseAccounts/sqlRol
 // participant needs explicit data-plane RBAC for services that don't grant
 // data access through subscription/resource-group Owner alone.
 
-resource participantFoundryUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource participantFoundryUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for id in userObjectIds: {
   scope: aiProject
-  name: guid(aiProject.id, userObjectId, foundryUserRoleId)
+  name: guid(aiProject.id, id, foundryUserRoleId)
   properties: {
     roleDefinitionId: foundryUserRoleId
-    principalId: userObjectId
+    principalId: id
     principalType: 'User'
   }
-}
+}]
 
 // Account-scope access: the Responses API (/openai/v1/responses) is a data action
 // on the Foundry/AI Services account, not on the project.
-resource participantFoundryUserOnAccount 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource participantFoundryUserOnAccount 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for id in userObjectIds: {
   scope: aiFoundry
-  name: guid(aiFoundry.id, userObjectId, foundryUserRoleId)
+  name: guid(aiFoundry.id, id, foundryUserRoleId)
   properties: {
     roleDefinitionId: foundryUserRoleId
-    principalId: userObjectId
+    principalId: id
     principalType: 'User'
   }
-}
+}]
 
-resource participantOpenAiContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource participantOpenAiContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for id in userObjectIds: {
   scope: aiFoundry
-  name: guid(aiFoundry.id, userObjectId, openAiContributorRoleId)
+  name: guid(aiFoundry.id, id, openAiContributorRoleId)
   properties: {
     roleDefinitionId: openAiContributorRoleId
-    principalId: userObjectId
+    principalId: id
     principalType: 'User'
   }
-}
+}]
 
-resource participantCosmosDataContributor 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2025-05-01-preview' = {
+resource participantCosmosDataContributor 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2025-05-01-preview' = [for id in userObjectIds: {
   parent: cosmosDbAccount
-  name: guid(cosmosDbAccount.id, userObjectId, cosmosDbDataContributorRoleId)
+  name: guid(cosmosDbAccount.id, id, cosmosDbDataContributorRoleId)
   properties: {
     roleDefinitionId: '${cosmosDbAccount.id}/sqlRoleDefinitions/${cosmosDbDataContributorRoleId}'
-    principalId: userObjectId
+    principalId: id
     scope: cosmosDbAccount.id
   }
-}
+}]
 
-resource participantStorageBlobDataContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource participantStorageBlobDataContributor 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for id in userObjectIds: {
   scope: storageAccount
-  name: guid(storageAccount.id, userObjectId, storageBlobDataContributorRoleId)
+  name: guid(storageAccount.id, id, storageBlobDataContributorRoleId)
   properties: {
     roleDefinitionId: storageBlobDataContributorRoleId
-    principalId: userObjectId
+    principalId: id
     principalType: 'User'
   }
-}
+}]
 
 // --- APIM: Machine API and Maintenance API, proxying Cosmos DB via APIM's managed identity ---
 // These are static conversions of the inline XML policies generated by

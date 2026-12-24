@@ -18,6 +18,11 @@ param(
 
 # Get the script directory.
 $scriptPath = Split-Path -Parent $MyInvocation.MyCommand.Definition
+# On the platform only labautomation is staged next to this script (as lab/); the rest of the hack sits under
+# solutions/ and challenges/. Locally it is the parent folder. Find whichever holds the hack's 'data' folder.
+$hackRoot = @((Split-Path -Parent $scriptPath), (Join-Path (Split-Path -Parent $scriptPath) 'solutions'), (Join-Path (Split-Path -Parent $scriptPath) 'challenges')) |
+    Where-Object { Test-Path (Join-Path $_ 'data') } | Select-Object -First 1
+if (-not $hackRoot) { throw "Could not find the hack's 'data' folder next to '$scriptPath' or under solutions/ or challenges/." }
 $effectiveAllowedEntraUserIds = @(
     $AllowedEntraUserIds |
     Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
@@ -64,29 +69,21 @@ function Publish-HackboxCredential {
     }
 }
 
-# Resolve effective location and enforce template constraint.
-# Only these regions support both the gpt-5.4 and mistral-document-ai-2512
-# model deployments.
-$supportedLocations = @("swedencentral", "francecentral", "germanywestcentral")
-$effectiveLocation = if ($PreferredLocation.Count -gt 0) { $PreferredLocation[0] } else { "swedencentral" }
-if ($effectiveLocation -notin $supportedLocations) {
-    Write-Host "[WARN] Requested location '$effectiveLocation' is not supported by this template. Using 'swedencentral'." -ForegroundColor Yellow
-    $effectiveLocation = "swedencentral"
+# Regions in priority order. The platform passes the list from lab-defaults.json;
+# a direct run falls back to that file. Each region is checked below for the
+# gpt-5.4 and mistral-document-ai-2512 models, their quota and Azure AI Search.
+$labDefaults = Get-Content (Join-Path $scriptPath 'lab-defaults.json') -Raw | ConvertFrom-Json
+$candidateRegions = @($PreferredLocation | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+if ($candidateRegions.Count -eq 0) {
+    $candidateRegions = @($labDefaults.preferredLocation -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
 }
 
 Write-Host "Claims Processing Hackathon - Lab Deployment" -ForegroundColor Cyan
 Write-Host "DeploymentType: $DeploymentType" -ForegroundColor Yellow
 Write-Host "Subscription ID: $SubscriptionId" -ForegroundColor Yellow
-Write-Host "Location: $effectiveLocation" -ForegroundColor Yellow
+Write-Host "Preferred locations: $($candidateRegions -join ', ')" -ForegroundColor Yellow
 Write-Host "ResourceGroupName: $ResourceGroupName" -ForegroundColor Yellow
 Write-Host ""
-
-# Ensure we are in the correct subscription context.
-$currentContext = Get-AzContext
-if (-not $currentContext -or -not $currentContext.Subscription -or $currentContext.Subscription.Id -ne $SubscriptionId) {
-    Write-Host "[WARN] Switching to subscription: $SubscriptionId" -ForegroundColor Yellow
-    Set-AzContext -SubscriptionId $SubscriptionId | Out-Null
-}
 
 # Ensure all resource providers required by the lab are registered.
 $requiredResourceProviders = @(
@@ -109,6 +106,7 @@ foreach ($providerNamespace in $requiredResourceProviders) {
         $registrationAttempts = 0
         do {
             Start-Sleep -Seconds 2
+            Update-MhhToken | Out-Null
             $provider = Get-AzResourceProvider -ProviderNamespace $providerNamespace -ErrorAction Stop
             $registrationAttempts++
         } while ($provider.RegistrationState -ne 'Registered' -and $registrationAttempts -lt 30)
@@ -127,11 +125,9 @@ foreach ($providerNamespace in $requiredResourceProviders) {
 # Determine effective resource group name.
 $effectiveResourceGroup = $ResourceGroupName
 if ($DeploymentType -eq 'subscription') {
+    # Invoke-MhhDeploymentWithRegionFallback creates the group in the region it chooses.
     $stableHash = Get-MhhStableHash $effectiveAllowedEntraUserIds -Length 24
     $effectiveResourceGroup = "lab-$stableHash"
-
-    Write-Host "Creating resource group (subscription mode): $effectiveResourceGroup" -ForegroundColor Yellow
-    New-AzResourceGroup -Name $effectiveResourceGroup -Location $effectiveLocation -Force | Out-Null
 }
 
 # Template file path.
@@ -141,55 +137,102 @@ if (-not (Test-Path $templateFile)) {
     exit 1
 }
 
-# Deploy resources.
-Write-Host "Deploying infrastructure resources..." -ForegroundColor Yellow
-$deploymentName = [System.IO.Path]::GetFileNameWithoutExtension($templateFile)
-try {
-    $deploymentParameters = @{
-        Name = $deploymentName
-        ResourceGroupName = $effectiveResourceGroup
-        TemplateFile = $templateFile
-        location = $effectiveLocation
-        deployModelDeployments = $true
-        allowedEntraUserIds = $effectiveAllowedEntraUserIds
-        Verbose = $true
-        ErrorAction = 'Stop'
-    }
-
-    $deployment = New-AzResourceGroupDeployment @deploymentParameters
-
-    Write-Host "Deployment succeeded." -ForegroundColor Green
+function Get-ArmJson([string]$Path) {
+    $response = Invoke-AzRestMethod -Method GET -Path $Path
+    if ($response.StatusCode -eq 200) { return $response.Content | ConvertFrom-Json }
+    return $null
 }
-catch {
-    $deploymentError = $_
-    Write-Host "[ERROR] Deployment failed: $deploymentError" -ForegroundColor Red
 
-    try {
-        $failedOperations = @(
-            Get-AzResourceGroupDeploymentOperation `
-                -ResourceGroupName $effectiveResourceGroup `
-                -DeploymentName $deploymentName `
-                -ErrorAction Stop |
-            Where-Object { $_.ProvisioningState -eq 'Failed' }
-        )
+# Model deployments in azuredeploy.json. gpt-5.4 is in thousands of tokens per minute,
+# mistral-document-ai-2512 in capacity units. Each lab gets fixed capacity tiers rather than a
+# share of the live free quota: labs deploy in parallel, so a free-quota reading is out of date
+# by the time it is used. The tiers are tried in order (the first tier is the target, the last
+# the minimum the challenges work with); a region that cannot fit the last tier is skipped.
+$models = @(
+    @{ Parameter = 'gptCapacity'; Name = 'gpt-5.4'; Version = '2026-03-05'; Format = 'OpenAI'; Sku = 'GlobalStandard'; Tiers = @(200, 100, 50) }
+    @{ Parameter = 'mistralCapacity'; Name = 'mistral-document-ai-2512'; Version = '1'; Format = 'Mistral AI'; Sku = 'GlobalStandard'; Tiers = @(8, 4, 2) }
+)
 
-        foreach ($failedOperation in $failedOperations) {
-            $target = $failedOperation.TargetResource
-            Write-Host "[ERROR] Failed resource: $($target.ResourceType)/$($target.ResourceName)" -ForegroundColor Red
-            Write-Host ($failedOperation.StatusMessage | ConvertTo-Json -Depth 20) -ForegroundColor Red
+# Regions where new Azure AI Search Basic services can be created right now. Search runs out
+# of capacity in some regions, and smaller model tiers cannot fix that, so such a region is
+# skipped before any deployment.
+$searchOfferings = $null
+try {
+    $offeringsResponse = Invoke-AzRestMethod -Method POST -Path '/providers/Microsoft.Search/fetchOfferings?api-version=2026-09-01-preview' -Payload '{}'
+    if ($offeringsResponse.StatusCode -eq 200) { $searchOfferings = ($offeringsResponse.Content | ConvertFrom-Json).regions }
+} catch { }
+if (-not $searchOfferings) { Write-Warning 'Could not read the Azure AI Search regional offerings; skipping that pre-check.' }
+
+# Returns, for one region, the capacity tiers that currently fit, largest first. Nothing means
+# the region is skipped. A model with fewer tiers keeps its last one.
+$capacityVariations = {
+    param($Location)
+    Update-MhhToken | Out-Null
+    if ($searchOfferings) {
+        $offer = $searchOfferings | Where-Object { ([string]$_.regionName -replace ' ', '').ToLower() -eq $Location } | Select-Object -First 1
+        if (-not $offer -or @($offer.skus | Where-Object { $_.sku.name -eq 'basic' }).Count -eq 0) {
+            Write-Warning "Skipping region '$Location': no new Azure AI Search Basic services can be created there."
+            return
         }
     }
-    catch {
-        Write-Host "[WARN] Could not retrieve failed deployment operations: $_" -ForegroundColor Yellow
+    $basic = (Get-ArmJson "/subscriptions/$SubscriptionId/providers/Microsoft.Search/locations/$Location/usages?api-version=2025-05-01").value |
+        Where-Object { $_.name.value -eq 'basic' } | Select-Object -First 1
+    if ($basic -and [int]$basic.currentValue -ge [int]$basic.limit) {
+        Write-Warning "Skipping region '$Location': the Search Basic quota is used up ($($basic.currentValue)/$($basic.limit))."
+        return
     }
+    $fits = @{}
+    foreach ($model in $models) {
+        $plan = Get-MhhFoundryModelCapacity -Location $Location -Model $model.Name -Version $model.Version -Sku $model.Sku `
+            -ModelFormat $model.Format -Target $model.Tiers[0] -Minimum $model.Tiers[-1] -AccountKind AIServices
+        if ($plan.Status -eq 'Blocked') {
+            Write-Warning "Skipping region '$Location': $($model.Name): $($plan.Reason.Message)"
+            return
+        }
+        # Unknown: quota could not be verified, so let the deployment try every tier.
+        $fits[$model.Parameter] = if ($plan.Status -eq 'Fits') { [int]$plan.Capacity } else { $model.Tiers[0] }
+    }
+    $tierCount = ($models | ForEach-Object { $_.Tiers.Count } | Measure-Object -Maximum).Maximum
+    for ($i = 0; $i -lt $tierCount; $i++) {
+        $tier = @{}
+        foreach ($model in $models) { $tier[$model.Parameter] = $model.Tiers[[Math]::Min($i, $model.Tiers.Count - 1)] }
+        if (@($models | Where-Object { $tier[$_.Parameter] -gt $fits[$_.Parameter] }).Count -eq 0) { $tier }
+    }
+}
 
+# One helper call for every preferred region. The stable -DeploymentName makes reruns safe: a
+# lab that deployed returns its outputs without redeploying, and a failed or interrupted run
+# retries in place first. The template takes its region from the resource group, so a region
+# fallback really moves the lab.
+Write-Host "Deploying infrastructure resources (regions: $($candidateRegions -join ', '))..." -ForegroundColor Yellow
+Update-MhhToken | Out-Null
+try {
+    $result = Invoke-MhhDeploymentWithRegionFallback `
+        -PreferredLocations      $candidateRegions `
+        -ResourceGroupName       $effectiveResourceGroup `
+        -RgOwnerEntraObjectIds   $effectiveAllowedEntraUserIds `
+        -TemplateFile            $templateFile `
+        -DeploymentName          'lab' `
+        -TemplateParameterObject @{
+            deployModelDeployments = $true
+            allowedEntraUserIds    = $effectiveAllowedEntraUserIds
+        } `
+        -Variations              $capacityVariations `
+        -VariationKeys           ($models | ForEach-Object { $_.Parameter })
+}
+catch {
+    Write-Host "[ERROR] Deployment failed: $_" -ForegroundColor Red
     exit 1
 }
+Update-MhhToken | Out-Null
+$deploymentOutputs = $result.Outputs
+$effectiveLocation = $result.LocationUsed
+Write-Host "Lab deployed in '$effectiveLocation' with gpt-5.4 $($result.Values.gptCapacity)K TPM, mistral-document-ai-2512 $($result.Values.mistralCapacity) units$(if ($result.Skipped) { ' (already deployed, nothing changed)' })." -ForegroundColor Green
 
 # Confirm every participant received the Foundry data-plane role required by
 # the agent SDK. Account scope is inherited by the project and covers the
 # Microsoft.CognitiveServices/accounts/AIServices/agents actions.
-$aiFoundryAccountName = $deployment.Outputs.aiFoundryHubName.Value
+$aiFoundryAccountName = $deploymentOutputs['aiFoundryHubName']
 $aiFoundryAccountScope = "/subscriptions/$SubscriptionId/resourceGroups/$effectiveResourceGroup/providers/Microsoft.CognitiveServices/accounts/$aiFoundryAccountName"
 foreach ($entraUserId in $effectiveAllowedEntraUserIds) {
     $foundryUserAssignment = Get-AzRoleAssignment `
@@ -200,11 +243,17 @@ foreach ($entraUserId in $effectiveAllowedEntraUserIds) {
 
     if (-not $foundryUserAssignment) {
         Write-Host "Granting Foundry User to participant: $entraUserId" -ForegroundColor Yellow
-        New-AzRoleAssignment `
-            -ObjectId $entraUserId `
-            -RoleDefinitionName 'Foundry User' `
-            -Scope $aiFoundryAccountScope `
-            -ErrorAction Stop | Out-Null
+        try {
+            New-AzRoleAssignment `
+                -ObjectId $entraUserId `
+                -RoleDefinitionName 'Foundry User' `
+                -Scope $aiFoundryAccountScope `
+                -ErrorAction Stop | Out-Null
+        }
+        catch {
+            # The template grants the same role; a grant that lands in between is fine.
+            if ("$_" -notmatch 'RoleAssignmentExists|already exists') { throw }
+        }
     }
 
     Write-Host "Verified Foundry User role for participant: $entraUserId" -ForegroundColor Green
@@ -233,8 +282,8 @@ $storageAccountName = if ($storageAccounts) { $storageAccounts[0].Name } else { 
 $searchServiceName = if ($searchServices) { $searchServices[0].Name } else { "" }
 $aiFoundryName = if ($aiFoundry) { $aiFoundry[0].Name } else { "" }
 
-$aiFoundryProjectName = if ($deployment.Outputs -and $deployment.Outputs.ContainsKey('aiFoundryProjectName')) {
-    $deployment.Outputs.aiFoundryProjectName.Value
+$aiFoundryProjectName = if ($deploymentOutputs -and $deploymentOutputs.ContainsKey('aiFoundryProjectName')) {
+    $deploymentOutputs['aiFoundryProjectName']
 }
 elseif ($projectResources) {
     ($projectResources[0].Name -split '/')[1]
@@ -243,22 +292,22 @@ else {
     ""
 }
 
-$searchIndexName = if ($deployment.Outputs -and $deployment.Outputs.ContainsKey('searchIndexName')) {
-    $deployment.Outputs.searchIndexName.Value
+$searchIndexName = if ($deploymentOutputs -and $deploymentOutputs.ContainsKey('searchIndexName')) {
+    $deploymentOutputs['searchIndexName']
 }
 else {
     "crash-statements"
 }
 
-$blobContainerName = if ($deployment.Outputs -and $deployment.Outputs.ContainsKey('blobContainerName')) {
-    $deployment.Outputs.blobContainerName.Value
+$blobContainerName = if ($deploymentOutputs -and $deploymentOutputs.ContainsKey('blobContainerName')) {
+    $deploymentOutputs['blobContainerName']
 }
 else {
     "claims-data"
 }
 
-$policiesContainerName = if ($deployment.Outputs -and $deployment.Outputs.ContainsKey('policiesContainerName')) {
-    $deployment.Outputs.policiesContainerName.Value
+$policiesContainerName = if ($deploymentOutputs -and $deploymentOutputs.ContainsKey('policiesContainerName')) {
+    $deploymentOutputs['policiesContainerName']
 }
 else {
     "policies"
@@ -299,8 +348,8 @@ if ($aiFoundryName) {
 
 $searchServiceEndpoint = if ($searchServiceName) { "https://$searchServiceName.search.windows.net" } else { "" }
 $aiFoundryEndpoint = if ($aiFoundryName) { "https://$aiFoundryName.cognitiveservices.azure.com/" } else { "" }
-$deployedProjectEndpoint = if ($deployment.Outputs -and $deployment.Outputs.ContainsKey('aiFoundryProjectEndpoint')) {
-    $deployment.Outputs.aiFoundryProjectEndpoint.Value
+$deployedProjectEndpoint = if ($deploymentOutputs -and $deploymentOutputs.ContainsKey('aiFoundryProjectEndpoint')) {
+    $deploymentOutputs['aiFoundryProjectEndpoint']
 }
 else {
     ""
@@ -353,18 +402,19 @@ Publish-HackboxCredential -Name "MISTRAL_DOCUMENT_AI_KEY" -Value $aiFoundryKey -
 Publish-HackboxCredential -Name "MISTRAL_DOCUMENT_AI_API_VERSION" -Value "2024-05-01-preview" -Note "Mistral OCR API version used by scripts"
 
 if ($storageAccounts) {
+    Update-MhhToken | Out-Null
     Write-Host ""
     Write-Host "Uploading claim data assets to blob storage..." -ForegroundColor Yellow
 
     $storageAccountName = $storageAccounts[0].Name
-    $uploadContainerName = if ($deployment.Outputs -and $deployment.Outputs.ContainsKey('blobContainerName')) {
-        $deployment.Outputs.blobContainerName.Value
+    $uploadContainerName = if ($deploymentOutputs -and $deploymentOutputs.ContainsKey('blobContainerName')) {
+        $deploymentOutputs['blobContainerName']
     }
     else {
         "claims-data"
     }
 
-    $claimsDataRoot = Join-Path (Split-Path -Parent $scriptPath) "data\claims"
+    $claimsDataRoot = Join-Path $hackRoot "data\claims"
 
     if (Test-Path $claimsDataRoot) {
         try {
@@ -390,7 +440,7 @@ if ($storageAccounts) {
     Write-Host ""
     Write-Host "Uploading policy documents to blob storage..." -ForegroundColor Yellow
 
-    $policiesDataRoot = Join-Path (Split-Path -Parent $scriptPath) "data\policies"
+    $policiesDataRoot = Join-Path $hackRoot "data\policies"
 
     if (Test-Path $policiesDataRoot) {
         try {

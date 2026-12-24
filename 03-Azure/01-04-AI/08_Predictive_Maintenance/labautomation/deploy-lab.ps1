@@ -68,10 +68,11 @@ if($DeploymentType -eq 'resourcegroup' -and [string]::IsNullOrEmpty($ResourceGro
 }
 
 if($PreferredLocation.Count -gt 0) {
-    $effectiveLocation = $PreferredLocation[0]
+    $candidateRegions = @($PreferredLocation)
 } else {
-    $effectiveLocation = "swedencentral"
+    $candidateRegions = @("swedencentral")
 }
+$effectiveLocation = $candidateRegions[0]
 
 if($DeploymentType -eq 'subscription') {
     $stableHash = Get-MhhStablehash $AllowedEntraUserIds -Length 24
@@ -104,23 +105,84 @@ $apimName = "apim-pdm-$resourceSuffix"
 @{"HackboxCredential" = @{ name = "FoundryAccountName"; value = $foundryAccountName; note = "The name of the Microsoft Foundry account" }}
 @{"HackboxCredential" = @{ name = "FoundryProjectName"; value = $foundryProjectName; note = "The name of the Microsoft Foundry project" }}
 @{"HackboxCredential" = @{ name = "ApiManagementName"; value = $apimName; note = "The name of the API Management instance (Machine API / Maintenance API)" }}
-@{"HackboxCredential" = @{ name = "EffectiveLocation"; value = $effectiveLocation; note = "The effective Azure region for the lab deployment" }}
 
-$template = Join-Path $scriptPath "main.bicep"
-$templateParameters = @{
-    location = $effectiveLocation
-    resourceSuffix = $resourceSuffix
-    userObjectId = $AllowedEntraUserIds[0]
+# The platform injects Update-MhhToken. This no-ops when it is missing, for example in local runs.
+function Update-LabToken {
+    if (Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
 }
 
+# Model deployments in main.bicep, in units of 1K TPM. Each lab gets fixed capacity tiers rather than a share of
+# the live free quota: labs deploy in parallel, so a free-quota reading is out of date by the time it is used.
+# The tiers are tried in order (the first tier is the target, the last the minimum the lab works with); a region
+# that cannot fit the last tier is skipped.
+$models = @(
+    @{ Parameter = "gpt54MiniCapacity"; Name = "gpt-5.4-mini"; Version = "2026-03-17"; Sku = "GlobalStandard"; Tiers = @(50, 30, 20) }
+    @{ Parameter = "gpt54Capacity"; Name = "gpt-5.4"; Version = "2026-03-05"; Sku = "GlobalStandard"; Tiers = @(50, 30, 20) }
+    @{ Parameter = "embeddingCapacity"; Name = "text-embedding-3-large"; Version = "1"; Sku = "Standard"; Tiers = @(10) }
+)
+
+# Regions where new Azure AI Search Basic services can be created right now. Search runs out of capacity in some
+# regions, and smaller model tiers cannot fix that, so such a region is skipped before any deployment.
+$searchOfferings = $null
+try {
+    $offeringsResponse = Invoke-AzRestMethod -Method POST -Path "/providers/Microsoft.Search/fetchOfferings?api-version=2026-09-01-preview" -Payload '{}'
+    if ($offeringsResponse.StatusCode -eq 200) { $searchOfferings = ($offeringsResponse.Content | ConvertFrom-Json).regions }
+} catch { }
+if (-not $searchOfferings) { Write-Warning "Could not read the Azure AI Search regional offerings; skipping that pre-check." }
+
+# Returns, for one region, the capacity tiers that currently fit, largest first. Nothing means the region is skipped.
+# A model with fewer tiers keeps its last one.
+$capacityVariations = {
+    param($Location)
+    Update-LabToken
+    if ($searchOfferings) {
+        $offer = $searchOfferings | Where-Object { ([string]$_.regionName -replace ' ', '').ToLower() -eq $Location } | Select-Object -First 1
+        if (-not $offer -or @($offer.skus | Where-Object { $_.sku.name -eq 'basic' }).Count -eq 0) {
+            Write-Warning "Skipping region '$Location': no new Azure AI Search Basic services can be created there."
+            return
+        }
+    }
+    $fits = @{}
+    foreach ($model in $models) {
+        $plan = Get-MhhFoundryModelCapacity -Location $Location -Model $model.Name -Version $model.Version -Sku $model.Sku `
+            -Target $model.Tiers[0] -Minimum $model.Tiers[-1] -AccountKind AIServices
+        if ($plan.Status -eq 'Blocked') {
+            Write-Warning "Skipping region '$Location': $($model.Name): $($plan.Reason.Message)"
+            return
+        }
+        # Unknown: quota could not be verified, so let the deployment try every tier.
+        $fits[$model.Parameter] = if ($plan.Status -eq 'Fits') { [int]$plan.Capacity } else { $model.Tiers[0] }
+    }
+    $tierCount = ($models | ForEach-Object { $_.Tiers.Count } | Measure-Object -Maximum).Maximum
+    for ($i = 0; $i -lt $tierCount; $i++) {
+        $tier = @{}
+        foreach ($model in $models) { $tier[$model.Parameter] = $model.Tiers[[Math]::Min($i, $model.Tiers.Count - 1)] }
+        if (@($models | Where-Object { $tier[$_.Parameter] -gt $fits[$_.Parameter] }).Count -eq 0) { $tier }
+    }
+}
+
+# One helper call for every preferred region. The stable -DeploymentName makes reruns safe: a lab that deployed
+# returns its outputs without redeploying, and a failed or interrupted run retries in place first. The template
+# takes its region from the resource group, so a region fallback really moves the lab.
+Update-LabToken
 $deployment = Invoke-MhhDeploymentWithRegionFallback `
-    -PreferredLocations $PreferredLocation `
+    -PreferredLocations $candidateRegions `
     -ResourceGroupName $effectiveResourceGroup `
     -RgOwnerEntraObjectIds $AllowedEntraUserIds `
     -Tag @{ CostControl = "Ignore"; SecurityControl = "Ignore" } `
-    -TemplateFile $template `
-    -TemplateParameterObject $templateParameters
+    -TemplateFile (Join-Path $scriptPath "main.bicep") `
+    -DeploymentName "lab" `
+    -TemplateParameterObject @{
+        resourceSuffix = $resourceSuffix
+        userObjectIds = @($AllowedEntraUserIds | Sort-Object -Unique)
+    } `
+    -Variations $capacityVariations `
+    -VariationKeys ($models | ForEach-Object { $_.Parameter })
+Update-LabToken
+Write-Host "Lab deployed in '$($deployment.LocationUsed)' with $(($models | ForEach-Object { "$($_.Name) $($deployment.Values[$_.Parameter])K" }) -join ', ') TPM$(if ($deployment.Skipped) { ' (already deployed, nothing changed)' })."
+$effectiveLocation = $deployment.LocationUsed
 
+@{"HackboxCredential" = @{ name = "EffectiveLocation"; value = $effectiveLocation; note = "The effective Azure region for the lab deployment" }}
 @{"HackboxCredential" = @{ name = "Region"; value = $deployment.LocationUsed; note = "The Azure region the lab deployment succeeded in" }}
 
 # =============================================================================
@@ -141,6 +203,8 @@ $machineWikiContainer = $outputs["machineWikiContainerName"]
 
 Write-Host "Seeding Cosmos DB container documents into '$cosmosAccountName / $cosmosDatabaseName'..."
 
+# The deployment can run long (API Management), so refresh the credentials before the raw az calls.
+Update-LabToken
 $cosmosKey = az cosmosdb keys list --name $cosmosAccountName --resource-group $effectiveResourceGroup --query primaryMasterKey -o tsv
 if([string]::IsNullOrEmpty($cosmosKey)) {
     throw "Could not retrieve the Cosmos DB primary master key for '$cosmosAccountName'."
@@ -213,6 +277,7 @@ foreach($container in $dataMappings.Keys) {
 
 Write-Host "Uploading knowledge base wiki articles to '$storageAccount / $machineWikiContainer'..."
 
+Update-LabToken
 $storageKey = az storage account keys list --account-name $storageAccount --resource-group $effectiveResourceGroup --query "[0].value" -o tsv
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($storageKey)) {
     throw "Could not retrieve the storage account key for '$storageAccount'."

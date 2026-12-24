@@ -123,7 +123,7 @@ $deployment = Invoke-MhhDeploymentWithRegionFallback `
     -DeploymentName "lab" `
     -TemplateParameterObject @{
         resourceSuffix = $resourceSuffix
-        userObjectId = $AllowedEntraUserIds[0]
+        userObjectIds = @($AllowedEntraUserIds | Sort-Object -Unique)
     } `
     -Variations $capacityVariations `
     -VariationKeys ($models | ForEach-Object { $_.Parameter })

@@ -18,6 +18,11 @@ param(
 
 # Get the script directory.
 $scriptPath = Split-Path -Parent $MyInvocation.MyCommand.Definition
+# On the platform only labautomation is staged next to this script (as lab/); the rest of the hack sits under
+# solutions/ and challenges/. Locally it is the parent folder. Find whichever holds the hack's 'data' folder.
+$hackRoot = @((Split-Path -Parent $scriptPath), (Join-Path (Split-Path -Parent $scriptPath) 'solutions'), (Join-Path (Split-Path -Parent $scriptPath) 'challenges')) |
+    Where-Object { Test-Path (Join-Path $_ 'data') } | Select-Object -First 1
+if (-not $hackRoot) { throw "Could not find the hack's 'data' folder next to '$scriptPath' or under solutions/ or challenges/." }
 $effectiveAllowedEntraUserIds = @(
     $AllowedEntraUserIds |
     Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
@@ -101,6 +106,7 @@ foreach ($providerNamespace in $requiredResourceProviders) {
         $registrationAttempts = 0
         do {
             Start-Sleep -Seconds 2
+            Update-MhhToken | Out-Null
             $provider = Get-AzResourceProvider -ProviderNamespace $providerNamespace -ErrorAction Stop
             $registrationAttempts++
         } while ($provider.RegistrationState -ne 'Registered' -and $registrationAttempts -lt 30)
@@ -408,7 +414,7 @@ if ($storageAccounts) {
         "claims-data"
     }
 
-    $claimsDataRoot = Join-Path (Split-Path -Parent $scriptPath) "data\claims"
+    $claimsDataRoot = Join-Path $hackRoot "data\claims"
 
     if (Test-Path $claimsDataRoot) {
         try {
@@ -434,7 +440,7 @@ if ($storageAccounts) {
     Write-Host ""
     Write-Host "Uploading policy documents to blob storage..." -ForegroundColor Yellow
 
-    $policiesDataRoot = Join-Path (Split-Path -Parent $scriptPath) "data\policies"
+    $policiesDataRoot = Join-Path $hackRoot "data\policies"
 
     if (Test-Path $policiesDataRoot) {
         try {

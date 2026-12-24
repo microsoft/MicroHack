@@ -174,7 +174,7 @@ $deployment = Invoke-MhhDeploymentWithRegionFallback `
     -DeploymentName "lab" `
     -TemplateParameterObject @{
         resourceSuffix = $resourceSuffix
-        userObjectId = $AllowedEntraUserIds[0]
+        userObjectIds = @($AllowedEntraUserIds | Sort-Object -Unique)
     } `
     -Variations $capacityVariations `
     -VariationKeys ($models | ForEach-Object { $_.Parameter })
@@ -277,6 +277,7 @@ foreach($container in $dataMappings.Keys) {
 
 Write-Host "Uploading knowledge base wiki articles to '$storageAccount / $machineWikiContainer'..."
 
+Update-LabToken
 $storageKey = az storage account keys list --account-name $storageAccount --resource-group $effectiveResourceGroup --query "[0].value" -o tsv
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($storageKey)) {
     throw "Could not retrieve the storage account key for '$storageAccount'."

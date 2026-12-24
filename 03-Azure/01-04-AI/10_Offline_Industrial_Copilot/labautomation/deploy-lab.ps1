@@ -78,13 +78,60 @@ $templateParameters = @{
     vmAdminPassword = $vmPassword
 }
 
-$deployment = Invoke-MhhDeploymentWithRegionFallback `
-    -PreferredLocations $PreferredLocation `
-    -ResourceGroupName $effectiveResourceGroup `
-    -RgOwnerEntraObjectIds $AllowedEntraUserIds `
-    -Tag @{ CostControl = "Ignore"; SecurityControl = "Ignore" } `
-    -TemplateFile $template `
-    -TemplateParameterObject $templateParameters
+# The platform injects Update-MhhToken. This no-ops when it is missing, for example in local runs.
+function Update-LabToken {
+    if(Get-Command Update-MhhToken -ErrorAction SilentlyContinue) { Update-MhhToken | Out-Null }
+}
+
+# VM sizes in order of preference. All have 8 vCPUs, 32 GiB RAM, Premium SSD and Gen2 image support,
+# which is what Windows 11 and the Foundry Local CPU models need. Each size uses its own vCPU quota family.
+$vmSizeCandidates = @("Standard_D8s_v5", "Standard_D8as_v5", "Standard_D8ds_v5", "Standard_D8s_v4", "Standard_D8as_v4")
+
+$regionsToTry = @($PreferredLocation | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+if($regionsToTry.Count -eq 0) { $regionsToTry = @($effectiveLocation) }
+
+# One helper call for every preferred region. The stable -DeploymentName makes reruns safe: a lab that deployed
+# returns its outputs without redeploying, and a failed or interrupted run retries in place first with the VM size
+# it recorded. The template takes its region from the resource group, so a region fallback really moves the lab.
+$fallbackParameters = @{
+    PreferredLocations      = $regionsToTry
+    ResourceGroupName       = $effectiveResourceGroup
+    RgOwnerEntraObjectIds   = $AllowedEntraUserIds
+    Tag                     = @{ CostControl = "Ignore"; SecurityControl = "Ignore" }
+    TemplateFile            = $template
+    DeploymentName          = "lab"
+    TemplateParameterObject = $templateParameters
+}
+if($deployVm) {
+    # One variation per VM size that the region offers to this subscription without restrictions and that fits
+    # the free vCPU quota (size family and regional total), most headroom first. Nothing skips the region.
+    $fallbackParameters.VariationKeys = "vmSize"
+    $fallbackParameters.Variations = {
+        param($Location)
+        Update-LabToken
+        try {
+            $sizes = Get-MhhVmSizes -Location $Location -Sizes $vmSizeCandidates -Count 1 -Order Headroom -Refresh
+        } catch {
+            Write-Warning "Skipping region '$Location': could not check the VM sizes. $($_.Exception.Message)"
+            return
+        }
+        if(@($sizes).Count -eq 0) {
+            Write-Warning "Skipping region '$Location': no VM size ($($vmSizeCandidates -join ', ')) is available to this subscription with 8 free vCPUs of quota. Set `$deployVm = `$false if participants bring their own laptops."
+            return
+        }
+        Write-Host "[$Location] VM sizes to try: $(($sizes | ForEach-Object { "$($_.VmSize) ($($_.Status))" }) -join ', ')"
+        foreach($size in $sizes) { @{ vmSize = [string]$size.VmSize } }
+    }
+}
+Update-LabToken
+$deployment = Invoke-MhhDeploymentWithRegionFallback @fallbackParameters
+Update-LabToken
+$skippedNote = if($deployment.Skipped) { " (already deployed, nothing changed)" } else { "" }
+if($deployVm) {
+    Write-Host "VM deployed in $($deployment.LocationUsed) as $($deployment.Values.vmSize)$skippedNote."
+} else {
+    Write-Host "Lab deployed in $($deployment.LocationUsed) without a VM$skippedNote."
+}
 
 @{"HackboxCredential" = @{ name = "Region"; value = $deployment.LocationUsed; note = "The Azure region the lab deployment succeeded in" }}
 

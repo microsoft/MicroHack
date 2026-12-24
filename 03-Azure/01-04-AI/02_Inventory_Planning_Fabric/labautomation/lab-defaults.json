@@ -3,7 +3,7 @@
   "groups": ["M365-E5-Users"],
   "deploymentType": "resourcegroup",
   "labsPerSubscription": 5,
-  "preferredLocation": "swedencentral, westeurope, norwayeast",
+  "preferredLocation": "swedencentral, norwayeast, francecentral",
   "estimatedDailyCostsUsd": 18.0,
   "Quality": "GA"
 }

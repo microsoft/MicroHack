@@ -2,7 +2,7 @@
 
 **[Home](../../Readme.md)** - [← Previous Solution](../challenge-01/solution-01.md) - [Back to Challenge 02](../../challenges/challenge-02.md) - [Next Solution →](../challenge-03/solution-03.md)
 
-**Duration:** 45 minutes
+**Duration:** 60 minutes
 
 ## Step 1: Create the Schema Registry, Device Registry Namespace & Initialize AIO
 
@@ -25,6 +25,15 @@ export SCHEMA_REGISTRY_NAME="sr-${CLUSTER_NAME}"
 export SCHEMA_REGISTRY_NAMESPACE="srns-${CLUSTER_NAME}"
 export ADR_NAMESPACE_NAME="adrns-${CLUSTER_NAME}"
 
+# Save the names, so a new shell after a Bastion reconnect has them too
+cat << 'EOF' >> ~/edge-env.sh
+export SCHEMA_REGISTRY_NAME="sr-${CLUSTER_NAME}"
+export SCHEMA_REGISTRY_NAMESPACE="srns-${CLUSTER_NAME}"
+export ADR_NAMESPACE_NAME="adrns-${CLUSTER_NAME}"
+export AIO_INSTANCE_NAME="aio-${CLUSTER_NAME}"
+export CUSTOM_LOCATION_NAME="cl-${CLUSTER_NAME}"
+EOF
+
 az iot ops schema registry create \
   --name "$SCHEMA_REGISTRY_NAME" \
   --resource-group "$RESOURCE_GROUP" \
@@ -38,7 +47,7 @@ az iot ops ns create \
   --location "$ARC_LOCATION"
 ```
 
-Initialize the cluster for **Azure IoT Operations** (this installs the foundational `cert-manager` and `azure-secret-store` Arc extensions):
+Initialize the cluster for **Azure IoT Operations** (this installs the foundational `cert-manager` and `azure-secret-store` Arc extensions and takes about 7 minutes):
 
 ```bash
 az iot ops init \
@@ -50,7 +59,7 @@ az iot ops init \
 
 ## Step 2: Deploy the Azure IoT Operations Instance
 
-Create the Azure IoT Operations instance on your Arc-enabled Kubernetes cluster:
+Create the Azure IoT Operations instance on your Arc-enabled Kubernetes cluster. This is the longest step of the lab: it took about 21 minutes in a live run. Run it inside `tmux` so a dropped Bastion session does not stop it:
 
 ```bash
 export AIO_INSTANCE_NAME="aio-${CLUSTER_NAME}"
@@ -151,7 +160,7 @@ Once a single anomaly message (`status: WARNING_THERMAL_VIBRATION_DRIFT`) is pri
 
 ![Challenge 02 — Azure IoT Operations & Anomaly Dataflow Filtering](../../img/challenge-02-aio-and-dataflow.png)
 
-**Common stumbles:** `LocationNotAvailableForResourceType` when creating Schema Registry (ensure `--location "$ARC_LOCATION"` is set to `westeurope`) · `HostResourceRegionMismatch` during `az iot ops create` (the `connectedCluster` in Challenge 01 and `az iot ops create` in Challenge 02 must both use `westeurope`).
+**Common stumbles:** `LocationNotAvailableForResourceType` when creating Schema Registry (ensure `--location "$ARC_LOCATION"` is set to the same supported region you used in Challenge 01) · `HostResourceRegionMismatch` during `az iot ops create` (the `connectedCluster` in Challenge 01 and `az iot ops create` in Challenge 02 must both use the same `$ARC_LOCATION`) · Empty variables after a Bastion reconnect (run `source ~/edge-env.sh`; the names from Step 1 are saved there).
 
 ---
 

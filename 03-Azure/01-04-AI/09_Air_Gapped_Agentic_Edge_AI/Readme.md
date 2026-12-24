@@ -36,7 +36,7 @@ Across five progressive challenges, you will assemble a complete closed-loop ind
 | **02** | **Unified Edge IoT Data Plane** | **Azure IoT Operations (`Microsoft.IoTOperations`)** | Native MQTT Broker + CNC Telemetry Simulator + an AIO Dataflow that filters anomalies to `factory/line1/anomalies` |
 | **03** | **Local CPU SLM Serving** | **Foundry Local (`Microsoft.Foundry`)** + Istio Gateway API | A locally cached **`Phi-4-mini-instruct-generic-cpu:5`** ONNX INT4 model served at an internal `/v1/chat/completions` gateway |
 | **04** | **Zero-Cloud SAT Auth & Edge Agent** | Kubernetes **Service Account Tokens (SAT)** + Local SOP `ConfigMap` | An autonomous agent pod that authenticates locally (`audience: foundry-local`), reasons over **SOP-CNC-042**, and throttles PLC RPM |
-| **05** | **"Cut the Cord" Air-Gap Mode** | Kubernetes `NetworkPolicy` + Critical Fault Injector | Verified sub-8-second emergency safety interlock (`-60%` RPM, `SAFE_HOLD`) while public internet/Azure egress is blocked |
+| **05** | **"Cut the Cord" Air-Gap Mode** | Kubernetes `NetworkPolicy` + Critical Fault Injector | A verified emergency safety interlock (`-60%` RPM, `SAFE_HOLD`) in about 10 seconds on CPU, while public internet/Azure egress is blocked |
 
 ![Air-Gapped Agentic AI Architecture — Sense, Filter, Reason, and Actuate across Azure Arc-enabled Kubernetes, Azure IoT Operations, and Foundry Local](img/architecture.png)
 
@@ -83,7 +83,7 @@ sequenceDiagram
 
 ## Architecture
 
-Both **Azure IoT Operations (`Microsoft.IoTOperations`)** and **Foundry Local (`Microsoft.Foundry`)** deploy onto **Azure Arc-enabled Kubernetes (`Microsoft.Kubernetes/connectedClusters`, K8s 1.29+)**.
+Both **Azure IoT Operations (`Microsoft.IoTOperations`)** and **Foundry Local (`Microsoft.Foundry`)** deploy onto **Azure Arc-enabled Kubernetes (`Microsoft.Kubernetes/connectedClusters`, K3s v1.33+ in this lab)**.
 
 ```mermaid
 flowchart TB
@@ -137,7 +137,7 @@ flowchart TB
 
 ### Edge Simulation Environment (`fast-k3s`)
 
-To make this MicroHack fast, reliable, and cost-effective for workshops, [`resources/infra/main.bicep`](resources/infra/main.bicep) provisions a single **Ubuntu 24.04 Azure VM (`Standard_D16s_v5` — 16 vCPUs, 64 GiB RAM)** with Premium SSDs and a single-node **K3s** cluster (`v1.33+`, the Microsoft GA validated baseline for Azure IoT Operations) in **~10 minutes**.
+To make this MicroHack fast, reliable, and cost-effective for workshops, [`resources/infra/main.bicep`](resources/infra/main.bicep) provisions a single **Ubuntu 24.04 Azure VM with 16 vCPUs and 64 GiB RAM** (`Standard_D16s_v5`, or an equivalent size such as `Standard_D16as_v5` when the lab automation finds no capacity or quota for it) with Premium SSDs and a single-node **K3s** cluster (`v1.33+`, the Microsoft GA validated baseline for Azure IoT Operations) in **~10 minutes**.
 
 > **Note on Production Topologies:** Single-node and multi-node K3s on Ubuntu are officially validated by Microsoft for Azure IoT Operations. Because all workloads in this MicroHack deploy via **Azure Arc-enabled Kubernetes (`connectedClusters`)** extensions and standard Kubernetes CRDs, the exact same workload manifests and extensions also run unchanged on physical **Azure Local (`aksarc`)** clusters in factory datacenters.
 
@@ -151,7 +151,7 @@ After completing this MicroHack, you will be able to:
 - Deploy **Azure IoT Operations** (`Microsoft.IoTOperations`) and configure its native MQTT Broker and Dataflows to filter high-frequency manufacturing telemetry at the edge.
 - Deploy **Foundry Local** (`Microsoft.Foundry` Arc extension) with Kubernetes Gateway API, Istio, and `azure-cert-manager`, and provision a CPU-optimized quantized Small Language Model (`compute: cpu`, `runtime: onnx-genai`) via a declarative `ModelDeployment` custom resource.
 - Configure **Kubernetes Service Account Token (SAT)** authentication (`audience: foundry-local`, role `GeneralInferenceUser`) so in-cluster AI agents can invoke Foundry Local endpoints without cloud identity dependencies.
-- Prove **air-gapped operational sovereignty** by blocking external cluster egress with Kubernetes `NetworkPolicy` and verifying sub-3-second autonomous fault mitigation.
+- Prove **air-gapped operational sovereignty** by blocking external cluster egress with Kubernetes `NetworkPolicy` and verifying autonomous fault mitigation in about 10 seconds on CPU, with no cloud call.
 
 ---
 
@@ -175,10 +175,12 @@ Before starting Challenge 1, ensure you have:
 
 > [!IMPORTANT]
 > **Facilitator Guidance (from Live Azure Run Validation):**
-> - **Isolated Per-Attendee Stack:** [`labautomation/deploy-lab.ps1`](labautomation/deploy-lab.ps1) provisions a dedicated `Standard_D16s_v5` (16 vCPUs, 64 GiB RAM) Ubuntu 24.04 K3s host, NAT Gateway, Azure Bastion, Key Vault, and HNS-enabled Storage Account per attendee. There is **no shared cluster contention** between attendees.
-> - **Quota & Subscription Packing:** `lab-defaults.json` packs **4 attendees per subscription** (64 DSv5 vCPUs total, well within the standard 100-vCPU regional quota). To cut compute cost in half for smaller budgets, you can override `vmSize = 'Standard_D8s_v5'` (8 vCPUs, 32 GiB RAM), which still comfortably fits both Azure IoT Operations (`--broker-mem-profile Low`) and Foundry Local's `Phi-4-mini` CPU deployment.
-> - **Regional Split (`swedencentral` VM + `westeurope` Arc/AIO Control Plane):** `lab-defaults.json` defaults to `swedencentral` for VM deployment (where `Standard_D16s_v5` capacity is abundant), while Challenges 01–02 register the **Azure Arc `connectedCluster`**, **Schema Registry**, **Device Registry Namespace**, and **Azure IoT Operations** resources in **`westeurope`** (an officially supported AIO control-plane region). All four control-plane resources must share the same `ARC_LOCATION` (`westeurope`) to avoid `HostResourceRegionMismatch`.
-> - **Expected Timing:** Total machine/CLI wait time across all 5 challenges is **~40–45 minutes** (Challenge 01: ~5m, Challenge 02: ~14m, Challenge 03: ~11m including the 5.38 GB `Phi-4-mini` ONNX download, Challenge 04: ~2m, Challenge 05: ~2m), making this ideal for a **3- to 5-hour MicroHack** with architectural discussion and reflection.
+> - **Isolated Per-Attendee Stack:** [`labautomation/deploy-lab.ps1`](labautomation/deploy-lab.ps1) provisions a dedicated 16 vCPU, 64 GiB RAM Ubuntu 24.04 K3s host (`Standard_D16s_v5` or the next available equivalent size), NAT Gateway, Azure Bastion, Key Vault, and HNS-enabled Storage Account per attendee. There is **no shared cluster contention** between attendees.
+> - **Quota & Subscription Packing:** `lab-defaults.json` packs **4 attendees per subscription** (64 vCPUs total, well within the standard 100-vCPU regional quota). The automation checks SKU availability and vCPU family quota in each region and falls back to another 16 vCPU size or region; see [labautomation/README.md](labautomation/README.md#capacity-and-scale). To cut compute cost in half for smaller budgets, you can override `vmSize = 'Standard_D8s_v5'` (8 vCPUs, 32 GiB RAM), which still comfortably fits both Azure IoT Operations (`--broker-mem-profile Low`) and Foundry Local's `Phi-4-mini` CPU deployment.
+> - **Regional Split (VM in the lab region + Arc/AIO Control Plane in `ArcControlPlaneLocation`):** `lab-defaults.json` lists `swedencentral`, `uksouth`, `germanywestcentral` and `westeurope` for the VM, and the automation uses the first one with a free 16 vCPU size and quota. Challenges 01 and 02 register the **Azure Arc `connectedCluster`**, **Schema Registry**, **Device Registry Namespace**, and **Azure IoT Operations** resources in a [region that Azure IoT Operations supports](https://learn.microsoft.com/azure/iot-operations/overview-support#supported-regions). The automation tries `westeurope`, then `northeurope`, then `germanywestcentral`, and puts the first region the subscription accepts in the `ArcControlPlaneLocation` credential. Some subscriptions are refused new Arc resources in `westeurope` (`RequestDisallowedByAzure`); `northeurope` worked in that case. All four control-plane resources must share the same `ARC_LOCATION` to avoid `HostResourceRegionMismatch`.
+> - **Expected Timing:** Total machine/CLI wait time across all 5 challenges is **about 80 to 90 minutes**, measured in a live run in December 2026: Challenge 01 about 10 minutes (Arc connect about 4), Challenge 02 about 35 minutes (`az iot ops init` about 7, `az iot ops create` about 21), Challenge 03 about 30 minutes (`cert-manager` update 10 to 12, model ready about 13 including the 5.38 GB `Phi-4-mini` ONNX download), Challenge 04 about 5 minutes, Challenge 05 about 5 minutes. Plan a **4- to 5-hour MicroHack** with architectural discussion and reflection.
+> - **Coach Tips for the Bastion Terminal:** Ask teams to work inside `tmux` (`tmux new -A -s lab`), because Bastion web sessions can drop during long `az` commands. After a reconnect, the same command brings the running shell back. Keep every exported variable in `~/edge-env.sh` and `source` it in each new shell. Paste into the Bastion terminal with **Ctrl+Shift+V** (allow clipboard access when the browser asks). Clone only this hack with a sparse, shallow clone (see Challenge 01); the full repository is about 1.5 GB.
+> - **Upstream Drift Seen in Live Runs:** The Istio Helm repository on `storage.googleapis.com` returns `403 Forbidden`, so the walkthrough installs Istio from the OCI charts on `gcr.io`. Foundry Local extension 2610 and later reject `spec.model.catalog` and need `spec.model.assetId`. The walkthrough pins the extension version and turns off minor version auto upgrade, so later changes do not reach a running lab.
 
 ---
 

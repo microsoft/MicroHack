@@ -76,8 +76,13 @@ When the simulator emits its periodic warning anomaly (`bearingTempC > 85.0` or 
 
 ```text
 [EDGE-AGENT] <<< Anomaly received on factory/line1/anomalies: machine=CNC-EXTRUDER-01 temp=95.4C vib=9.82mm/s
-[EDGE-AGENT] >>> Published autonomous actuation to factory/line1/commands: tool=adjust_plc_setpoint latency=1420.5ms args={"spindle_rpm_delta_pct": -25, "enable_coolant_boost": true, "interlock_mode": "CLOSED_LOOP_THROTTLE", "priority": "P2-WARNING"}
+[EDGE-AGENT] >>> Published autonomous actuation to factory/line1/commands: tool=adjust_plc_setpoint latency=8964.3ms args={"spindle_rpm_delta_pct": -25, "enable_coolant_boost": true, "interlock_mode": "CLOSED_LOOP_THROTTLE", "priority": "P2-WARNING"}
 ```
+
+Each CPU inference call took about 9 seconds in a live run. Two other log patterns are normal:
+
+- `Foundry Local call notice (Extra data ...); applying deterministic SOP fallback.` The model returned more than one JSON object, so the agent applied the SOP rules itself.
+- `"interlock_mode": null` or `"priority": null` in `args`. The model left these fields empty. The simulated PLC still acts on `spindle_rpm_delta_pct` and `enable_coolant_boost`.
 
 Check the simulator logs to verify that the simulated PLC received the command on `factory/line1/commands` and throttled the spindle RPM:
 

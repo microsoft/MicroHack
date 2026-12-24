@@ -14,7 +14,7 @@ This walkthrough confirms a correct setup. There is no agent to build yet.
 - `az login` completed in the Codespace terminal.
 - `src/.env` populated from the lab dashboard:
   ```
-  PROJECT_ENDPOINT=https://inv-xxxxxxxxxxxx.services.ai.azure.com/api/projects/inventory-hack
+  PROJECT_ENDPOINT=https://inva-xxxxxxxxxxxx.services.ai.azure.com/api/projects/inventory-hack
   MODEL_DEPLOYMENT_NAME=gpt-5.4-mini
   COSMOS_ENDPOINT=https://inv-cos-xxxxxxxxxxxx.documents.azure.com:443/
   REASONING_EFFORT=minimal

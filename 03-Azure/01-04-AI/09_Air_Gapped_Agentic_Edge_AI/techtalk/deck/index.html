@@ -246,12 +246,12 @@
   <p class="kicker k-wipe">Sheet 2 / What crosses, once</p>
   <h2 class="title k-wipe" style="--d:120ms">The model crosses once, as an artifact</h2>
   <p class="subtitle k-rise" style="--d:400ms">Foundry Local caches the weights in the cluster. Pods never pull them from the internet.</p>
-  <svg class="art" viewBox="0 0 1280 720" aria-label="The 177 models of the local catalog as dots; one is picked, phi-4-mini. Its weights cross the air gap once into a StoreModel job, are verified, pushed as an artifact into the in-cluster model store, and served by the phi-4-mini pod. After that the gate is sealed and restarts read the store.">
-    <text class="svgt k-fade cat-h" x="64" y="192">foundry-local-catalog · <tspan class="cat-n">177</tspan> models</text>
+  <svg class="art" viewBox="0 0 1280 720" aria-label="The models of the local catalog as dots; one is picked by its asset ID, phi-4-mini on CPU. Its weights cross the air gap once into a StoreModel job, are verified, pushed as an artifact into the in-cluster model store, and served by the phi-4-mini pod. After that the gate is sealed and restarts read the store.">
+    <text class="svgt k-fade cat-h" x="64" y="192">foundry-local-catalog · <tspan class="cat-n">338</tspan> models</text>
     <g class="dots"></g>
     <path class="ln thin k-draw pick-l" pathLength="1" d="M238 254 H420 V466"/>
-    <text class="svgt k-fade pick-t" x="430" y="300">spec.model.catalog.name</text>
-    <text class="svgt k-fade pick-t" x="430" y="316">: phi-4-mini</text>
+    <text class="svgt k-fade pick-t" x="430" y="300">spec.model.assetId</text>
+    <text class="svgt k-fade pick-t" x="430" y="316">: …generic-cpu/versions/5</text>
     <g class="gapline" data-x="770" data-y1="176" data-y2="588" data-gate="228"></g>
     <path class="ln k-draw xin" pathLength="1" d="M744 228 H808" marker-end="url(#ah)"/>
     <path class="ln k-draw sa" pathLength="1" d="M1008 256 V278" marker-end="url(#ah)"/>
@@ -274,12 +274,12 @@
   <div class="part stage k-pop st3" style="top:440px"><p class="n">PHASE Available</p><p class="d s3d"></p></div>
   <div class="part stage k-pop st4" style="top:520px"><p class="n">phi-4-mini pod</p><p class="d">STATE Running, READY true</p></div>
   <p class="moral k-land" style="top:602px">After that, restarts read the store, <span class="ink">not the internet.</span></p>
-  <p class="foot k-fade">Challenge 3 and solution 3; the challenge also quotes 5.38 GB for the download. Dot positions illustrative.</p>
+  <p class="foot k-fade">Challenge 3 and solution 3; the challenge also quotes 5.38 GB for the download. Dots illustrative.</p>
   <span class="fragment beat"></span>
   <aside class="notes">
     <p><b>[8:10, 2 minutes]</b> I let the catalog fill with dots and wait for one of them to be picked.</p>
-    <p>Let's zoom into the biggest item. When you install Foundry Local as an Arc extension, it syncs a catalog into the cluster: 177 models, as a ConfigMap. You pick one by alias in a ModelDeployment. We ask for phi-4-mini, compute CPU, runtime onnx-genai, and that resolves to Phi-4-mini-instruct-generic-cpu, version 5.</p>
-    <p>Then the operator does the part that matters for an air gap. A StoreModel job downloads the weights once, about six to seven minutes for 5.15 gigabytes. It verifies hashes and the manifest. It pushes the model as an OCI artifact into a registry that runs inside the cluster. And when the phase says Available, the pod serves from there.</p>
+    <p>Let's zoom into the biggest item. When you install Foundry Local as an Arc extension, it syncs a catalog into the cluster: 338 models in extension 2.261102.2, gzip-compressed in a ConfigMap. You pick one by its asset ID in a ModelDeployment. Ours points at Phi-4-mini-instruct-generic-cpu, version 5: alias phi-4-mini, compute CPU, runtime onnx-genai. Older versions let you pick by alias; the newer operator rejects that, which is a good reason to pin the extension version.</p>
+    <p>Then the operator does the part that matters for an air gap. A StoreModel job downloads the weights once, 5.15 gigabytes. In our last run the model was ready about thirteen minutes after the apply. It verifies hashes and the manifest. It pushes the model as an OCI artifact into a registry that runs inside the cluster. And when the phase says Available, the pod serves from there.</p>
     <p><b>[click]</b> That's the moment you can close the gate. <i>(I wait for the gate to seal.)</i> From now on, if the pod restarts or you scale it out, it reads the local store. It never goes back to the internet for its weights.</p>
     <p>So the model is not a download your app does at runtime. It's an artifact that crossed once.</p>
   </aside>

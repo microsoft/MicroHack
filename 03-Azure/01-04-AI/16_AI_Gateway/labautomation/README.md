@@ -9,7 +9,7 @@ Microsoft 365 licence is needed, so `lab-defaults.json` sets `groups: []`.
 | Resource | Purpose |
 |---|---|
 | Foundry account `aif-<hash>` (`AIServices`, S0), keyless (`disableLocalAuth`), project `caldova` | The models the gateway imports with its managed identity |
-| Deployments, GlobalStandard: `gpt-5-mini` (100K TPM), `gpt-5.4-mini` (50K), `gpt-6.1-sol` (50K), `mistral-medium-3-5` (50K), `text-embedding-3-small` (50K) and `gpt-5-mini-tiny` (1K, deliberately tiny for the failover in challenge 3) | Challenges 1 to 7. All are sold directly by Azure: no Marketplace purchase |
+| Deployments, GlobalStandard, at most: `gpt-5-mini` (100K TPM), `gpt-5.4-mini` (50K), `gpt-6.1-sol` (50K), `mistral-medium-3-5` (50K), `text-embedding-3-small` (50K) and `gpt-5-mini-tiny` (1K, deliberately tiny for the failover in challenge 3) | Challenges 1 to 7. All are sold directly by Azure: no Marketplace purchase |
 | Optional `claude-haiku-5-5` and `claude-sonnet-5-5` | Only where the subscription can buy Azure Marketplace offers. Internal and sandbox subscriptions can't, so the step is skipped with a warning, and the hack uses Mistral as the second provider |
 | Container Apps environment and app `caldova-<hash>` (0.5 vCPU, 1 GiB, one replica) | **Caldova Ops**: the MCP server (`/mcp`) and REST API with OpenAPI (`/openapi.json`) for challenges 5 and 6. The stock image `mcr.microsoft.com/azurelinux/base/python:3.12` downloads [`src/services`](../src/services) from GitHub at start, so nothing is built |
 | Log Analytics `log-<hash>` and Application Insights `appi-<hash>` with OTLP ingestion | Container logs, and the gateway's telemetry in challenge 7 |
@@ -36,19 +36,46 @@ Microsoft 365 licence is needed, so `lab-defaults.json` sets `groups: []`.
 the hack deploys as GlobalStandard (checked in December 2026; East US, East US 2 and UK South do too). The participant
 creates the gateway in the region the dashboard shows.
 
-## Sizing, quota and cost
+## Capacity and scale
 
-Quota is per subscription and region. With the default GlobalStandard quotas in Sweden Central:
+Quota is per subscription and region. Per lab, at the first capacity tier, with the default GlobalStandard quotas in
+Sweden Central:
 
-| Model | Default quota (K TPM) | Per lab | 8 labs |
+| Model | Default quota (K TPM) | Per lab: tiers | 8 labs at the first tier |
 |---|---:|---:|---:|
-| gpt-5-mini (including the tiny deployment) | 2,000 | 101 | 808 |
-| gpt-5.4-mini | 2,000 | 50 | 400 |
-| gpt-6.1-sol | 1,000 | 50 | 400 |
-| mistral-medium-3-5 | 1,000 | 50 | 400 |
-| text-embedding-3-small | 2,000 | 50 | 400 |
+| gpt-5-mini (plus the 1K tiny deployment) | 2,000 | 100, 50, 20 | 808 |
+| gpt-5.4-mini | 2,000 | 50, 30, 10 | 400 |
+| gpt-6.1-sol | 1,000 | 50, 30, 10 | 400 |
+| mistral-medium-3-5 | 1,000 | 50, 30, 10 | 400 |
+| text-embedding-3-small | 2,000 | 50, 30, 10 | 400 |
+| Optional Claude: claude-haiku-5-5, claude-sonnet-5-5 | 315, 500 (Sweden Central only) | 30, 20, 10 and 50, 30, 10 | 240, 400 |
 
-`labsPerSubscription` is 8, which leaves headroom; quota allows more if your event subscriptions have it.
+Other scarce items per lab: one Container App with 0.5 vCPU (Container Apps cores quota, 4 vCPU for 8 labs), no
+virtual machines and no Fabric capacity. The gateway the participant creates in challenge 1 is their own resource.
+
+How quota is checked: `deploy-lab.ps1` makes one `Invoke-MhhDeploymentWithRegionFallback` call for all preferred
+regions, with fixed capacity tiers as variations: every model at its first tier, then all at the second, then all at the
+third. Labs deploy in parallel, so the script does not size them from the live free quota, which is out of date by the
+time it is used. For each region it checks the model catalog and quota with `Get-MhhFoundryModelCapacity` and offers
+only the tiers that currently fit; a region that does not offer every model, or cannot fit the last tier, is skipped.
+If a deployment fails on capacity or quota, the helper tries the next tier, then the next region. The template takes
+its region from the resource group, so a fallback really moves the lab. If no region fits, the deployment stops:
+request quota or add a region.
+
+Claude is deployed after the lab, in the lab's region, at the largest tier that `Get-MhhFoundryModelCapacity` says
+fits. It is skipped with a warning when it is not offered there, its quota is too small, or the subscription cannot
+buy it (internal subscriptions fail with `UnsupportedForInternalSubscription`); the lab never fails because of Claude.
+
+The stable deployment name `lab` makes reruns safe: a lab that deployed is returned as is, and a failed or interrupted
+run is retried in place first. A Claude deployment that already succeeded is kept as it is. A resource group that has
+resources but no `lab` deployment (for example a lab created by an older version of this script) is not touched; the
+run stops instead.
+
+Scale: designed for 8 labs per subscription (`labsPerSubscription`), which uses about 40% of the default quota of
+each required model at the first tier; not load-tested beyond a single lab per subscription. The 1K TPM tiny deployment
+never grows, because challenge 3 needs it to throttle.
+
+## Cost
 
 `estimatedDailyCostsUsd` is **3**, mostly fixed:
 
@@ -65,11 +92,12 @@ Quota is per subscription and region. With the default GlobalStandard quotas in 
 |---|---|
 | Unique global names | `suffix` is a stable hash of the **subscription and** the participant, so a lab user who gets labs in two subscriptions never collides |
 | Foundry deployments in parallel | One at a time (`@batchSize(1)`) |
+| Model quota | Fixed capacity tiers, checked per region before deploying; see [Capacity and scale](#capacity-and-scale) |
 | Claude needs Marketplace | A separate deployment that is allowed to fail, after the main one |
 | Policies that turn off public network access (MCAPS) | Resources are tagged `SecurityControl: Ignore` |
 | The Caldova Ops code source | `MH_AIGW_SOURCE_BASE_URL` points the container at a fork branch while testing. The default is `microsoft/MicroHack` `main` |
 | Telemetry role on the managed Data Collection Rule | `deploy-lab.ps1` waits for the rule (up to 5 minutes) and grants the participant Owner on it |
-| Re-runs | Idempotent: same names, same role assignments, same credentials |
+| Re-runs | A lab that deployed is returned as is (deployment name `lab`): same names, same role assignments, same credentials |
 
 ## Run it yourself
 
@@ -84,3 +112,15 @@ cd 03-Azure/01-04-AI/16_AI_Gateway
 
 Deployment takes about 10 minutes. Delete the resource group when you are done. The Application Insights managed
 resource group (`ai_appi-..._managed`) is removed with it.
+
+### When a region has no Container Apps capacity
+
+The lab needs a new Container Apps environment. When a region is out of capacity for those,
+every attempt there fails with `ManagedEnvironmentCapacityHeavyUsageError`, and smaller model
+tiers cannot fix that: the platform helper still tries each tier in that region (deleting and
+recreating the resource group each time) before it moves on, which can add an hour or more.
+If the deployment log shows this error, remove that region from **Preferred Locations** for the
+event and redeploy. Wait about 15 minutes before redeploying a failed lab so that its deleted
+Foundry account name is released.
+
+Sweden Central stays first because it is the only region that offers the optional Claude models.

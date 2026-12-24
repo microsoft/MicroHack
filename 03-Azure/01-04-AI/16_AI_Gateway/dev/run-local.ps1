@@ -56,17 +56,68 @@ if (-not (Get-Command Get-MhhLabUser -ErrorAction SilentlyContinue)) {
         foreach ($id in $EntraObjectIds) { $u = Get-AzADUser -ObjectId $id; [pscustomobject]@{ Id = $u.Id; UserPrincipalName = $u.UserPrincipalName; DisplayName = $u.DisplayName } }
     }
 }
+if (-not (Get-Command Get-MhhFoundryModelCapacity -ErrorAction SilentlyContinue)) {
+    # Stand-in: reports every model as Unknown, so deploy-lab.ps1 offers every capacity tier and the
+    # deployment itself shows whether the quota fits.
+    function global:Get-MhhFoundryModelCapacity {
+        param([string]$Location, [string]$Model, [string]$Version, [string]$Sku, [long]$Target, [long]$Minimum = 1,
+            [string]$ModelFormat = 'OpenAI', [string]$AccountKind)
+        return [ordered]@{ Ok = $false; Status = 'Unknown'; Capacity = $null; Reason = @{ Code = 'LocalRun'; Message = 'not checked in a local run' } }
+    }
+}
 if (-not (Get-Command Invoke-MhhDeploymentWithRegionFallback -ErrorAction SilentlyContinue)) {
+    # Stand-in: like the platform helper, a lab whose deployment already succeeded is returned as it is, and otherwise
+    # each region's variations are tried in order. Unlike the platform helper it never deletes a resource group that
+    # has resources: a region other than the group's own is then skipped.
     function global:Invoke-MhhDeploymentWithRegionFallback {
-        param([string[]]$PreferredLocations, [string]$ResourceGroupName, [string[]]$RgOwnerEntraObjectIds, [string]$TemplateFile,
-              [hashtable]$TemplateParameterObject = @{}, [hashtable]$Tag = @{}, [string]$DeploymentNamePrefix = 'lab')
-        # Simplified: first region only, no recycle or failure classification.
-        $loc = $PreferredLocations[0]
-        if (-not (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue)) { New-AzResourceGroup -Name $ResourceGroupName -Location $loc -Tag $Tag | Out-Null }
-        $d = New-AzResourceGroupDeployment -Name "$DeploymentNamePrefix-$(Get-Date -Format yyyyMMddHHmmss)" -ResourceGroupName $ResourceGroupName `
-            -TemplateFile $TemplateFile -TemplateParameterObject $TemplateParameterObject
-        $out = @{}; foreach ($k in $d.Outputs.Keys) { $out[$k] = $d.Outputs[$k].Value }
-        @{ LocationUsed = $loc; Outputs = $out; DeploymentName = $d.DeploymentName }
+        param(
+            [string[]]$PreferredLocations, [string]$ResourceGroupName, [string[]]$RgOwnerEntraObjectIds,
+            [string]$TemplateFile, [hashtable]$TemplateParameterObject = @{}, [string]$DeploymentName = 'lab',
+            [scriptblock]$Variations, [string[]]$VariationKeys = @()
+        )
+        $group = Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue
+        if ($group) {
+            $previous = Get-AzResourceGroupDeployment -ResourceGroupName $ResourceGroupName -Name $DeploymentName -ErrorAction SilentlyContinue
+            if ($previous -and $previous.ProvisioningState -eq 'Succeeded') {
+                Write-Host "[local] SKIP '$DeploymentName' already succeeded in '$($group.Location)'."
+                $values = @{}
+                foreach ($key in $VariationKeys) { $values[$key] = $previous.Parameters[$key].Value }
+                $outputs = @{}
+                foreach ($key in $previous.Outputs.Keys) { $outputs[$key] = $previous.Outputs[$key].Value }
+                return @{ Success = $true; Skipped = $true; LocationUsed = $group.Location; Values = $values; Outputs = $outputs; DeploymentResult = $previous }
+            }
+        }
+        foreach ($region in $PreferredLocations) {
+            if ($group -and $group.Location -ne $region) {
+                if (Get-AzResource -ResourceGroupName $ResourceGroupName -ErrorAction SilentlyContinue | Select-Object -First 1) {
+                    Write-Warning "[local] Skipping region '$region': resource group '$ResourceGroupName' has resources in '$($group.Location)'."
+                    continue
+                }
+            }
+            $choices = @(if ($Variations) { & $Variations $region } else { @{} })
+            foreach ($values in $choices) {
+                $group = Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue
+                if ($group -and $group.Location -ne $region) {
+                    Remove-AzResourceGroup -Name $ResourceGroupName -Force | Out-Null
+                    $group = $null
+                }
+                if (-not $group) { $group = New-AzResourceGroup -Name $ResourceGroupName -Location $region }
+                Write-Host "[local] Deploying '$DeploymentName' in '$region' with $(($values.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', ')."
+                try {
+                    $result = New-AzResourceGroupDeployment -Name $DeploymentName -ResourceGroupName $ResourceGroupName `
+                        -TemplateFile $TemplateFile -TemplateParameterObject ($TemplateParameterObject + $values) -ErrorAction Stop
+                    if ($result.ProvisioningState -eq 'Succeeded') {
+                        $outputs = @{}
+                        foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value }
+                        return @{ Success = $true; Skipped = $false; LocationUsed = $region; Values = $values; Outputs = $outputs; DeploymentResult = $result }
+                    }
+                    Write-Warning "[local] Deployment ended as '$($result.ProvisioningState)'; trying the next variation."
+                } catch {
+                    Write-Warning "[local] Deployment in '$region' failed; trying the next variation. $($_.Exception.Message)"
+                }
+            }
+        }
+        throw "RegionFallbackExhausted: no preferred region ($($PreferredLocations -join ', ')) could host the lab."
     }
 }
 

@@ -34,6 +34,9 @@ To ensure uninterrupted authentication in both connected and disconnected modes,
 4. **Verify Closed-Loop Autonomous PLC Stabilization.** *(~3 min)*
    - Tail the logs of `deploy/autonomous-edge-agent` and `deploy/manufacturing-telemetry-simulator` in `edge-agents` to watch live warning anomalies (`85°C–104.9°C`) trigger `adjust_plc_setpoint` (`spindle_rpm_delta_pct: -25`, `enable_coolant_boost: true`), reducing the simulated PLC spindle speed from `4200 RPM` to `3150 RPM`.
 
+> [!NOTE]
+> **Set expectations for CPU inference.** On the 16 vCPU edge host, each `Phi-4-mini` call took about 9 seconds in a live run (`latency=8900ms` to `9100ms` in the agent log). Small models are not always tidy. Some replies are not a single JSON object; the agent then logs `Foundry Local call notice (Extra data ...); applying deterministic SOP fallback.` and applies the SOP rules itself. Other replies leave `interlock_mode` or `priority` as `null`; the agent publishes them as they are, and the simulated PLC still acts on `spindle_rpm_delta_pct` and `enable_coolant_boost`. Challenge 05 discusses why the deterministic guard matters.
+
 ## 📊 Key Parameters & Technical Reference
 
 | Component / Setting | Value / Hint | Why It Matters |

@@ -20,7 +20,7 @@ except ImportError:  # pragma: no cover - dotenv is optional
     pass
 
 # The Foundry project endpoint from your lab dashboard, e.g.
-# https://inv-xxxxxxxx.services.ai.azure.com/api/projects/inventory-hack
+# https://inva-xxxxxxxx.services.ai.azure.com/api/projects/inventory-hack
 PROJECT_ENDPOINT = os.getenv("PROJECT_ENDPOINT", "").strip()
 
 # The model deployment name from your lab dashboard (default: gpt-5.4-mini).

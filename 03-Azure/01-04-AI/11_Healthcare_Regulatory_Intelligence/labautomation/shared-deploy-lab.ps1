@@ -52,12 +52,12 @@ foreach ($provider in $providers) {
 }
 
 # Registration is asynchronous and the labs start as soon as this script returns, so wait for it.
-for ($waited = 0; $pending.Count -gt 0 -and $waited -lt 300; $waited += 15) {
+for ($waited = 0; $pending.Count -gt 0 -and $waited -lt 600; $waited += 15) {
     Start-Sleep -Seconds 15
     $pending = @($pending | Where-Object {
         (Get-AzResourceProvider -ProviderNamespace $_ -ErrorAction SilentlyContinue | Select-Object -First 1).RegistrationState -ne 'Registered'
     })
 }
 foreach ($provider in $pending) {
-    Write-Host "[WARN]  [$SubscriptionId] $provider was still registering after 5 minutes. The first labs may fail with MissingSubscriptionRegistration."
+    Write-Host "[WARN]  [$SubscriptionId] $provider was still registering after 10 minutes. deploy-lab.ps1 waits for it again before deploying."
 }

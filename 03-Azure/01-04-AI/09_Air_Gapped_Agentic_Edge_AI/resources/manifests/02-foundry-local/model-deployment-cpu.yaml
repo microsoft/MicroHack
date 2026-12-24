@@ -1,9 +1,15 @@
 # ============================================================================
 # Foundry Local ModelDeployment Custom Resource (CPU / ONNX Runtime GenAI)
-# Deploys Phi-4-mini-instruct from the on-cluster Foundry Local catalog,
-# exposes it internally via the Istio Gateway API (inference-internal-gateway),
-# and authorizes the 'inference-client' ServiceAccount in 'edge-agents'
-# via Kubernetes Service Account Token (SAT) authentication.
+# Deploys Phi-4-mini-instruct (CPU variant, version 5) from the Foundry Local
+# catalog by its asset ID, exposes it internally via the Istio Gateway API
+# (inference-internal-gateway), and authorizes the 'inference-client'
+# ServiceAccount in 'edge-agents' via Kubernetes Service Account Token (SAT)
+# authentication.
+# Foundry Local extension 2610 and later reject spec.model.catalog; use
+# spec.model.assetId. Find the asset ID in the on-cluster catalog:
+#   kubectl get cm foundry-local-catalog -n foundry-local-operator \
+#     -o jsonpath='{.binaryData.catalog\.json\.gz}' | base64 -d | gunzip \
+#     | jq -r '.models[] | select(.id=="Phi-4-mini-instruct-generic-cpu:5") | .assetId'
 # ============================================================================
 apiVersion: foundrylocal.azure.com/v1
 kind: ModelDeployment
@@ -12,9 +18,7 @@ metadata:
   namespace: foundry-local-operator
 spec:
   model:
-    catalog:
-      name: phi-4-mini
-      version: "latest"
+    assetId: "azureml://registries/azureml/models/Phi-4-mini-instruct-generic-cpu/versions/5"
   workloadType: generative
   compute: cpu
   runtime: onnx-genai

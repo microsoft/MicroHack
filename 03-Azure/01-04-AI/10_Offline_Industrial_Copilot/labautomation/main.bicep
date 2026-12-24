@@ -11,7 +11,7 @@ param resourceSuffix string
 @description('Deploy a Windows 11 VM that participants can use instead of their own laptop.')
 param deployVm bool = true
 
-@description('VM size. Foundry Local runs on the CPU of this size. Pick a GPU size for faster answers.')
+@description('VM size. Foundry Local runs on the CPU of this size. deploy-lab.ps1 picks it per region from SKU availability and vCPU quota. Not used without a VM.')
 param vmSize string = 'Standard_D8s_v5'
 
 @description('VM administrator user name.')
@@ -207,5 +207,6 @@ resource vmSetup 'Microsoft.Compute/virtualMachines/extensions@2024-07-01' = if 
 
 output mlWorkspaceName string = mlWorkspace.name
 output vmName string = deployVm ? vmName : ''
+output vmSizeUsed string = deployVm ? vmSize : ''
 output vmPublicIp string = deployVm ? publicIp!.properties.ipAddress : ''
 output vmAdminUser string = deployVm ? vmAdminUser : ''

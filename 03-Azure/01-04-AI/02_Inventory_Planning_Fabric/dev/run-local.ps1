@@ -1,13 +1,14 @@
 # Local-only wrapper to run deploy-lab.ps1 outside the MicroHack platform.
-# Supplies the platform-provided helper (Get-MhhStableHash), pre-creates the
+# Loads the platform helper module (MicrohackJobRunner: Get-MhhStableHash, Get-MhhLabUser,
+# Get-MhhFoundryModelCapacity, Invoke-MhhDeploymentWithRegionFallback), pre-creates the
 # resource group, and passes the current signed-in user's Entra object ID.
-# NOT part of the hack deliverable — for local end-to-end verification only.
+# NOT part of the hack deliverable, for local end-to-end verification only.
 #
-# Prereqs: Connect-AzAccount (Az) AND az login (CLI) to the SAME subscription.
+# Prereqs: Connect-AzAccount (Az) to the intended subscription, and the MicrohackJobRunner
+# module (it ships in the ghcr.io/qxsch/adminpwsh image used by the platform).
 # deploy-lab.ps1 provisions the signed-in user's Foundry project + their own Fabric
-# Fabric capacity; you then build your workspace + Data Agent by running
+# capacity; you then build your workspace + Data Agent by running
 # setup/Setup-InventoryDataAgent.ipynb (see Challenge 1).
-
 param(
     # Defaults to the current Az context subscription; pass to override.
     [string]$SubscriptionId = ((Get-AzContext -ErrorAction SilentlyContinue).Subscription.Id),
@@ -42,35 +43,8 @@ if ($AllowedEntraUserIds.Count -eq 0) {
     $AllowedEntraUserIds = @($signedInId)
 }
 
-# Platform-provided helper shim: deterministic, DNS-safe, lowercase hash.
-function Get-MhhStableHash {
-    param([Parameter(ValueFromRemainingArguments = $true)][object[]]$InputValues, [int]$Length = 12)
-    $strings = @()
-    foreach ($v in $InputValues) { if ($v -is [array]) { $strings += $v } else { $strings += $v } }
-    $joined = ($strings -join '|')
-    if ([string]::IsNullOrEmpty($joined)) { $joined = "default" }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($joined))
-    $hex = -join ($bytes | ForEach-Object { $_.ToString('x2') })
-    return $hex.Substring(0, $Length)
-}
-
-# Platform-provided helper shim: resolve an Entra object ID to a lab-user record
-# (Id / UserPrincipalName / ShortName). The real platform serves this from a cache;
-# locally we resolve via Get-AzADUser.
-function Get-MhhLabUser {
-    param([Parameter(Mandatory = $true, ValueFromPipeline = $true)][Alias('ObjectId', 'Id')][string[]]$UserId)
-    process {
-        foreach ($id in $UserId) {
-            $u = Get-AzADUser -ObjectId $id -ErrorAction SilentlyContinue
-            $upn = $u.UserPrincipalName
-            [PSCustomObject]@{
-                Id                = $id
-                UserPrincipalName = $upn
-                ShortName         = if ($upn) { ($upn -split '@')[0].ToLower() } else { $null }
-            }
-        }
-    }
+if (-not (Get-Command Invoke-MhhDeploymentWithRegionFallback -ErrorAction SilentlyContinue)) {
+    Import-Module MicrohackJobRunner -ErrorAction Stop
 }
 
 & "$PSScriptRoot\..\labautomation\shared-deploy-lab.ps1" `
@@ -90,7 +64,7 @@ if (-not (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyCont
     -DeploymentType 'resourcegroup' `
     -SubscriptionId $SubscriptionId `
     -ResourceGroupName $ResourceGroupName `
-    -PreferredLocation @($Location, "westeurope", "norwayeast") `
+    -PreferredLocation (@($Location) + @("swedencentral", "norwayeast", "francecentral" | Where-Object { $_ -ne $Location })) `
     -AllowedEntraUserIds $AllowedEntraUserIds `
     -FabricSkuName $FabricSkuName `
     -ModelName $ModelName -ModelVersion $ModelVersion `

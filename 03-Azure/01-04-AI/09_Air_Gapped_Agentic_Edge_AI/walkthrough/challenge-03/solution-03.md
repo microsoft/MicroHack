@@ -2,7 +2,7 @@
 
 **[Home](../../Readme.md)** - [← Previous Solution](../challenge-02/solution-02.md) - [Back to Challenge 03](../../challenges/challenge-03.md) - [Next Solution →](../challenge-04/solution-04.md)
 
-**Duration:** 45 minutes
+**Duration:** 60 minutes
 
 ## Step 1: Install Kubernetes Gateway API CRDs & Istio
 
@@ -20,14 +20,16 @@ kubectl apply --server-side --force-conflicts -f \
 kubectl apply --server-side --force-conflicts -f \
   https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v1.5.0/manifests.yaml
 
-# 3. Install Istio base and istiod with Inference Extension support
-helm repo add istio https://istio-release.storage.googleapis.com/charts
-helm repo update
+# 3. Install Istio base and istiod with Inference Extension support from the Istio OCI charts.
+#    The classic Helm repository (istio-release.storage.googleapis.com) returns 403 Forbidden.
+ISTIO_VERSION=1.30.9
 
-helm upgrade --install istio-base istio/base \
+helm upgrade --install istio-base oci://gcr.io/istio-release/charts/base \
+  --version "$ISTIO_VERSION" \
   -n istio-system --create-namespace --wait
 
-helm upgrade --install istiod istio/istiod \
+helm upgrade --install istiod oci://gcr.io/istio-release/charts/istiod \
+  --version "$ISTIO_VERSION" \
   -n istio-system \
   --set pilot.env.ENABLE_GATEWAY_API_INFERENCE_EXTENSION=true \
   --wait
@@ -52,7 +54,7 @@ istio   istio.io/gateway-controller   True       1m
 
 When you ran `az iot ops init` in Challenge 02, Azure IoT Operations automatically installed the **`cert-manager` (`microsoft.certmanagement`)** Arc extension, but configured it with `trust-manager.secretTargets.enabled=false`.
 
-Foundry Local (`Microsoft.Foundry`) requires `trust-manager` secret targets (`foundry-local-operator-ca-bundle`) and Gateway API certificate support to be enabled on `cert-manager`. Update the existing `cert-manager` extension in place **before** installing Foundry Local:
+Foundry Local (`Microsoft.Foundry`) requires `trust-manager` secret targets (`foundry-local-operator-ca-bundle`) and Gateway API certificate support to be enabled on `cert-manager`. Update the existing `cert-manager` extension in place **before** installing Foundry Local. The update took 10 to 12 minutes in a live run:
 
 ```bash
 az k8s-extension update \
@@ -75,6 +77,7 @@ az k8s-extension update \
 Install the **Foundry Local** inference operator with:
 - Kubernetes **Service Account Token (SAT)** authentication enabled (`satAuth.enabled=true`, `satAuth.audience=foundry-local`) for air-gapped in-cluster agents.
 - Reduced model-cache job memory requests (`4Gi` request / `12Gi` limit) sized for quantized CPU SLMs on a 16-vCPU/64-GiB edge host.
+- A pinned extension version with minor version auto upgrade turned off. This is the same idea as `--disable-auto-upgrade` for the Arc agents in Challenge 01: a new minor version can change the `ModelDeployment` API under a running lab. Version `2.261102.2` is the one this lab was last tested with.
 
 ```bash
 az k8s-extension create \
@@ -86,6 +89,8 @@ az k8s-extension create \
   --release-namespace "foundry-local-operator" \
   --cluster-type connectedClusters \
   --release-train stable \
+  --version 2.261102.2 \
+  --auto-upgrade-minor-version false \
   --config entraAuth.enabled=false \
   --config satAuth.enabled=true \
   --config satAuth.audience="foundry-local" \
@@ -93,14 +98,28 @@ az k8s-extension create \
   --config storeModel.cacheJob.resources.limits.memory="12Gi"
 ```
 
-Verify that the operator pods and catalog ConfigMap are ready in `foundry-local-operator` (waiting for the `catalog-sync-seed` job to finish populating the 177-model catalog):
+Verify that the operator pods are ready in `foundry-local-operator` and wait for the `catalog-sync-seed` job to finish populating the catalog. In extension 2.261102.2 the `foundry-local-catalog` ConfigMap stores the catalog gzip-compressed in `binaryData` (`catalog.json.gz`, 338 models), so decode it before you query it:
 
 ```bash
 kubectl get pods -n foundry-local-operator
 kubectl wait --for=condition=complete job/catalog-sync-seed -n foundry-local-operator --timeout=120s
+
+# Decode the catalog once and keep it in a file
 kubectl get configmap foundry-local-catalog -n foundry-local-operator \
-  -o jsonpath="{.data['catalog\.json']}" | jq '.models[] | select(.supportedCompute[] == "cpu") | {alias: .alias, displayName: .displayName, framework: .framework, compute: .supportedCompute}'
+  -o jsonpath='{.binaryData.catalog\.json\.gz}' | base64 -d | gunzip > ~/foundry-catalog.json
+jq '.models | length' ~/foundry-catalog.json
+
+# List the CPU variants
+jq -r '.models[] | select(.id | test("cpu"; "i")) | "\(.alias)\t\(.id)"' ~/foundry-catalog.json | sort | head -40
+
+# Asset ID of the model used in this lab
+jq -r '.models[] | select(.id=="Phi-4-mini-instruct-generic-cpu:5") | .assetId' ~/foundry-catalog.json
 ```
+
+The last command prints `azureml://registries/azureml/models/Phi-4-mini-instruct-generic-cpu/versions/5`, the value used in `model-deployment-cpu.yaml`.
+
+> [!NOTE]
+> If a catalog query returns nothing, look at the raw ConfigMap first (`kubectl get configmap foundry-local-catalog -n foundry-local-operator -o yaml | head -20`). Older extension versions stored plain JSON in `.data['catalog.json']`; newer ones store `binaryData` `catalog.json.gz`. The operator error message also suggests `GET /api/v1/models?name=<ALIAS>`, but that API refused connections in extension 2.261102.2, so the local catalog is the reliable source.
 
 ---
 
@@ -112,13 +131,13 @@ First, create the `inference-client` `ServiceAccount` in `edge-agents` so it can
 kubectl apply -f resources/manifests/02-foundry-local/caller-service-account.yaml
 ```
 
-Next, apply [`resources/manifests/02-foundry-local/model-deployment-cpu.yaml`](../../resources/manifests/02-foundry-local/model-deployment-cpu.yaml) to deploy **`phi-4-mini` (`spec.model.catalog.name: phi-4-mini`, which resolves to `Phi-4-mini-instruct-generic-cpu:5`, `compute: cpu`, `runtime: onnx-genai`, `exposure: internal`)**:
+Next, apply [`resources/manifests/02-foundry-local/model-deployment-cpu.yaml`](../../resources/manifests/02-foundry-local/model-deployment-cpu.yaml) to deploy **`phi-4-mini` (`spec.model.assetId: azureml://registries/azureml/models/Phi-4-mini-instruct-generic-cpu/versions/5`, which is `Phi-4-mini-instruct-generic-cpu:5`, `compute: cpu`, `runtime: onnx-genai`, `exposure: internal`)**:
 
 ```bash
 kubectl apply -f resources/manifests/02-foundry-local/model-deployment-cpu.yaml
 ```
 
-Monitor the `StoreModel` cache job (~6–7 minutes to download and validate the 5.15 GB ONNX INT4 weights into the local cluster registry) and the `ModelDeployment` status until `STATE` is `Running` and `READY` is `true`:
+Monitor the `StoreModel` cache job and the `ModelDeployment` status until `STATE` is `Running` and `READY` is `true`. Downloading and validating the 5.38 GB ONNX INT4 weights into the local cluster registry and starting the model pod took about 13 minutes in a live run. The `StoreModel` is named `asset-<sha256>`; find it by its `ALIAS` column (`phi-4-mini`):
 
 ```bash
 kubectl get storemodel,modeldeployment -n foundry-local-operator -w
@@ -137,7 +156,17 @@ echo "Internal Foundry Local Endpoint: $ENDPOINT"
 
 ![Challenge 03 — Foundry Local Extension, StoreModel Cache & Phi-4-mini CPU ModelDeployment](../../img/challenge-03-foundry-local-operator.png)
 
-**Common stumbles:** `inference-operator` fails with `secret "foundry-local-operator-ca-bundle" not found` (happens if Step 2 `az k8s-extension update --name cert-manager` was skipped before installing `Microsoft.Foundry`) · `ModelDeployment` rejected as unknown catalog model (use lowercase alias `phi-4-mini` in `spec.model.catalog.name`, which resolves to `Phi-4-mini-instruct-generic-cpu:5`).
+**Common stumbles:** `inference-operator` fails with `secret "foundry-local-operator-ca-bundle" not found` (happens if Step 2 `az k8s-extension update --name cert-manager` was skipped before installing `Microsoft.Foundry`).
+
+### Troubleshooting
+
+| Symptom | Cause | Resolution |
+| :--- | :--- | :--- |
+| `helm repo add istio https://istio-release.storage.googleapis.com/charts` fails with `403 Forbidden` | The classic Istio Helm repository no longer serves `index.yaml`. | Install from the OCI charts as in Step 1: `helm upgrade --install istio-base oci://gcr.io/istio-release/charts/base --version 1.30.9 ...`, and the same for `istiod`. No `helm repo add` is needed. |
+| `kubectl apply` of the `ModelDeployment` fails with `model.catalog is no longer accepted. Deploy with model.assetId` | Foundry Local extension 2610 and later removed `spec.model.catalog`. | Use `spec.model.assetId` as in the current `model-deployment-cpu.yaml`. Read the asset ID from the decoded catalog in Step 3. |
+| The catalog `jq` query prints nothing | The catalog is stored gzip-compressed in `binaryData` `catalog.json.gz`, not in `.data['catalog.json']`. | Decode it with `base64 -d \| gunzip` as in Step 3. |
+| `kubectl get storemodel` shows no `foundry-local-phi-4-mini-cpu-onnx-5` | Newer extension versions name the `StoreModel` `asset-<sha256>`. | Check the `ALIAS` column for `phi-4-mini`. |
+| `az k8s-extension update --name cert-manager` seems stuck | The update took 10 to 12 minutes in a live run. | Wait inside `tmux`. Check progress with `az k8s-extension show --name cert-manager --cluster-name "$CLUSTER_NAME" --resource-group "$RESOURCE_GROUP" --cluster-type connectedClusters --query provisioningState`. |
 
 ---
 

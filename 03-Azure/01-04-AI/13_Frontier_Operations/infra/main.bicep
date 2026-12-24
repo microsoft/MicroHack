@@ -1,8 +1,8 @@
-@description('Approved region for Foundry, storage and the back-office app. Must support the Microsoft Copilot harness. No automatic fallback is performed.')
+@description('Region for Foundry, storage and the back-office app. deploy-lab.ps1 chooses one that supports the Microsoft Copilot harness and creates the resource group there.')
 param location string = resourceGroup().location
 
-@description('Region for the Playwright workspace that runs browser sessions. Browser Automation is offered in fewer regions than Foundry; West Europe may refuse new workspaces in some subscriptions.')
-param browserLocation string = 'switzerlandnorth'
+@description('Region for the Playwright workspace that runs browser sessions. Playwright Workspaces are offered in fewer regions than Foundry, so deploy-lab.ps1 uses the lab region when it offers them, otherwise the first preferred region that does.')
+param browserLocation string = location
 
 @minLength(12)
 @maxLength(12)
@@ -24,6 +24,7 @@ param compareDeploymentName string = 'gpt-5.4'
 @description('Review processing geography and model availability before approving deployment.')
 param modelSku string = 'GlobalStandard'
 
+// Model capacities are in thousands of tokens per minute. deploy-lab.ps1 picks one of its fixed capacity tiers.
 @minValue(1)
 param chatCapacity int = 200
 

@@ -1,5 +1,6 @@
 # Local-only wrapper to run labautomation/deploy-lab.ps1 outside the MicroHack platform.
-# Supplies the platform-provided helper (Get-MhhStableHash), runs
+# Supplies the platform-provided helpers (Get-MhhStableHash, Get-MhhFoundryModelCapacity,
+# Invoke-MhhDeploymentWithRegionFallback), runs
 # labautomation/shared-deploy-lab.ps1, pre-creates the resource group, and passes the
 # signed-in user's Entra object ID, exactly as the platform would.
 # Not part of the participant flow: for facilitators testing the lab automation.
@@ -8,7 +9,7 @@
 # The CLI is used afterwards by the lab tools (python3 -m regintel).
 #
 # Examples:
-#   ./dev/run-local.ps1                                   # current subscription, uksouth
+#   ./dev/run-local.ps1                                   # current subscription, regions from lab-defaults.json
 #   ./dev/run-local.ps1 -Location swedencentral           # try another region
 #   ./dev/run-local.ps1 -DeploymentType subscription      # let the script name the resource group
 
@@ -17,11 +18,17 @@ param(
     [ValidateSet('resourcegroup', 'subscription')]
     [string]$DeploymentType = 'resourcegroup',
     [string]$ResourceGroupName = 'rg-regintel-local',
-    [string]$Location = 'uksouth',
+    [string[]]$Location = @(),
     [string[]]$AllowedEntraUserIds = @()
 )
 
 $ErrorActionPreference = 'Stop'
+
+# The platform passes the regions from lab-defaults.json, in priority order.
+if ($Location.Count -eq 0) {
+    $Location = @((Get-Content "$PSScriptRoot\..\labautomation\lab-defaults.json" -Raw | ConvertFrom-Json).preferredLocation -split ',' |
+        ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
 
 if (-not $SubscriptionId) {
     throw 'No subscription in context. Run Connect-AzAccount first, or pass -SubscriptionId.'
@@ -56,6 +63,68 @@ function Get-MhhStableHash {
     return $hex.Substring(0, $Length)
 }
 
+# Platform-provided helper shim: reports every model as Unknown, so deploy-lab.ps1 offers every capacity tier and the
+# deployment itself shows whether the quota fits.
+function Get-MhhFoundryModelCapacity {
+    param([string]$Location, [string]$Model, [string]$Version, [string]$Sku, [long]$Target, [long]$Minimum = 1,
+        [string]$ModelFormat = 'OpenAI', [string]$AccountKind)
+    return [ordered]@{ Ok = $false; Status = 'Unknown'; Capacity = $null; Reason = @{ Code = 'LocalRun'; Message = 'not checked in a local run' } }
+}
+
+# Platform-provided helper shim: like the platform helper, a lab whose deployment already succeeded is returned as it
+# is, and otherwise each region's variations are tried in order. Unlike the platform helper it never deletes a resource
+# group that has resources: a region other than the group's own is then skipped.
+function Invoke-MhhDeploymentWithRegionFallback {
+    param(
+        [string[]]$PreferredLocations, [string]$ResourceGroupName, [string[]]$RgOwnerEntraObjectIds,
+        [string]$TemplateFile, [hashtable]$TemplateParameterObject = @{}, [string]$DeploymentName = 'lab',
+        [scriptblock]$Variations, [string[]]$VariationKeys = @()
+    )
+    $group = Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue
+    if ($group) {
+        $previous = Get-AzResourceGroupDeployment -ResourceGroupName $ResourceGroupName -Name $DeploymentName -ErrorAction SilentlyContinue
+        if ($previous -and $previous.ProvisioningState -eq 'Succeeded') {
+            Write-Host "[local] SKIP '$DeploymentName' already succeeded in '$($group.Location)'."
+            $values = @{}
+            foreach ($key in $VariationKeys) { $values[$key] = $previous.Parameters[$key].Value }
+            $outputs = @{}
+            foreach ($key in $previous.Outputs.Keys) { $outputs[$key] = $previous.Outputs[$key].Value }
+            return @{ Success = $true; Skipped = $true; LocationUsed = $group.Location; Values = $values; Outputs = $outputs; DeploymentResult = $previous }
+        }
+    }
+    foreach ($region in $PreferredLocations) {
+        if ($group -and $group.Location -ne $region) {
+            if (Get-AzResource -ResourceGroupName $ResourceGroupName -ErrorAction SilentlyContinue | Select-Object -First 1) {
+                Write-Warning "[local] Skipping region '$region': resource group '$ResourceGroupName' has resources in '$($group.Location)'."
+                continue
+            }
+        }
+        $choices = @(if ($Variations) { & $Variations $region } else { @{} })
+        foreach ($values in $choices) {
+            $group = Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue
+            if ($group -and $group.Location -ne $region) {
+                Remove-AzResourceGroup -Name $ResourceGroupName -Force | Out-Null
+                $group = $null
+            }
+            if (-not $group) { $group = New-AzResourceGroup -Name $ResourceGroupName -Location $region }
+            Write-Host "[local] Deploying '$DeploymentName' in '$region' with $(($values.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', ')."
+            try {
+                $result = New-AzResourceGroupDeployment -Name $DeploymentName -ResourceGroupName $ResourceGroupName `
+                    -TemplateFile $TemplateFile -TemplateParameterObject ($TemplateParameterObject + $values) -ErrorAction Stop
+                if ($result.ProvisioningState -eq 'Succeeded') {
+                    $outputs = @{}
+                    foreach ($key in $result.Outputs.Keys) { $outputs[$key] = $result.Outputs[$key].Value }
+                    return @{ Success = $true; Skipped = $false; LocationUsed = $region; Values = $values; Outputs = $outputs; DeploymentResult = $result }
+                }
+                Write-Warning "[local] Deployment ended as '$($result.ProvisioningState)'; trying the next variation."
+            } catch {
+                Write-Warning "[local] Deployment in '$region' failed; trying the next variation. $($_.Exception.Message)"
+            }
+        }
+    }
+    throw "RegionFallbackExhausted: no preferred region ($($PreferredLocations -join ', ')) could host the lab."
+}
+
 $arguments = @{
     DeploymentType      = $DeploymentType
     SubscriptionId      = $SubscriptionId
@@ -65,8 +134,8 @@ $arguments = @{
 if ($DeploymentType -eq 'resourcegroup') {
     # The platform creates the resource group for 'resourcegroup' deployments.
     if (-not (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyContinue)) {
-        Write-Host "[INFO]  Creating resource group '$ResourceGroupName' in '$Location'..."
-        New-AzResourceGroup -Name $ResourceGroupName -Location $Location | Out-Null
+        Write-Host "[INFO]  Creating resource group '$ResourceGroupName' in '$($Location[0])'..."
+        New-AzResourceGroup -Name $ResourceGroupName -Location $Location[0] | Out-Null
     }
     $arguments.ResourceGroupName = $ResourceGroupName
 }

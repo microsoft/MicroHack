@@ -1,7 +1,9 @@
 # Local-only wrapper to run deploy-lab.ps1 outside the MicroHack platform.
-# Supplies the platform-provided helper (Get-MhhStableHash), pre-creates the
-# resource group, and passes the current signed-in user's Entra object ID.
-# NOT part of the hack deliverable — for local end-to-end verification only.
+# Loads the platform helper module (MicrohackJobRunner: Get-MhhStableHash,
+# Get-MhhFoundryModelCapacity, Invoke-MhhDeploymentWithRegionFallback; it ships in the
+# ghcr.io/qxsch/adminpwsh image used by the platform), pre-creates the resource group,
+# and passes the current signed-in user's Entra object ID.
+# NOT part of the hack deliverable, for local end-to-end verification only.
 
 param(
     # Defaults to the current Az context subscription; pass to override.
@@ -28,17 +30,8 @@ if ($AllowedEntraUserIds.Count -eq 0) {
     $AllowedEntraUserIds = @($signedInId)
 }
 
-# Platform-provided helper shim: deterministic, DNS-safe, lowercase hash.
-function Get-MhhStableHash {
-    param([Parameter(ValueFromRemainingArguments = $true)][object[]]$InputValues, [int]$Length = 12)
-    $strings = @()
-    foreach ($v in $InputValues) { if ($v -is [array]) { $strings += $v } else { $strings += $v } }
-    $joined = ($strings -join '|')
-    if ([string]::IsNullOrEmpty($joined)) { $joined = "default" }
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($joined))
-    $hex = -join ($bytes | ForEach-Object { $_.ToString('x2') })
-    return $hex.Substring(0, $Length)
+if (-not (Get-Command Invoke-MhhDeploymentWithRegionFallback -ErrorAction SilentlyContinue)) {
+    Import-Module MicrohackJobRunner -ErrorAction Stop
 }
 
 # Pre-create the resource group (the platform does this for 'resourcegroup' type).
@@ -54,5 +47,5 @@ if (-not (Get-AzResourceGroup -Name $ResourceGroupName -ErrorAction SilentlyCont
     -DeploymentType 'resourcegroup' `
     -SubscriptionId $SubscriptionId `
     -ResourceGroupName $ResourceGroupName `
-    -PreferredLocation @($Location, "westeurope", "norwayeast") `
+    -PreferredLocation (@($Location) + @("swedencentral", "westeurope", "norwayeast" | Where-Object { $_ -ne $Location })) `
     -AllowedEntraUserIds $AllowedEntraUserIds

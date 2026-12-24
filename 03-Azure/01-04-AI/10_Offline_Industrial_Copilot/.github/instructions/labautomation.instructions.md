@@ -97,5 +97,7 @@ Always return at minimum the resource group name so users can find their resourc
 |--------|-----|
 | `Get-MhhStableHash` | Deterministic per-user hash for resource naming in `subscription` mode |
 | `Get-MhhLabUser` | Get Entra user details for `$AllowedEntraUserIds` |
-| `Invoke-MhhDeploymentWithRegionFallback` | Deploy with automatic region fallback |
+| `Invoke-MhhDeploymentWithRegionFallback` | Deploy with automatic region fallback. Use a stable `-DeploymentName` (`lab`) so reruns are safe, and `-Variations` for per-region choices such as the VM size |
+| `Get-MhhVmSizes` | VM sizes that a region offers and that fit the free vCPU quota, for `-Variations` |
+| `New-MhhStablePassword` | Same password on every run of a lab |
 | `Test-MhhDeploymentFailureRetryable` | Check if a deployment error is transient |

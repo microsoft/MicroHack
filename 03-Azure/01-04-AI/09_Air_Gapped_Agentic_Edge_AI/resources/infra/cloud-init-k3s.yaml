@@ -12,6 +12,7 @@ packages:
   - python3-pip
   - python3-venv
   - mosquitto-clients
+  - tmux
 
 write_files:
   - path: /etc/sysctl.d/99-azure-iot-operations.conf
@@ -31,7 +32,8 @@ write_files:
       sysctl --system
 
       echo "[2/5] Installing single-node K3s (Kubernetes 1.33 - Microsoft GA validated baseline for Azure IoT Operations)..."
-      curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="v1.33.13+k3s2" sh -s - --write-kubeconfig-mode 644
+      # Every lab VM boots at the same time at an event, so downloads retry instead of failing on the first throttled request.
+      curl -sfL --retry 6 --retry-delay 10 --retry-all-errors https://get.k3s.io | INSTALL_K3S_VERSION="v1.33.13+k3s2" sh -s - --write-kubeconfig-mode 644
 
       # Configure kubeconfig for edgeadmin
       ADMIN_USER="edgeadmin"
@@ -45,10 +47,16 @@ write_files:
       fi
 
       echo "[3/5] Installing Helm 3..."
-      curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      # A pinned release from the Helm CDN, not the install script from raw.githubusercontent.com, which rate-limits many VMs.
+      HELM_VERSION="v3.22.2"
+      curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o /tmp/helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+      tar -xzf /tmp/helm.tar.gz -C /tmp linux-amd64/helm
+      install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
+      rm -rf /tmp/helm.tar.gz /tmp/linux-amd64
+      helm version --short
 
       echo "[4/5] Installing Azure CLI..."
-      curl -sL https://aka.ms/InstallAzureCLIDeb | bash
+      curl -sL --retry 6 --retry-delay 10 --retry-all-errors https://aka.ms/InstallAzureCLIDeb | bash
 
       echo "[5/6] Pre-installing Azure CLI extensions for Arc, IoT Operations, and Foundry Local..."
       export AZURE_EXTENSION_DIR=/usr/local/lib/azure-cli-extensions

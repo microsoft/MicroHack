@@ -43,6 +43,7 @@ foreach ($provider in $requiredProviders) {
 }
 
 for ($attempt = 1; $attempt -le 60; $attempt++) {
+    Update-MhhToken | Out-Null
     $pending = @($requiredProviders | Where-Object {
         (Get-AzResourceProvider -ProviderNamespace $_ | Select-Object -First 1).RegistrationState -ne 'Registered'
     })

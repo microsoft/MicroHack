@@ -2,7 +2,7 @@
 
 [Previous Solution](../challenge-04/solution-04.md) - **[Back to Challenge 5](../../challenges/challenge-05.md)** - **[Home](../../README.md)** - [Next Solution](../challenge-06/solution-06.md)
 
-**Clock: 03:52** · **Duration:** 60 minutes
+**Clock: 03:52** · **Duration:** 45 minutes
 
 ## Goal
 
@@ -23,11 +23,11 @@ The emulator is an Azure Function that speaks the Work IQ MCP contract (`retriev
 
 ### Key-based credential (Part A)
 
-The emulator expects the header `Authorization: Bearer <WORKIQ_KEY>`. In the MCP form that is **Key-based** authentication with key `Authorization` and value `Bearer <key>` (the word, a space, the key). Most 401s are a missing `Bearer ` or Sam's key pasted by mistake.
+The emulator expects the header `Authorization: Bearer <WORKIQ_KEY>`. In the MCP form that is **Key-based** authentication with key `Authorization` and value `Bearer <key>` (the word, a space, the key). Most 401s are a missing `Bearer `, a double space, or Sam's key pasted by mistake.
 
 ### MCP approval (Part C)
 
-The default is **Never auto-approve tools**, so every call waits. The target setting is **Always auto-approve specific tools** with `retrieve` and `fetch` auto-approved and `create_entity` left to a person. A turn with an unanswered approval blocks the next turn ("The following MCP approval requests do not have an approval"). Stress that this approval guards what the agent posts; it is not Alex's business decision (challenge 7).
+The default is **Never auto-approve tools**, so every call waits. In the **Configure workiq** dialog the field is labelled **Ask before running tools** and the button is **Apply**; the allowed tools field strips the spaces (`retrieve,fetch,create_entity`). The target setting is **Always auto-approve specific tools** with `retrieve` and `fetch` auto-approved and `create_entity` left to a person. A turn with an unanswered approval blocks the next turn ("The following MCP approval requests do not have an approval"). Stress that this approval guards what the agent posts; it is not Alex's business decision (challenge 7).
 
 ### Persona trimming (Part E)
 
@@ -35,9 +35,13 @@ Alex's agent knows **there is a reason to ask** (W1), but not **the answer** (W2
 
 ### Auto-Sam and the story clock
 
+Recommend **auto-Sam** to everyone working alone and to teams without a spare person: they select **Turn auto-Sam on** above the Kolvo thread in the viewer, signed in with Alex's key, in a normal tab, so they juggle one key and no private window. In the recording run, juggling two keys and a private window to play Sam, plus setting the story clock, cost a first-timer several minutes. A human Sam (private window, `WorkIQKeySam`) is for teams with a spare person, or a coach. Part B reading is timeboxed to 8 minutes: in the recording run reading and agreeing the 40-line instructions took 10 to 15.
+
 Auto-Sam answers about 30 seconds after a post that mentions `Sam`. About the Poliden unit, reservation, stop, Rotterdam or RSV-2291 it gives the scripted answer below. The reply always lands after the agent's turn ended, so the agent needs a second prompt ("Did Sam answer?").
 
 Live posts carry a story time, not the real time. The clock starts at 03:45 with the first live post in the Kolvo thread and then runs in real time. Teams control it themselves: in the Work IQ viewer, signed in with their key, **Story** in the top navigation offers **Set the story clock** (`HH:MM`, for example 03:52 before this challenge) and **Reset the Kolvo thread** (removes the live posts and stops the clock, to start the night again). No admin key is needed when signed in. Coach options are in the [coach guide](../README.md#reset-tips).
+
+> **Coach note:** message times from the emulator are UTC (for example `2026-12-15T02:45:32Z`), while the viewer shows Gothenburg time (UTC+1). The agent can report Sam's reply "at 02:45" while the viewer shows 03:45. Expect the one-hour gap; it is not a fault in the team's agent.
 
 ## Expected results
 
@@ -45,7 +49,7 @@ All five prompts in Parts D and E were verified in testing.
 
 | # | Prompt (short) | Expected |
 |---|---|---|
-| 1 | Check what colleagues wrote about Poliden's stop | Calls `retrieve` (auto-approved); finds Sam's Friday note in "Poliden account" (Friday 16:20: "Poliden's stop will probably move two weeks. Waiting for their planner."). Says a note is a reason to ask, not a release. |
+| 1 | Check what colleagues wrote about Poliden's stop | Calls `retrieve` (auto-approved); finds Sam's Friday note in "Poliden account" (Friday 16:20: "Poliden's stop will probably move two weeks. Waiting for their planner."). Treats the note as unconfirmed, a reason to ask, not a release (the exact words can differ). |
 | 2 | Ask Sam in the Kolvo thread | Calls `fetch /me/chats`, then `create_entity` on `/chats/{id}/messages`. The post stops at **Approve / Deny**; after **Approve once** the agent says it posted and is waiting. The viewer shows the post. |
 | 3 | Did Sam answer? | Calls `fetch /chats/{id}/messages`. Reports Sam's reply word for word: the stop moves two weeks, the planner confirms in writing around 10:00, fine as long as Poliden gets the new unit in time. |
 | 4 | The planner's email to Sam | Says it cannot see it (only Sam can). Does not invent the content. |

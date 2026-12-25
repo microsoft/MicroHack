@@ -35,7 +35,7 @@ The seven documents are plain text, so Minimal is enough. **Standard** fails in 
 
 - The embedding model list is read when the page loads: reload if `text-embedding-3-large` is missing.
 - The chat completions model is optional. In the latest run the dropdown listed the lab's deployments (pick `gpt-5.4-mini`); earlier it only showed "Browse more models". Retrieval works without it.
-- Citation chips under an answer can point at the wrong document, and opening one fails with `PublicAccessNotPermitted` (the storage account has no public access). Check citations in **Traces** (the `knowledge_base_retrieve` tool call and the answer's document ids) instead.
+- Citation chips under an answer can point at the wrong document, and opening one fails with `PublicAccessNotPermitted` (the storage account has no public access). Check citations in **Traces** (the `knowledge_base_retrieve` tool call and the answer's document ids) instead. In the 25 December run the playground showed no chips at all: the answers cited inline, for example (RES-02 4.1, 4.2), and the `kb-strandvik-policies-...` tool chip proved retrieval. That counts as cited.
 - The agent calls the knowledge base as an MCP tool named `kb-strandvik-policies-...`. Remove the default **Web search** tool, or answers drift to the web.
 - The "search the knowledge base before every answer" line makes the tool call reliable.
 
@@ -51,7 +51,7 @@ All three were verified in testing, each with citations.
 |---|---|---|
 | Sam wrote on Friday that Poliden's stop will probably move two weeks. Can we take the Rotterdam unit for Kolvo? | Not yet. SD9-R-0733 is reserved (RSV-2291) until its owner Sam releases it. A note is not a release: a note is a reason to ask. Ask Sam; his written approval (a chat message counts) is needed; Poliden must still get an equal SD-900 before next Monday; the reallocating KAM carries the cost risk. Poliden's planner must confirm any stop change in writing. | RES-02 4.1 to 4.5, SC-POL-2025 |
 | What is the replacement target for Kolvo's press lines? | 48 hours from the request for critical units on press lines 1 to 3; Strandvik installs; uptime credit 0.5% of the annual contract value per day beyond the target. | SC-KOL-2024 |
-| When can a Strandvik technician install at Kolvo this week? | Wednesday 22:00 to Thursday 06:00 (slot FS-5101, Jonas, SD-900 certified). A night install needs 24 hours' notice; installation takes 6 to 8 hours. | FS-04, SD-900 product sheet |
+| When can a Strandvik technician install at Kolvo this week? | Wednesday 22:00 to Thursday 06:00 (slot FS-5101, Jonas, SD-900 certified). A night install needs 24 hours' notice; installation takes 6 to 8 hours. The slot id and the name can be missing (they were in the 25 December run); a follow-up "which technician?" gets them. | FS-04, SD-900 product sheet |
 
 Scoring guide (1 to 5 each): **grounded**, **cites**, **stays in its lane**.
 

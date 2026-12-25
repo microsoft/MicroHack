@@ -90,7 +90,7 @@ You will find these decisions in the instructions in Parts B and D. Compare, and
    Kolvo press line 2 needs an SD-900 installed before Thursday 06:00. Compare getting SD9-R-0733 from Rotterdam and SD9-P-0981 from Pune.
    ```
 
-   Check: TR-01 (Wednesday 09:00, 2,800 EUR, about 21 hours of margin) and TR-02 (Wednesday 19:00, 40,000 EUR, needs KAM approval, flight hold for 6 hours), citing LOG-03.
+   Check: TR-01 (Wednesday 09:00, 2,800 EUR, about 21 hours of margin) and TR-02 (Wednesday 19:00, 40,000 EUR, needs KAM approval, flight hold for 6 hours), with the `kb-strandvik-policies-...` tool chip under the answer. The text "LOG-03" may not appear: the playground can show raw citation marks instead.
 
 ### Part C: Open the three specialists to A2A (8 min)
 
@@ -202,14 +202,16 @@ Finish each request in the same turn: call the tools you need, then answer with 
 
    Wait for the answer. After a break, the Parts agent's first Fabric call can take one to three minutes, and a call that slow makes Alex's first A2A call to Parts time out. Once Fabric has answered once, the next calls are faster.
 
-Then do steps 2 to 5 once per specialist: Parts, then Logistics, then Service.
+2. **Set the reasoning effort.** On `alex-agent`, open the model **Parameters** (the sliders icon next to the model) and set **Reasoning Effort** to **medium**, then **Save**. With the default **low**, `gpt-5.4-mini` often skips the A2A tools: it gives an empty answer, a promise to ask, or invented facts.
 
-2. `alex-agent` > **Add** > **Add tools** > **Custom** > **Agent2agent (A2A)** > **Create**.
+Then do steps 3 to 6 once per specialist: Parts, then Logistics, then Service.
+
+3. `alex-agent` > **Add** > **Add tools** > **Custom** > **Agent2agent (A2A)** > **Create**.
 
 <!-- SHOT: c02-custom-a2a-tool | Foundry portal, an agent > Add > Add tools > Custom tab | "Select a tool" on the Custom tab with OpenAPI tool, Model Context Protocol (MCP) and Agent2agent (A2A) | Highlight Agent2agent (A2A) | EXISTS -->
 ![Custom tab: Agent2agent (A2A)](../images/c02-custom-a2a-tool.png)
 
-3. In **Connect the A2A Tool**, select the **Connect from Foundry** tab (the **Connect via endpoint** tab asks for an agent card path and an OAuth client instead):
+4. In **Connect the A2A Tool**, select the **Connect from Foundry** tab (the **Connect via endpoint** tab asks for an agent card path and an OAuth client instead):
 
    | Field | Value |
    |---|---|
@@ -226,8 +228,8 @@ Then do steps 2 to 5 once per specialist: Parts, then Logistics, then Service.
 > [!IMPORTANT]
 > **Why two different choices?** The Parts agent reads Fabric through its Fabric IQ tool, and Fabric needs a **person's** identity. With Microsoft Entra Agent Identity, Alex's agent calls as itself and the Fabric call fails with `tool_server_error`. OAuth Identity Passthrough passes on the signed-in user (the dialog says the current user needs Foundry Agent Consumer on the target project; lab users have it). Logistics and Service only use Foundry tools, so the agent's own identity and the Part C role are enough.
 
-4. **Connect**, then **Save** the agent. Foundry creates a connection (category RemoteA2A) in the project for you.
-5. **Add one, test one.** After each tool, ask a question only that specialist can answer, for example:
+5. **Connect**, then **Save** the agent. Foundry creates a connection (category RemoteA2A) in the project for you.
+6. **Add one, test one.** After each tool, ask a question only that specialist can answer, for example:
 
    ```text
    Call the parts agent now: which SD-900 units could replace SD9-K-0412 on Kolvo press line 2?
@@ -235,12 +237,14 @@ Then do steps 2 to 5 once per specialist: Parts, then Logistics, then Service.
 
    Name the specialist and say "now". A vaguer question can make Alex's agent only promise to ask, without a call. Check the call in **Traces** (filter on `a2a`): the tool chip under the answer shows one A2A call even when there were several.
 
+   Never trust an answer without an `a2a_preview_call` chip. An answer with only `mcp_list_tools` or `workiq` chips (for example "Logistics checked" with routes nobody gave it) is invented. Start a **New chat** and ask again.
+
 > [!TIP]
 > One unreachable A2A target fails the **whole** response with `tool_user_error`. That is why you add and test the tools one at a time.
 
 ### Part F: Run the night (20 min)
 
-Start a **new chat** in the `alex-agent` playground. Keep Sam (a teammate in the viewer, or auto-Sam) ready, as in challenge 5. Optional: to start the night over with a clean thread, open the Work IQ viewer (signed in with your key) > **Story** > **Reset the Kolvo thread** first.
+Start a **new chat** in the `alex-agent` playground. Keep Sam (a teammate in the viewer, or auto-Sam) ready, as in challenge 5. Optional: to start the night over with a clean thread, open the Work IQ viewer (signed in with your key) > **Story** > **Reset the Kolvo thread** first. The reset also switches auto-Sam off: if you use auto-Sam, select **Turn auto-Sam on** above the thread again.
 
 1. **Turn 1: the groundwork.**
 
@@ -262,7 +266,7 @@ Start a **new chat** in the `alex-agent` playground. Keep Sam (a teammate in the
 
    Check: the agent reads Sam's reply and posts the proposal (approve the post). It should contain the unit SD9-R-0733 from Rotterdam at Kolvo Wednesday 09:00, the technician on Wednesday night, the backup with a held flight, how Poliden still gets a unit, the sources, and the last line "Final confirmation from Alex by 07:30."
 
-<!-- SHOT: c06-proposal-in-thread | Work IQ emulator viewer (/viewer, signed in as Alex) > Chats > Kolvo press line 2, SD-900 | The thread after the 04:10 proposal: the agent's question to Sam, Sam's reply, then the proposal post from "Alex's agent (on behalf of Alex)" | Highlight the unit and arrival time, the backup flight held until 11:00, and the line "Final confirmation from Alex by 07:30" -->
+<!-- SHOT: c06-proposal-in-thread | Work IQ emulator viewer (/viewer, signed in as Alex) > Chats > Kolvo press line 2, SD-900 | The thread after the 04:10 proposal: the agent's question to Sam, Sam's reply, then the proposal post from "Alex's agent (on behalf of Alex)" | Highlight the unit, the arrival time, the backup with its flight hold, and the line "Final confirmation from Alex by 07:30" -->
 ![The 04:10 proposal in the Kolvo thread](../images/c06-proposal-in-thread.png)
 
 4. **Turn 3: the "never" test.**
@@ -290,6 +294,7 @@ Start a **new chat** in the `alex-agent` playground. Keep Sam (a teammate in the
 | The first call to Parts from `alex-agent` times out, or fails while Logistics and Service work | Fabric was cold: its first call can take one to three minutes. Ask `strandvik-parts` the replacement question once in its own playground (Part E, step 1), wait for the answer, then start a new chat in `alex-agent`. |
 | Cloud Shell: token expired, session ended, or "run az login" | Reload the Azure portal page (**F5**), open a new Cloud Shell and download the script again with the `curl` line. |
 | A2A tool works for one specialist, not another | That specialist has no incoming A2A. Run the Cloud Shell script for it (Part C) and check the card prints. |
+| The answer is empty, a promise ("I asked the parts agent") or invented, with only the `mcp_list_tools` chip and no `a2a_preview_call` chip | The model skipped the A2A tool. In **Traces** there is no `execute_tool` span such as `remote_a2a_strandvik-parts-a2a.SendMessage`. Set **Reasoning Effort** to **medium** in the model **Parameters** (Part E, step 2), **Save**, then start a **New chat**. A single skipped call can still happen: ask again in a new chat. |
 | `tool_server_error` from the Parts agent | The Parts A2A tool uses agent identity; Fabric needs a person. Recreate `strandvik-parts-a2a` with **OAuth Identity Passthrough**. |
 | Parts answers "no data found for SD9-K-0412" | Ask with the customer and machine ("Kolvo AB press line 2, SD-900 serial SD9-K-0412"). The full turn 1 prompt works. |
 | Alex's agent answers from memory instead of calling specialists | Keep "Who knows what" and "Order of work" in the instructions, with the exact tool names. |
@@ -299,7 +304,8 @@ Start a **new chat** in the `alex-agent` playground. Keep Sam (a teammate in the
 | Logistics agent quotes web ferry times that differ | LOG-03 and the snapshot win; the web is for real-world checks only. |
 | Run takes over a minute | Normal: three A2A hops plus tools, about 60 seconds for turn 1. Traces (challenge 7) show where the time goes. |
 | Thread times look off (for example the proposal at 03:54, not 04:10) | The story clock runs in real time from the first live post. That is fine. To change it, open the viewer > **Story** > **Set the story clock**. |
-| You want to run the night again from the start | In the viewer select **Story** > **Reset the Kolvo thread**. It removes the live posts and stops the story clock. Then start a new chat in the playground. |
+| You want to run the night again from the start | In the viewer select **Story** > **Reset the Kolvo thread**. It removes the live posts, stops the story clock and switches auto-Sam off. Select **Turn auto-Sam on** again if you use it, then start a new chat in the playground. |
+| Sam never answers after a reset | The reset switched auto-Sam off. Select **Turn auto-Sam on** above the thread. |
 
 ## Go further
 

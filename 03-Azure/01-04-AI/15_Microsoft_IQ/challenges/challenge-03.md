@@ -25,7 +25,8 @@ Timebox this to 10 minutes. Your paper map from challenge 1 already holds the bu
 1. Read the minimum **ontology design** as a team: entity types, their key and useful properties, and the **relationships** between them. Compare it with your map. Add a line only if your map has something the night needs that is missing here.
 
    ```text
-   Ontology (how Strandvik's business fits together)
+   ## Ontology (how Strandvik's business fits together)
+
    Entity types (table, key):
    - DriveUnit (drive_units, serial): model, status, condition, notes
    - Machine (machines, machine_id): machine_name, criticality, required_model, status
@@ -33,6 +34,7 @@ Timebox this to 10 minutes. Your paper map from challenge 1 already holds the bu
    - Customer (customers, customer_id): customer_name, tier
    - Reservation (reservations, reservation_id): purpose, needed_by_date, status, policy_id
    - Person (people, person_id): first_name, company, role, current_location, time_zone
+
    Relationships:
    - Machine runs on DriveUnit: machines.drive_unit_serial = drive_units.serial
    - DriveUnit located at Site: drive_units.site_id = sites.site_id
@@ -70,7 +72,7 @@ Timebox this to 10 minutes. Your paper map from challenge 1 already holds the bu
 ![Name the data agent](../images/c03-new-data-agent.png)
 
 3. The data agent editor opens and sets itself up for a few seconds. The first time, Fabric may show tour or "what is new" dialogs: close them (**Skip** or **X**). In the explorer tree on the left (**Sources**), under `strandvik_lakehouse` > **Schemas** > **dbo** > **Tables**, tick the 7 tables (widen the explorer, or use **Search data**, if the names are cut off): `drive_units`, `machines`, `reservations`, `people`, `account_owners`, `customers`, `sites`.
-4. Select **Agent instructions** in the ribbon. If the editor does not take your typing or paste, select **Edit** at the top first. In its Markdown editor, replace the template text: paste the ontology on paper from Part A (with your additions, if any) under the heading `Ontology (how Strandvik's business fits together)`. Then paste these rules below it:
+4. Select **Agent instructions** in the ribbon. It opens as a read-only view: select **Edit** at the top right. In the Markdown editor, replace the template text: paste the ontology on paper from Part A (with your additions, if any) under the heading `## Ontology (how Strandvik's business fits together)`. Then paste these rules below it:
 
    ```text
    You answer questions about Strandvik Drives' drive units, the machines they run on, customers, sites and reservations.
@@ -139,7 +141,7 @@ Timebox this to 10 minutes. Your paper map from challenge 1 already holds the bu
 ### Part D: Publish the data agent (3 min)
 
 1. Top bar > **Publish**. In the dialog add a short description such as `Strandvik ERP: drive units, machines, reservations and owners`. Leave **Also publish to Microsoft Copilot** off > **Publish**.
-2. After publishing, a **Draft / Published** switcher appears at the top of the editor.
+2. A toast confirms **Successfully published data agent**. The **Draft** dropdown at the top of the editor now switches between **Draft** and **Published**.
 
 <!-- SHOT: c03-publish-data-agent | Fabric portal, strandvik_parts_data > Publish | Publish dialog with the description filled and "Also publish to Microsoft Copilot" off | Highlight the description field and the Publish button -->
 ![Publish the data agent](../images/c03-publish-data-agent.png)
@@ -149,7 +151,7 @@ Timebox this to 10 minutes. Your paper map from challenge 1 already holds the bu
 
 ### Part E: Build the Parts agent in Foundry (12 min)
 
-1. Foundry portal > project **strandvik** > **Build** > **Agents** > **New agent**. In the **Build an agent** dialog: **Agent name** `strandvik-parts`, **Interaction mode** Text > **Create agent and open playground**.
+1. Foundry portal > project **strandvik** > **Build** > **Agents** > **New agent** > **Build an agent**. In the **Create an agent** dialog: **Agent name** `strandvik-parts`, **Interaction mode** Text > **Create agent and open playground**.
 2. The default model is `model-router`: switch **Model** to `gpt-5.4-mini`. If a default **Web search** tool is attached, remove it (**Actions for Web search** > **Remove**): the Parts agent answers from data only.
 3. Paste the **Instructions**:
 
@@ -199,7 +201,7 @@ Timebox this to 10 minutes. Your paper map from challenge 1 already holds the bu
 ![strandvik-parts in the playground](../images/c03-parts-agent-playground.png)
 
 > [!NOTE]
-> The first Fabric call is slow (about 60 to 100 seconds in testing). Wait for it before you retry. The tool runs with the signed-in user's permissions, so your lab user needs access to the workspace.
+> The first Fabric call is slow (about a minute in testing). Wait for it before you retry. If the first answer says it cannot find the machine or unit, start a **New chat** and ask again: the first call after publishing can miss. The tool runs with the signed-in user's permissions, so your lab user needs access to the workspace.
 
 ## Success criteria
 
@@ -220,7 +222,8 @@ Timebox this to 10 minutes. Your paper map from challenge 1 already holds the bu
 | Data agent lists SD7-R-0388 | Check the `required_model` rule |
 | Fabric IQ tool not in **Configured** | Refresh the Foundry page. The data agent must be published (Part D) |
 | OneLake Catalog picker shows no data agent | It is filtered to **Semantic model**. Change the **Type** filter to **Data agent**. Check that the data agent is published |
-| Playground seems stuck on the first question | The first Fabric call is slow (about 60 to 100 seconds in testing). Wait before retrying |
+| Playground seems stuck on the first question | The first Fabric call is slow (about a minute in testing). Wait before retrying |
+| First answer says it cannot find SD9-K-0412 or Kolvo press line 2 | The first call after publishing can miss. Start a **New chat** and ask again once before you debug |
 | Fabric IQ tool call fails with an auth error | Sign in to the Foundry portal and Fabric with the same lab user. The user must be a member of the workspace |
 | Answers show a calendar date | Check that the weekday line is in the instructions, then **Save** and ask again |
 

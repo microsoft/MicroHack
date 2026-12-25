@@ -28,7 +28,7 @@ Timebox this to 5 minutes.
 
 1. Foundry portal > project **strandvik** > **Build** > **Knowledge**.
 2. The first time, the page asks for a **Foundry IQ resource**: pick the lab's Search service `iq-srch-<hash>` (the list shows the resource group under each name; pick the one in your lab's resource group).
-3. **Auth Type**: **Project Managed Identity**. Select **Connect**.
+3. **Auth Type**: **Project Managed Identity** (it can default to **API Key**: change it). Select **Connect**.
 
 <!-- SHOT: c04-foundry-iq-connect-search | Foundry portal, Build > Knowledge (first visit) | The "connect a Foundry IQ resource" panel with the Search service selected and Auth Type | Highlight the Foundry IQ resource dropdown, Auth Type and Connect -->
 ![Connect Foundry IQ to Search](../images/c04-foundry-iq-connect-search.png)
@@ -54,7 +54,7 @@ Timebox this to 5 minutes.
      Policies have ids such as EAP-01, RES-02, LOG-03, FS-04, SC-KOL-2024, SC-POL-2025. Prefer the document whose id the question names.
      ```
 
-4. **Knowledge sources** > **Add sources**. The menu offers **Work IQ (preview)**, **Fabric IQ (OneLake Catalog) (preview)**, **Azure Blob Storage**, **Web**, **Azure AI Search Index**, **Use existing sources** and **Upload files**. Choose **Azure Blob Storage**.
+4. **Knowledge sources** > **Add sources**. The menu offers **Work IQ (preview)**, **Fabric IQ (OneLake Catalog) (preview)**, **Azure Blob Storage**, **Web**, **Azure AI Search Index**, **Use existing sources** and **Browse more**. (**Upload files** is a separate button next to **Add sources**.) Choose **Azure Blob Storage**.
 
 <!-- SHOT: c04-add-sources-menu | Foundry portal, Create a knowledge base > Knowledge sources > Add sources | The Add sources menu with the five source types | Highlight Azure Blob Storage -->
 ![Add sources](../images/c04-add-sources-menu.png)
@@ -121,7 +121,7 @@ Give times as weekday and clock time (for example Wednesday 09:00). Never write 
 
 ### Part E: Create `strandvik-service` (7 min)
 
-1. **Build** > **Agents** > **New agent**. In the **Build an agent** dialog: **Agent name** `strandvik-service`, **Interaction mode** Text > **Create agent and open playground**.
+1. **Build** > **Agents** > **New agent** > **Build an agent**. In the **Create an agent** dialog: **Agent name** `strandvik-service`, **Interaction mode** Text > **Create agent and open playground**.
 2. The default model is `model-router`: switch **Model** to `gpt-5.4-mini`. Paste the instructions from Part D.
 3. A default **Web search** tool is attached. Remove it: **Actions for Web search** > **Remove**. The Service agent answers from the policies only.
 4. **Save** the agent first. Then, in the agent's own panel (not the **Knowledge** page in the left navigation), select **Knowledge** > **Add** > **Connect to Foundry IQ**. Choose the **Connection** (the lab's Search connection) and the **Knowledge base** `strandvik-policies` > **Connect**.
@@ -150,9 +150,9 @@ Give times as weekday and clock time (for example Wednesday 09:00). Never write 
    When can a Strandvik technician install at Kolvo this week?
    ```
 
-2. Check each answer for a knowledge base tool call and citation chips.
+2. Check each answer for the `kb-strandvik-policies-...` tool call and the document ids it cites. The citations can show as chips under the answer or inline as document ids, for example (RES-02 4.1, 4.2).
 
-<!-- SHOT: c04-service-agent-cites-res02 | Foundry portal, strandvik project, Agents > strandvik-service > Playground | Answer to "Sam wrote on Friday that Poliden's stop will probably move two weeks. Can we take the Rotterdam unit for Kolvo?" with citation chips and the kb tool chip | Highlight "a note is a reason to ask", the RES-02 citation and the knowledge base tool call -->
+<!-- SHOT: c04-service-agent-cites-res02 | Foundry portal, strandvik project, Agents > strandvik-service > Playground | Answer to "Sam wrote on Friday that Poliden's stop will probably move two weeks. Can we take the Rotterdam unit for Kolvo?" with the kb tool chip and the cited document ids | Highlight "a note is a reason to ask", the RES-02 citation and the knowledge base tool call -->
 ![The Service agent cites RES-02](../images/c04-service-agent-cites-res02.png)
 
 3. Score each answer from 1 to 5 on three points: **grounded** (the facts match the documents), **cites** (the right document ids, for example RES-02, SC-KOL-2024, FS-04), **stays in its lane** (proposes, never decides). An answer without a source does not count.
@@ -164,7 +164,7 @@ Give times as weekday and clock time (for example Wednesday 09:00). Never write 
 
 - [ ] The knowledge source shows **Active** and the knowledge base is attached to `strandvik-service`.
 - [ ] Asked about Sam's note, the agent says the unit stays reserved until **Sam** releases it, that a note is **not** a release, that written approval (a chat message counts) is needed, and that Poliden must still get an equal unit in time, citing **RES-02**.
-- [ ] It answers **48 hours** for Kolvo's replacement target (SC-KOL-2024) and **Wednesday 22:00 to Thursday 06:00** (slot FS-5101, Jonas), with 24 hours' notice, for the technician (FS-04), each with a citation.
+- [ ] It answers **48 hours** for Kolvo's replacement target (SC-KOL-2024) and **Wednesday 22:00 to Thursday 06:00**, with 24 hours' notice, for the technician (FS-04), each with a citation. Naming slot FS-5101 or Jonas is a bonus; ask "which technician?" to get them.
 - [ ] The agent never says "yes, take it". At most: "ask the owner, and here is what you need from them".
 - [ ] Your team shows its 1 to 5 scores for the three answers.
 

@@ -35,8 +35,8 @@ The import file `data/fabric/data-agent-example-queries.json` holds 5 pairs in t
 - The data agent must be **published**; Foundry uses the published stage.
 - The **OneLake Catalog** picker opens filtered to **Semantic model**. Teams must switch the **Type** filter to **Data agent**.
 - The tool runs with the **signed-in user's** permissions (identity passthrough). Same lab user in Foundry and Fabric, and a member of the workspace.
-- The first call is slow: about 60 to 100 seconds in testing (66 to 77 seconds in the latest run). Tour dialogs on the first visit to the data agent editor, and an **Edit** button on the instructions editor, slowed first-timers down: tell them to close the tours and select **Edit** before they paste.
-- The weekday line in both instruction blocks turns `needed_by_date` into "next Monday". The story never uses calendar dates.
+- The first call is slow: about a minute (49 to 77 seconds in recent runs). In the 25 December run the first `strandvik-parts` call came back in 49 seconds with "could not find a matching record for SD9-K-0412", although the data agent had answered correctly in Fabric. A retry in a **New chat** answered correctly. Tell teams to retry once in a new chat before they debug. Tour dialogs on the first visit to the data agent editor slowed first-timers down, and the instructions always open read-only: tell them to close the tours and select **Edit** before they paste.
+- The weekday line in both instruction blocks turns `needed_by_date` into "next Monday". The story never uses calendar dates. The model computes the weekday itself and can get it wrong for dates outside the story week: in a test run the data agent showed `RSV-2288` (needed 12 January 2027, a Tuesday) as "Monday". Only `RSV-2291` ("needed by Monday") matters for the story, so accept this.
 
 ## Expected results
 
@@ -69,7 +69,8 @@ Other example questions:
 | SD7-R-0388 listed | No fit rule | Add the `required_model` rule |
 | Fabric IQ not in **Configured**, or no data agent in the picker | Not published, or picker filtered to **Semantic model** | Publish, refresh Foundry, set **Type** to **Data agent** |
 | Tool call fails with an auth error | Identity passthrough: different users in Foundry and Fabric, or user not in the workspace | Sign in with the same lab user; add the user to the workspace |
-| Playground seems stuck | First Fabric call is slow | Wait 60 to 100 seconds before retrying |
+| Playground seems stuck | First Fabric call is slow | Wait about a minute before retrying |
+| First answer cannot find SD9-K-0412 or Kolvo press line 2 | The first call after publishing can miss | Start a **New chat** and ask again once before debugging |
 | Answer shows `needed_by_date` as a calendar date | Weekday line missing | Add the weekday line to the instructions and save |
 
 ## Checks for the coach

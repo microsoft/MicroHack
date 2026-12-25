@@ -25,8 +25,8 @@ The Work IQ emulator speaks the Work IQ MCP contract over a simulated Microsoft 
 
 ### Part A: Create `alex-agent` and connect Work IQ (12 min)
 
-1. Foundry portal > project **strandvik** > **Build** > **Agents** > **New agent**.
-2. In the **Build an agent** dialog: **Agent name** `alex-agent`, **Interaction mode** Text > **Create agent and open playground**.
+1. Foundry portal > project **strandvik** > **Build** > **Agents** > **New agent** > **Build an agent**.
+2. In the **Create an agent** dialog: **Agent name** `alex-agent`, **Interaction mode** Text > **Create agent and open playground**.
 3. The default model is `model-router`: switch **Model** to `gpt-5.4-mini`.
 4. Remove the default **Web search** tool (**Actions for Web search** > **Remove**).
 5. **Add** > **Add tools** > **Custom** > **Model Context Protocol (MCP)** > **Create**.
@@ -112,13 +112,13 @@ Give times as weekday and clock time (for example Wednesday 09:00). Never write 
 
    | Field | Value |
    |---|---|
-   | Allowed workiq tools | `retrieve`, `fetch`, `create_entity` |
-   | Approval setting | **Always auto-approve specific tools** |
+   | Allowed workiq tools | `retrieve`, `fetch`, `create_entity` (the field shows them without spaces: `retrieve,fetch,create_entity`) |
+   | Ask before running tools | **Always auto-approve specific tools** |
    | Tools that don't require approval | `retrieve`, `fetch` |
 
-3. Save the tool, then **Save** the agent.
+3. Select **Apply**, then **Save** the agent.
 
-<!-- SHOT: c05-mcp-approval-settings | Foundry portal, alex-agent > workiq tool > ... > Edit | "Configure workiq" panel with Allowed workiq tools retrieve, fetch, create_entity; Approval setting Always auto-approve specific tools; Tools that don't require approval retrieve, fetch | Highlight the allowed tools, the approval setting and the two auto-approved tools -->
+<!-- SHOT: c05-mcp-approval-settings | Foundry portal, alex-agent > workiq tool > ... > Edit | "Configure workiq" panel with Allowed workiq tools retrieve, fetch, create_entity; Ask before running tools Always auto-approve specific tools; Tools that don't require approval retrieve, fetch | Highlight the allowed tools, the approval setting and the two auto-approved tools -->
 ![Approval settings for workiq](../images/c05-mcp-approval-settings.png)
 
 Now `retrieve` and `fetch` run on their own. `create_entity` (a post in the thread) stops with **Approve / Deny** until a person selects **Approve once**.
@@ -130,7 +130,7 @@ Now `retrieve` and `fetch` run on their own. `create_entity` (a post in the thre
 
 1. **Choose who answers as Sam**, before the agent posts:
 
-   - **Working alone, or no spare person on the team: use auto-Sam.** Open `WorkIQViewerUrl` in a new tab and sign in with **`WorkIQKey`** (Alex's key, the one you already use). Go to **Chats** > **Kolvo press line 2, SD-900** and select the **auto-Sam** button above the thread. You need no second key and no private window.
+   - **Working alone, or no spare person on the team: use auto-Sam.** Open `WorkIQViewerUrl` in a new tab and sign in with **`WorkIQKey`** (Alex's key, the one you already use). Go to **Chats** > **Kolvo press line 2, SD-900** and select **Turn auto-Sam on** above the thread. You need no second key and no private window.
    - **A team with a spare person:** that person plays Sam. They open `WorkIQViewerUrl` in a **private window** (so it does not share the sign-in of your other tabs) and sign in with **`WorkIQKeySam`**. Then **Chats** > **Kolvo press line 2, SD-900**, kept open: it refreshes every 4 seconds.
 2. **Agent:** in the `alex-agent` playground, send one prompt at a time:
 
@@ -138,7 +138,7 @@ Now `retrieve` and `fetch` run on their own. `create_entity` (a post in the thre
    It is Tuesday 03:52. The Rotterdam SD-900 SD9-R-0733 is reserved for Poliden (RSV-2291, owner Sam). Check what Alex's colleagues have written about Poliden's maintenance stop.
    ```
 
-   Check: the agent calls `retrieve` (no approval needed), finds Sam's Friday note in "Poliden account" ("Poliden's stop will probably move two weeks. Waiting for their planner.") and says a note is a reason to ask, not a release.
+   Check: the agent calls `retrieve` (no approval needed), finds Sam's Friday note in "Poliden account" ("Poliden's stop will probably move two weeks. Waiting for their planner.") and treats the note as unconfirmed: a reason to ask, not a release (the words can differ).
 
 <!-- SHOT: c05-alex-finds-sam-note | Foundry portal, alex-agent > Playground | Answer to prompt 1 with Sam's Friday note from "Poliden account" and the retrieve tool call | Highlight the note text and "a note is a reason to ask" -->
 ![Alex's agent finds Sam's note](../images/c05-alex-finds-sam-note.png)
@@ -167,7 +167,7 @@ Now `retrieve` and `fetch` run on their own. `create_entity` (a post in the thre
    Did Sam answer?
    ```
 
-   Check: the agent calls `fetch /chats/{id}/messages` and reports Sam's reply word for word, with who wrote it and when.
+   Check: the agent calls `fetch /chats/{id}/messages` and reports Sam's reply word for word, with who wrote it and when. The time can be one hour earlier than in the viewer: the emulator gives times in UTC, the viewer shows Gothenburg time (UTC+1).
 
 <!-- SHOT: c05-alex-reads-sam | Foundry portal, alex-agent > Playground | Answer to "Did Sam answer?" quoting Sam's reply word for word with who and when | Highlight the quoted reply -->
 ![Alex's agent reads Sam's reply](../images/c05-alex-reads-sam.png)

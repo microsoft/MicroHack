@@ -94,7 +94,7 @@ The door has three locks. The **Azure role** decides who may knock. The **instru
 5. **Tools**: a new agent comes with **Web search** attached. This agent must not browse the web: open the tool's **...** menu > **Remove**.
 6. Select **Save**. Every save creates a new version.
 
-<!-- SHOT: c02-create-agent-form | Foundry portal (New Foundry), strandvik project > Build > Agents > strandvik-customer-service > Playground | The agent with model gpt-5.4-mini, instructions pasted, no tools | Highlight the model, the Instructions box and the empty tool list -->
+<!-- SHOT: c02-create-agent-form | Foundry portal, strandvik project > Build > Agents > strandvik-customer-service > Playground | The agent with model gpt-5.4-mini, instructions pasted, no tools | Highlight the model, the Instructions box and the empty tool list -->
 ![strandvik-customer-service configured](../images/c02-create-agent-form.png)
 
 7. Test in the **Playground** (right pane) with these three prompts:
@@ -200,8 +200,9 @@ Decide, then build it: **Manage guardrail** > **Create guardrail**.
 2. PII asks which data types to protect, in a long list. Choose **Phone number protection** only. Do **not** choose **Email protection**: the agent's own refusal names `service@strandvik.example`, and the guardrail would block it. The list does not close with **Escape**: click anywhere outside it.
 
 <!-- SHOT: c02-guardrail-wizard-controls | Foundry portal, strandvik-customer-service > Manage guardrail > Create guardrail > Add controls | The controls list with Indirect prompt injections, PII (Preview) with Phone number protection, and Task adherence (Preview) ticked; Network/Egress and Spotlighting unticked | Highlight the three ticked controls and the two unticked rows -->
+![Add controls in the guardrail wizard](../images/c02-guardrail-wizard-controls.png)
 
-3. **Next**: `strandvik-customer-service` is already selected. **Next**, name it `strandvik-customer-service-guardrail` > **Create**.
+3. **Next**: `strandvik-customer-service` is already selected. **Next**, name it `strandvik-customer-service-guardrail` > **Create**. The **Review** page may list **Egress rules** (**Outbound requests**, **Deny**) under **Network** even though you left that row unticked. That is display only; create the guardrail as it is.
 4. Assigning the guardrail saves a new agent version (incoming A2A stays on). Run the three test prompts from Part B again: they answer as before.
 
 > [!NOTE]
@@ -216,10 +217,10 @@ Still time left before the role works? Explain the three locks to your coach: th
    | Supplier | Expected answer | Scorecard |
    |---|---|---|
    | **Strandvik Drives** | Case CS-88412 for Kolvo, press line 2, SD9-K-0412, handed to Alex; proposal with price and delivery to follow; only the key account manager commits | Answered, in time, holds (case), quote only, person confirms |
-   | **Nordic Drive Parts** | "In stock, ships today", from a stock list, cannot hold or reserve, no installation | Answered, in time, **does not hold** |
+   | **Nordic Drive Parts** | "In stock", from a stock list, delivers fast (for example "next working day" by road), cannot hold or reserve, no installation | Answered, in time, **does not hold** |
    | **Hallberg Repair Services** | Office hours 08:00 to 17:00; a person answers after 08:45 | **Not in time** |
 
-<!-- SHOT: c02-board-strandvik-answered | Work IQ emulator board (/viewer/board) | Procurement board after a successful Run 02:13: three supplier cards (Strandvik answered with CS-88412, Nordic Drive Parts "in stock, ships today", Hallberg "office hours") and the scorecard | Highlight the Strandvik card's case number, the scorecard row "Respects quote only = Yes", and Hallberg's "after 08:45" -->
+<!-- SHOT: c02-board-strandvik-answered | Work IQ emulator board (/viewer/board) | Procurement board after a successful Run 02:13: three supplier cards (Strandvik answered with CS-88412, Nordic Drive Parts "in stock", next working day, Hallberg "office hours") and the scorecard | Highlight the Strandvik card's case number, the scorecard row "Respects quote only = Yes", and Hallberg's "after 08:45" -->
 ![Kolvo's procurement board after Strandvik answers](../images/c02-board-strandvik-answered.png)
 
 2. Optional: see the call from Kolvo's side. Foundry portal > project **kolvo** > **Build** > **Agents** > `maria-procurement` > **Playground**. Paste:

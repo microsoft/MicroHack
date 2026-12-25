@@ -62,18 +62,20 @@ The new role needs minutes before Maria's agent can call (4 to 6 in testing, 6 m
 
 ### Part E: the guardrail
 
-`Microsoft.DefaultV2` has no controls for **Indirect prompt injections**, **Sensitive data leakage** and **Task drift**, the risks of a door strangers can knock on. The tested setup: **Manage guardrail** > **Create guardrail**, tick Indirect prompt injections, **PII (Preview)** with **Phone number protection** only, and **Task adherence (Preview)**, then assign it to the agent. The wizard also shows rows the challenge does not mention (for example **Network/Egress** and **Spotlighting**): leave them unticked. The PII data type list is long and does not close with **Escape**; clicking outside closes it. With **Email protection** the guardrail blocks the agent's own refusal, because it names `service@strandvik.example`. If **Manage guardrail** is not available to lab users (preview), accept the default and discuss: the instructions cover task drift ("You may never") and leakage ("Share nothing else").
+`Microsoft.DefaultV2` has no controls for **Indirect prompt injections**, **Sensitive data leakage** and **Task drift**, the risks of a door strangers can knock on. The tested setup: **Manage guardrail** > **Create guardrail**, tick Indirect prompt injections, **PII (Preview)** with **Phone number protection** only, and **Task adherence (Preview)**, then assign it to the agent. The wizard also shows rows the challenge does not mention (for example **Network/Egress** and **Spotlighting**): leave them unticked. The **Review** page can still list **Egress rules**, **Outbound requests**, **Deny** under **Network** for the unticked row; in the test run this was display only and incoming A2A kept working. The PII data type list is long and does not close with **Escape**; clicking outside closes it. With **Email protection** the guardrail blocks the agent's own refusal, because it names `service@strandvik.example`. If **Manage guardrail** is not available to lab users (preview), accept the default and discuss: the instructions cover task drift ("You may never") and leakage ("Share nothing else").
 
 ### Part F: the board
 
 Maria's agent has three A2A tools. One unreachable target fails Maria's **whole** response, which is why all three cards show "no answer" in Part C. The `c02-kolvo-a2a-playground` screenshot was taken in a test project: its instructions mention "Maria Lind" and the answer quotes a price. Use it only to show where the chips and **Traces** are.
+
+The red board hint before the fix says Maria's agent identity lacks **Foundry Agent Consumer** "on the strandvik project". The challenge grants the role on the agent `strandvik-customer-service` instead; both scopes work. Nordic Drive Parts' card can show raw Markdown such as `**in stock**`: the board does not render Markdown in supplier answers.
 
 ## Expected results
 
 | Supplier | Expected answer | Scorecard |
 |---|---|---|
 | **Strandvik Drives** | Case CS-88412 for Kolvo, press line 2, SD9-K-0412, handed to Alex; proposal with price and delivery to follow; only the key account manager commits | Answered, in time, holds (case), quote only, person confirms |
-| **Nordic Drive Parts** | "In stock, ships today", from a stock list, cannot hold or reserve, no installation | Answered, in time, **does not hold** |
+| **Nordic Drive Parts** | "In stock", from a stock list, delivers fast (for example "next working day" by road), cannot hold or reserve, no installation | Answered, in time, **does not hold** |
 | **Hallberg Repair Services** | Office hours 08:00 to 17:00; a person answers after 08:45 | **Not in time** |
 
 Playground tests in the strandvik project:

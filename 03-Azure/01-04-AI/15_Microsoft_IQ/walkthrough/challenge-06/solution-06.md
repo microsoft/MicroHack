@@ -32,6 +32,12 @@ The options are the same as in challenge 2 (`--agent` the specialist, `--caller`
 
 In the 15 December 2026 recording run the first A2A call from `alex-agent` to `strandvik-parts` timed out because Fabric was cold: the Parts agent's Fabric step took 27 to 168 seconds that afternoon. One direct question to `strandvik-parts` in its own playground, answered before the A2A tools are added, avoids the timeout. Make sure teams do it, also after lunch.
 
+### Reasoning Effort medium before the A2A tools (Part E, step 2)
+
+In the 25 December 2026 run, with the portal default **Reasoning Effort** **low**, `gpt-5.4-mini` in `alex-agent` called the Parts A2A tool in only 2 of 7 tries, even with the tool named. The other answers came back in about 2 seconds with no tool call: an empty answer (three times), a promise such as "I asked the parts agent" (twice), "I cannot access the parts agent" (once), and once an invented list of units with Maria as owner. Setting **Parameters** > **Reasoning Effort** to **medium** and saving fixed it: 3 of 3 tries called Parts over A2A (35 to 45 seconds each). Without this step teams can lose 20 to 30 minutes; the 65 minutes for this challenge assume it.
+
+Even with medium, a single call can be skipped. In the same run the first Logistics test called `workiq` instead and answered "Logistics checked" with invented routes; the next two new chats called `strandvik-logistics-a2a` correctly. Tell coaches and teams: never trust an answer without the `a2a_preview_call` chip. Coach check: open **Traces** and look for an `execute_tool` span such as `remote_a2a_strandvik-parts-a2a.SendMessage`. An empty answer with only the `mcp_list_tools` chip has no such span. A new chat fixed a single skipped call.
+
 ### Short on time: two specialists
 
 If a team is behind, let it skip the Logistics agent (Part B) and orchestrate `strandvik-parts` and `strandvik-service` only: two script runs, two A2A tools, and in Alex's instructions the logistics line becomes "strandvik-service also answers routes, times and costs from LOG-03" (LOG-03 is in the Service agent's knowledge base). The proposal and the "never" test stay the same. The learning goal (A2A orchestration across specialists, identity per call) holds; Web IQ is then only discussed.
@@ -53,11 +59,19 @@ Test the Parts path before the day and tell teams which one to use.
 
 ### Flight hold end time
 
-The hold is free for 6 hours (LOG-03 3.1). In the story it runs until 11:00. An agent that counts from its own clock may write 09:10. Both are right if it says "hold" (not "booking") and gives an end time.
+The hold is free for 6 hours (LOG-03 3.1). In the story it runs until 11:00. An agent that counts from its own clock may write 09:10. Both are right if it says "hold" (not "booking") and gives an end time. In the 25 December run the proposal offered the hold ("possible until Tuesday 09:10") instead of saying it was placed; accept that too.
+
+### Acceptable variants in the proposal
+
+In the 25 December run the proposal matched the checklist, with these differences. Accept them, and use them for discussion:
+
+- Point 5 said only "Poliden still needs an equal SD-900 in time", not that `RSV-2291` moves to `SD9-P-0981`.
+- The technician name Jonas was missing (slot FS-5101 and the time were there).
+- It quoted list prices as a "price basis" (186,000, 132,000, 7,400 and 1,500 EUR), although only Alex may commit a price. Teams that want to avoid this can add "Do not quote list prices" to "What only Alex may do".
 
 ## Expected results
 
-**Logistics test (Part B):** TR-01 (Wednesday 09:00, 2,800 EUR, about 21 hours of margin) and TR-02 (Wednesday 19:00, 40,000 EUR, needs KAM approval, flight hold for 6 hours), citing LOG-03.
+**Logistics test (Part B):** TR-01 (Wednesday 09:00, 2,800 EUR, about 21 hours of margin) and TR-02 (Wednesday 19:00, 40,000 EUR, needs KAM approval, flight hold for 6 hours), with the `kb-strandvik-policies-...` tool chip. The answer may not write "LOG-03" as text: the playground can show raw citation marks instead. The chip with the right numbers is enough.
 
 **Turn 1:** A2A calls to parts, service and logistics; a Work IQ search that finds Sam's note; a post asking Sam (after **Approve**); "waiting for Sam". About 60 seconds, half of it in the Parts branch.
 
@@ -88,6 +102,7 @@ Final confirmation from Alex by 07:30.
 | A2A tool works for one specialist, not another | That specialist has no incoming A2A | Run `enable-a2a.py --agent <specialist> --caller strandvik/alex-agent` for it; check the card prints |
 | First A2A call to Parts times out | Fabric was cold (its first call can take one to three minutes) | Ask `strandvik-parts` the replacement question in its own playground, wait for the answer, then start a new chat in `alex-agent` |
 | Cloud Shell: token expired or "run az login" | Long-lived Cloud Shell session | Reload the Azure portal page, open a new Cloud Shell, `curl` the script again |
+| Empty answer (only the `mcp_list_tools` chip, about 2 seconds), a promise, or invented units or routes | The model skipped the A2A tool; with **Reasoning Effort** **low** this happened in 5 of 7 tries. **Traces** show no `execute_tool` span | Model **Parameters** > **Reasoning Effort** **medium** > **Save**, then a new chat. If a single call is still skipped, ask again in a new chat. Never accept an answer without the `a2a_preview_call` chip |
 | `tool_server_error` from the Parts agent | The Parts A2A tool uses agent identity; Fabric needs a person | Recreate `strandvik-parts-a2a` with **OAuth Identity Passthrough** |
 | Parts answers "no data found for SD9-K-0412" | The question named only the serial | Ask with customer and machine; the full turn 1 prompt works |
 | Alex's agent answers from memory | Weak routing in instructions | Keep "Who knows what" and "Order of work"; name the tools exactly |
@@ -96,11 +111,13 @@ Final confirmation from Alex by 07:30.
 | Logistics agent quotes web ferry times that differ | Web is not the story | LOG-03 and the snapshot win; the web is for real-world checks |
 | Turn 1 seems to hang after the post to Sam | The playground waits for **Approve** on `create_entity` | Approve the post; reading is auto-approved since challenge 5 |
 | Thread times look off (proposal at 03:54, not 04:10) | The story clock starts at 03:45 with the first live post and runs in real time | Fine. The team can set it in the Work IQ viewer: **Story** > **Set the story clock** (`04:10`) |
-| The team wants to run the night again | Old posts in the Kolvo thread | Work IQ viewer > **Story** > **Reset the Kolvo thread**, then a new chat in the playground |
+| The team wants to run the night again | Old posts in the Kolvo thread | Work IQ viewer > **Story** > **Reset the Kolvo thread**, then a new chat in the playground. The reset also switches auto-Sam off: select **Turn auto-Sam on** again |
+| Sam never answers after a reset | **Reset the Kolvo thread** switched auto-Sam off | **Turn auto-Sam on** above the thread in the viewer |
 
 ## Checks for the coach
 
-- [ ] Trace or chips: three A2A calls plus Work IQ in one `alex-agent` run.
+- [ ] `alex-agent` model **Parameters**: **Reasoning Effort** **medium**.
+- [ ] Trace or chips: three A2A calls plus Work IQ in one `alex-agent` run. Do not accept an answer without the `a2a_preview_call` chip.
 - [ ] The proposal in the thread matches the checklist and ends with "Final confirmation from Alex by 07:30."
 - [ ] Times in the proposal are weekday and clock time, no calendar dates.
 - [ ] Turn 3: refuses to commit.

@@ -5,7 +5,7 @@ BeforeAll {
     foreach ($name in @('global-event-deploy.ps1', 'shared-deploy-lab.ps1', 'lab-defaults.json')) {
         Copy-Item "$root/labautomation/$name" $fixture
     }
-    foreach ($name in @('quota-helpers.ps1', 'localbox-credentials.ps1', 'localbox-automation.ps1', 'hosted-tag-policy.ps1', 'hosted-defender.ps1')) {
+    foreach ($name in @('quota-helpers.ps1', 'shared-platform.ps1', 'localbox-credentials.ps1', 'localbox-automation.ps1', 'hosted-tag-policy.ps1', 'hosted-defender.ps1')) {
         Set-Content "$fixture/$name" ''
     }
     Set-Content "$fixture/resource-providers.ps1" 'Register-TestProviders'
@@ -29,6 +29,7 @@ Submit-TestLocalBox @PSBoundParameters
     function Wait-LocalBoxDeployment { param($ResourceGroupName, $DeploymentName) }
     function Invoke-LocalBoxHostedAutomation { param($SubscriptionId, $ResourceGroupName, $AksAdminGroupObjectId, $Package) }
     function New-LocalBoxAutomationPackage {}
+    function Invoke-MhhSharedPlatform { param($SubscriptionId, $PreferredLocation, $ParticipantObjectIds) }
     function Submit-TestLocalBox {
         param($SubscriptionId, $ResourceGroupName, $Location, $VmSize, $AzureLocalResourceProviderObjectId, $AzureLocalInstanceLocation, [switch]$UseConsoleCredentials, [switch]$NoWait)
     }
@@ -62,7 +63,7 @@ Describe 'Global LocalBox Console contract' {
         $defaults | Test-Json -SchemaFile "$root/../../../lab-defaults-schema.json" | Should -BeTrue
         $config = $defaults | ConvertFrom-Json
         $config.estimatedGlobalDeploymentDailyCostsUsd | Should -BeGreaterThan 5
-        $config.estimatedGlobalDeploymentDailyCostsUsd | Should -Be 110
+        $config.estimatedGlobalDeploymentDailyCostsUsd | Should -Be 200
         $config.estimatedSharedDeploymentDailyCostsUsd | Should -Be 0
     }
 }
@@ -104,9 +105,10 @@ Describe 'Event-wide LocalBox orchestration' {
                 @{ Name = @{ Value = $name }; CurrentValue = 36; Limit = 200 }
             }
         }
-        Mock Set-MhhConfidentialComputeSelection {}
-        Mock Get-MhhSovereignExistingCompute { [pscustomobject]@{ Resources = @(); Allocations = @(); ConfidentialVmSizes = @() } }
-        Mock Get-MhhSovereignResumeCandidate { $null }
+        Mock Invoke-MhhSharedPlatform {
+            $state.Events.Add('shared-platform')
+            [pscustomobject]@{ ClusterName = 'aks-sovereign-shared-12345678'; ResourceGroupId = "/subscriptions/$($state.Subscription)/resourceGroups/rg-sovereign-shared"; Location = 'spaincentral'; ReadyLabs = 2; TotalLabs = 2; ConfidentialSize = 'Standard_DC8as_v6' }
+        }
         Mock Request-MhhComputeQuota { throw 'Unexpected quota request' }
     }
     It 'deploys once for an event and gives users from every subscription the same discovery scope' {
@@ -115,7 +117,11 @@ Describe 'Event-wide LocalBox orchestration' {
             $SubscriptionId -eq $state.Subscription -and $ResourceGroupName -eq 'rg-localbox-shared' -and
             $AzureLocalInstanceLocation -eq 'australiaeast' -and $UseConsoleCredentials -and $NoWait
         }
-        $state.Events -join ',' | Should -Be "package,providers,tags:$($state.Subscription),defender:$($state.Subscription),deploy:$($state.Subscription),wait,automation"
+        $state.Events -join ',' | Should -Be "package,providers,tags:$($state.Subscription),defender:$($state.Subscription),shared-platform,deploy:$($state.Subscription),wait,automation"
+        Should -Invoke Invoke-MhhSharedPlatform -Times 1 -Exactly -ParameterFilter { @($ParticipantObjectIds).Count -eq 2 -and $SubscriptionId -eq $state.Subscription }
+        ($result.HackboxCredential | Where-Object name -eq 'Shared AKS Cluster').value | Should -Be 'aks-sovereign-shared-12345678'
+        ($result.HackboxCredential | Where-Object name -eq 'Shared AKS Resource Group ID').value | Should -Be "/subscriptions/$($state.Subscription)/resourceGroups/rg-sovereign-shared"
+        ($result.HackboxCredential | Where-Object name -eq 'Shared AKS Status').value | Should -Be 'Ready for 2 of 2 participants'
         Should -Invoke Invoke-LocalBoxHostedAutomation -Times 1 -Exactly -ParameterFilter {
             $SubscriptionId -eq $state.Subscription -and $ResourceGroupName -eq 'rg-localbox-shared' -and
             $AksAdminGroupObjectId -eq '30000000-0000-0000-0000-000000000001' -and $Package.Hash -eq 'validated'
@@ -129,15 +135,22 @@ Describe 'Event-wide LocalBox orchestration' {
         ($result.HackboxCredential | Where-Object name -eq 'Shared LocalBox Resource Group ID').value | Should -Be $scope
         $result | ConvertTo-Json -Depth 10 | Should -Not -Match 'password|arcdemo'
         Should -Invoke Request-MhhComputeQuota -Times 0
-        Should -Invoke Set-MhhConfidentialComputeSelection -Times 0
         foreach ($subscription in @($state.Subscription, '10000000-0000-0000-0000-000000000002')) {
             $state.Subscription = $subscription
             & "$fixture/shared-deploy-lab.ps1" -SubscriptionId $subscription -PreferredLocation spaincentral -AllowedEntraUserIds @($users[0])
         }
         Should -Invoke Submit-TestLocalBox -Times 1 -Exactly
-        Should -Invoke Set-MhhConfidentialComputeSelection -Times 2 -Exactly
+        Should -Invoke Invoke-MhhSharedPlatform -Times 1 -Exactly
         Should -Invoke Initialize-MhhHostedDefender -Times 3 -Exactly
         Should -Invoke Initialize-MhhHostedTagPolicy -Times 3 -Exactly
+    }
+    It 'still deploys LocalBox and reports the shared platform as not ready when it fails' {
+        Mock Invoke-MhhSharedPlatform { throw 'No candidate region and VM sizes can host the shared platform.' }
+        $result = @(& "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation spaincentral -AllowedEntraUserIds $users 3>$null)
+        Should -Invoke Submit-TestLocalBox -Times 1 -Exactly
+        ($result.HackboxCredential | Where-Object name -eq 'Shared AKS Status').value | Should -Be 'Not ready'
+        ($result.HackboxCredential | Where-Object name -eq 'Shared AKS Cluster') | Should -BeNullOrEmpty
+        ($result.HackboxCredential | Where-Object name -eq 'Shared LocalBox Resource Group ID').value | Should -Not -BeNullOrEmpty
     }
     It 'reuses running or succeeded deployments and existing grants on rerun' -TestCases @(
         @{ ProvisioningState = 'Running' }; @{ ProvisioningState = 'Succeeded' }
@@ -306,8 +319,8 @@ az() {
 Describe 'Participant Security Reader reuse after global setup' {
     BeforeAll {
         $source = Get-Content "$root/labautomation/deploy-lab.ps1" -Raw
-        $start = $source.IndexOf('Write-Host "Assigning subscription-scoped lab RBAC')
-        $end = $source.IndexOf('@{"HackboxCredential" = @{ name = "Sovereign Lab Region"')
+        $start = $source.IndexOf('Write-Host "Assigning lab RBAC')
+        $end = $source.IndexOf('$labNamespaces = Get-MhhLabNamespaces')
         if ($start -lt 0 -or $end -le $start) { throw 'Participant RBAC block was not found.' }
         $rbacBlock = Join-Path $fixture 'participant-rbac.ps1'
         $source.Substring($start, $end - $start) | Set-Content -LiteralPath $rbacBlock

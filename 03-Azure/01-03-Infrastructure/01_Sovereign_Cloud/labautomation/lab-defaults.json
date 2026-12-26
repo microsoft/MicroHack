@@ -4,8 +4,8 @@
   "deploymentType": "resourcegroup",
   "labsPerSubscription": 2,
   "preferredLocation": "spaincentral, swedencentral",
-  "estimatedDailyCostsUsd": 45.0,
+  "estimatedDailyCostsUsd": 5.0,
   "estimatedSharedDeploymentDailyCostsUsd": 0.0,
-  "estimatedGlobalDeploymentDailyCostsUsd": 110.0,
+  "estimatedGlobalDeploymentDailyCostsUsd": 200.0,
   "Quality": "GA"
 }

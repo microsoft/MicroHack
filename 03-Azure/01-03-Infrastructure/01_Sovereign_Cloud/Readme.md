@@ -78,7 +78,7 @@ Use **GitHub Codespaces with the Azure / Infra / Sovereign Cloud devcontainer** 
 
 ### Terminals, breaks and saved work
 
-- **Multiple terminals:** use **Terminal > New Terminal** or the terminal panel's **+** button. In Challenge 7, leave the Bastion tunnel running in one Bash terminal and work in another. They share files and networking, **not shell variables**; initialize the required variables in each terminal as directed.
+- **Multiple terminals:** use **Terminal > New Terminal** or the terminal panel's **+** button. In Challenge 7, leave the two site tunnels running in one Bash terminal and work in another. They share files and networking, **not shell variables**; initialize the required variables in each terminal as directed.
 - **After a restart:** saved files persist when a Codespace stops, but running processes, tunnels and shell variables do not. Save non-secret variable assignments in a file (for example `~/challenge-07-env.sh`), then reload them with `source ~/challenge-07-env.sh` in each new Bash terminal. For PowerShell, use a `.ps1` file and dot-source it. Recheck Azure sign-in and restart tunnels. Do not save TAPs, tokens or passwords in these files or commit credentials.
 - **Finish for the day:** use the Command Palette's **Codespaces: Stop Codespace**, or stop it at [github.com/codespaces](https://github.com/codespaces). Closing the browser tab alone does not stop it immediately. When the event is over, download any work you want to keep and delete the Codespace; stopped Codespaces still consume storage and are subject to automatic deletion after their retention period.
 
@@ -113,47 +113,43 @@ In order to use the Hackathon time most effectively, the following tasks should 
 2. The resource, policy and role-assignment permissions specified by each challenge in your assigned scope
 3. Access to the prepared Azure Arc Jumpstart LocalBox environment if completing Challenge 6; the organizer must complete the [participant-access, guest-management and Defender readiness checks](resources/localbox/manual-preparation.md#step-6-test-the-environment). Participants still create their own Windows VM and challenge workloads.
 4. The [recommended Codespaces environment](#recommended-environment-github-codespaces), or a local workstation with [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) and the tools listed in each walkthrough
-5. Challenge 7: `kubectl`, `jq`, OpenSSL, the [Radius CLI](https://docs.radapp.io/getting-started/install/), and the Azure CLI `bastion` extension (included in the Sovereign Cloud devcontainer)
+5. Challenges 5 and 7: `kubectl`, `kubelogin`, `jq` and the [Radius CLI](https://docs.radapp.io/getting-started/install/) (included in the Sovereign Cloud devcontainer)
 
-The shared Challenge 5/7 AKS platform requires **4 AMD SEV-SNP confidential-family vCPUs per participant** for two Ubuntu nodes, plus **12 DSv5 vCPUs** for two system nodes and one K3s VM: **16 regional vCPUs** in total. There is no standalone Confidential VM. Automation evaluates `Standard_DC2as_v5` and `Standard_DC2as_v6` across the configured regions. With two labs per subscription, allow 8 confidential-family, 24 DSv5 and 32 regional vCPUs before deployment. These are steady-state requirements; also reserve upgrade surge headroom (for example one additional node per pool: 2 confidential plus 4 DSv5 vCPUs per concurrent cluster upgrade).
+### Compute for Challenges 5 and 7: one shared cluster
 
-The default candidate order is Spain Central/v5, Sweden Central/v5, Spain Central/v6, then Sweden Central/v6. Shared preparation persists the first candidate with supported VM sizes and sufficient confidential-family, DSv5-family, and regional quota so every participant deployment in that subscription uses the same selection. Retries preserve the saved selection and credit confirmed existing allocations rather than requiring the full lab capacity again as unused quota.
+Challenges 5 and 7 run on **one AKS cluster for the whole event**, not one cluster per participant. Participant labs deploy **no virtual machines**, so they need no VM quota and finish in about a minute. The event-wide hook (`global-event-deploy.ps1`, or [`deploy-shared-platform.ps1`](resources/manual-setup/shared-platform/deploy-shared-platform.ps1) for self-hosted events) deploys the cluster once and then prepares it for every participant:
 
-On 2026-09-21, read-only `az vm list-skus --all` checks in the validation subscription returned `Standard_DC2as_v6` in **both Sweden Central and Spain Central**, with no restrictions; `Standard_DC2as_v5` was not listed in either. This is a dated subscription-specific observation, not a capacity guarantee or proof of AKS deployment success. Recheck SKUs, quota and AKS support for each event. Ubuntu CVM pools are supported as described in [AKS confidential VM guidance](https://learn.microsoft.com/azure/aks/use-cvm).
+| Per participant | Purpose | Guardrails |
+| --- | --- | --- |
+| `lab-<id>` namespace | Challenge 5 workloads on the shared confidential pool | Azure RBAC Writer for that participant only, Pod Security **baseline**, quota (2 LoadBalancers), network policy that blocks other labs |
+| `lab-<id>-azure` and `lab-<id>-edge` namespaces | One [vCluster](https://www.vcluster.com/docs/) each: the participant's Challenge 7 "Azure" and "edge" sites, each with its own API server | Same guardrails; the participant is cluster administrator only inside the virtual clusters |
 
-Challenge 4 independently deploys ACI/ACR in **North Europe**, the walkthrough's validated Confidential ACI region. It does not use VM-family quota, the old standalone CVM, or a custom attestation provider. Confirm Confidential ACI quota/capacity separately; VM availability in Sweden/Spain does not establish Confidential ACI availability there. Shared automation registers `Microsoft.ContainerInstance` and `Microsoft.ContainerRegistry`. Challenge 5 uses the actual Console AKS region, not Challenge 4's `LOCATION` value.
+The cluster uses Microsoft Entra ID only (local accounts disabled), Azure RBAC for Kubernetes and the Azure Policy pod security baseline. Reading a node's vTPM for Challenge 5 needs a privileged pod, so the organizer runs one **attestation agent per confidential node** in `cc-system`; participant pods stay unprivileged and ask the agent on their own node for a fresh MAA token.
 
-Event-specific capacity fallback can place participant AKS/K3s resources outside the default regions, including **West US 2**. This is a synthetic-lab workaround, **not an EU data-residency recommendation**. Neither Spain Central nor West US 2 is in Challenge 1's example location allowlist. Keep exercise assignments in **DoNotEnforce** except for the explicitly scoped enforcement test, then restore that setting; inherited policies still apply. The Azure Local/custom-location registration defaults to **Australia East**, independently of the LocalBox host and participant AKS regions. See the [regional policy and retry guidance](resources/hosted-events/readme.md#participant-regions-and-exercise-policies) before changing an event's locations.
+**Sizing** (from [`shared-platform.ps1`](labautomation/shared-platform.ps1)): about 1 general-purpose vCPU and 0.25 confidential vCPU per participant, plus two system nodes. For 50 participants that is two 4-vCPU system nodes, an autoscaling general pool of 4 to 7 eight-vCPU nodes and two eight-vCPU AMD SEV-SNP nodes: roughly **60 to 80 vCPUs for the event instead of 800**.
 
-```powershell
-./resources/manual-setup/subscription-preparations/2-vcpu-quotas.ps1 -Region swedencentral -NumberOfLabUsers 2 -ConfidentialVmGeneration v5 -SubmitQuotaRequests
-```
+**Compute preflight.** Every pool tries the sizes in [`compute-candidates.json`](labautomation/compute-candidates.json) in order: any AMD SEV-SNP family for the confidential pool (DCas, DCads, ECas, ECads, v5 or v6) and several general families. Regions are the Console's preferred locations first, then EU/EEA and UK fallbacks. Before deploying, the hook prints one row per candidate with the reason it was skipped, so organizers can tell the three common failures apart:
 
-Run the check for `spaincentral` as well if it should remain available for fallback. If v5 is restricted for the subscription, repeat the checks with `-ConfidentialVmGeneration v6`.
+| Status | Meaning | What helps |
+| --- | --- | --- |
+| `not offered` | The size is not listed for the subscription in that region. | Another candidate or region (automatic). |
+| `restricted` | Listed but `NotAvailableForSubscription` for this subscription. | A subscription access request; quota does not help. |
+| `quota short` | Offered, but the family has too little quota. | A quota request; the hook requests it once when no region fits. |
+| `region rejected` | ARM refuses AKS in that region for this subscription (for example "not accepting new customers"). | Another region (automatic). |
 
-Organizers can optionally use [Azure Quick Review (AZQR)](https://github.com/Azure/azqr) 4.0 or later to compare the curated candidate regions and export SKU, quota, and capacity-reservation inventory:
+The selected cluster is never relocated: reruns keep its region and sizes and only add nodes or participants. A shared-platform failure does not stop the event; the hook still deploys LocalBox, participants see **Shared AKS Status: Not ready** and can start Challenges 1 to 4, and a rerun converges the platform.
 
-```bash
-azqr region-selection \
-	--subscription-id <subscription-id> \
-	--target-regions swedencentral,spaincentral \
-	--json \
-	--output-name sovereign-region-assessment
-```
+Challenge 4 independently deploys ACI/ACR in **North Europe**, the walkthrough's validated Confidential ACI region. It uses no VM-family quota. Confirm Confidential ACI quota/capacity separately; it is the remaining per-subscription limit, which is why `labsPerSubscription` stays at 2 until larger Confidential ACI quotas are approved. Shared automation registers `Microsoft.ContainerInstance` and `Microsoft.ContainerRegistry`.
 
-Use the AZQR report for planning and preferred-region ordering, not as the deployment gate. Region Selection derives required SKUs from existing resources, so a greenfield subscription might not include the planned confidential SKU in its score. Capacity Reservation Group inventory also does not guarantee on-demand capacity. Shared preparation therefore checks the v5/v6 candidate matrix, family quota, standard-family quota, and regional quota directly, then persists the selected region and SKU for participant deployments.
-
+Regional fallback stays within the EU/EEA and the UK. The Azure Local/custom-location registration defaults to **Australia East**, independently of the LocalBox host and the shared cluster's region. Keep Challenge 1 exercise assignments in **DoNotEnforce** except for the explicitly scoped enforcement test. See the [regional policy and retry guidance](resources/hosted-events/readme.md#participant-regions-and-exercise-policies) before changing an event's locations.
 ### Cost estimates
 
 The main cost driver for this Hackathon is virtual machines:
 
 - **LocalBox** cost is approximately 100-110 USD per instance per day. Hosted events now share **one instance across all event subscriptions**: Console's global-deployment estimate is **USD 110/day per event**, not per subscription, separate from participant costs. Re-import the updated content pack to enable the global hook. For hosted events, schedule provisioning at least 24 hours ahead and budget for preparation time; avoid leaving it running for a week by default. Validate that the single instance has capacity for the whole event. Follow the [hosted-event budget guidance](https://github.com/microsoft/MicroHack/blob/main/03-Azure/01-03-Infrastructure/01_Sovereign_Cloud/resources/hosted-events/readme.md).
-- **Challenges 5 and 7** share one pre-provisioned cluster: two `Standard_D4s_v5` system nodes and two Ubuntu `Standard_DC2as_v5/v6` confidential nodes, plus a `Standard_D4s_v5` K3s VM, Bastion Standard and NAT Gateway. The removed standalone CVM is replaced by the second confidential node, so baseline confidential compute remains four vCPUs; sharing also avoids a second AKS system pool.
-- Example Linux PAYG compute in Spain Central from the [Azure Retail Prices API](https://prices.azure.com/api/retail/prices), checked 2026-09-21: three D4s v5 at USD 0.214/hour plus two DC2as v6 at USD 0.117/hour equals **USD 21.02/day** for compute alone. Disks, Bastion, NAT, public IPs, LoadBalancers, storage and traffic are additional.
-- Use **USD 35-45 per participant per day** as a planning range including a modest allowance for those services and Challenge 4's two 1-vCPU/2-GiB ACI groups, Basic ACR and image build. The Console estimate is USD 45/day, not a pricing quote. ACI duration, confidential pricing, builds and egress can change the total; validate a regional Pricing Calculator estimate before approval.
-- Plan subscription quotas for at least 12 general-purpose vCPUs and 4 confidential vCPUs per participant, plus upgrade headroom. Keep two participants per subscription unless larger aggregate increases have been approved. Challenge 5 application cleanup does not release node quota because Challenge 7 still uses the cluster.
-
-For a 50-participant event, this planning range is USD 1,750-2,250 per day, plus one event-wide LocalBox if Challenge 6 is enabled. This is a cost illustration, not evidence that one LocalBox supports 50 concurrent participant VMs; verify capacity before delivery.
+- **Challenges 5 and 7** share **one cluster per event**. For 50 participants, Linux PAYG compute is roughly two D4s v5 system nodes, four to seven D8s v5 general nodes (autoscaling) and two DC8as v6 confidential nodes: about **USD 70-110 per day** for the whole event, before LoadBalancers, public IPs and disks. Smaller events scale the pools down automatically. The Console's global estimate is **USD 200/day per event**: LocalBox plus the shared cluster.
+- **Per participant**, only Challenge 4's two 1-vCPU/2-GiB ACI groups, a Basic ACR and the Key Vault and storage from Challenges 2 and 3 remain: the Console estimate is **USD 5/day**. ACI duration, confidential pricing, builds and egress can change it; validate a regional Pricing Calculator estimate before approval.
+For a 50-participant event this is roughly USD 450-550 per day in total (about USD 250 for participants, USD 90 for the shared cluster and USD 110 for LocalBox), compared with USD 1,750-2,250 per day when every participant had a dedicated cluster. This is a cost illustration, not evidence that one LocalBox supports 50 concurrent participant VMs; verify capacity before delivery.
 There will also be smaller costs for services such as Key Vault, storage, and monitoring. Hosted Console setup automatically enables **Defender for Servers P2 and Endpoint protection on every event subscription**. Budget separately for P2 charges on covered servers during preparation and delivery; the infrastructure estimates above do not include them. Manual/BYOS organizers enable their approved plan separately. Removing lab resource groups does not reset subscription-level Defender settings.
 An Azure Pricing Calculator estimate is available [here](https://azure.com/e/1a7aec76a3e049cba57cda6742025373).
 This estimate can be adjusted for fewer/more students, running the VMs shorter/longer and adding additional services if desired.
@@ -162,8 +158,7 @@ If you plan to run this Hackathon in your own subscription on a limited budget, 
 
 ### Existing event migration
 
-The revised template is intended for fresh provisioning. Existing AzureLinux confidential pools are not automatically converted to Ubuntu. Removing the old VM, NIC/subnet or attestation declarations does not delete deployed resources or stored Console credentials; an incremental redeployment can also fail if the removed subnet is still in use. Use a fresh event or have the organizer plan workload-safe pool replacement and obsolete-resource/credential cleanup explicitly. Do not rerun the region-fallback deployment on an active lab as a migration shortcut: it may recycle the resource group. No automatic teardown is added by these changes.
-
+Events provisioned before the shared platform have one AKS cluster, K3s VM and Bastion per participant in each participant resource group. The new hooks do not delete them. Use a fresh event, or finish running events on their existing labs and remove those resource groups afterwards; the shared platform does not reuse them. Participant credentials from the old design (`Sovereign Lab AKS Cluster`, `Sovereign Lab K3s VM`, `Sovereign Lab Bastion`) are not produced any more.
 ## Contributors
 
 - Thomas Maurer [GitHub](https://github.com/thomasmaurer); [LinkedIn](https://www.linkedin.com/in/thomasmaurer2/)

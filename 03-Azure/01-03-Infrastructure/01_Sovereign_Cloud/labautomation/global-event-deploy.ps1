@@ -1,9 +1,11 @@
 <#
 .SYNOPSIS
-Deploys one event-wide LocalBox for Sovereign Cloud MicroHack labs.
+Deploys the event-wide shared platforms for Sovereign Cloud MicroHack labs.
 .DESCRIPTION
 Runs once per event in the Console-selected lowest-GUID subscription, before
-shared subscription preparation. All event participants receive access and
+shared subscription preparation. Deploys the shared Challenge 5/7 AKS platform
+first (shared-platform.ps1; a failure is reported but does not stop the event),
+then one LocalBox for Challenge 6. All event participants receive access and
 nonsecret discovery credentials. Participant VMs remain in their assigned scopes.
 For Microsoft-hosted environments only: assigns and verifies the MCAPS control-tag
 initiative and enables paid Defender for Servers P2 with Endpoint protection before
@@ -25,6 +27,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'localbox-automation.ps1')
 . (Join-Path $PSScriptRoot 'hosted-tag-policy.ps1')
 . (Join-Path $PSScriptRoot 'hosted-defender.ps1')
+. (Join-Path $PSScriptRoot 'quota-helpers.ps1')
+. (Join-Path $PSScriptRoot 'shared-platform.ps1')
 
 Update-MhhToken | Out-Null
 if ((Get-AzContext -ErrorAction Stop).Subscription.Id -ne $SubscriptionId) {
@@ -40,30 +44,36 @@ foreach ($participant in $participants) {
 $groupCredentials = @(Get-LocalBoxConsoleGroupCredential)
 $localBoxAutomationPackage = New-LocalBoxAutomationPackage
 
-$azureLocalResourceProviderAppId = '1412d89f-b8a8-4111-b4fd-e82905cbd85d'
-Update-MhhToken | Out-Null
-$azureLocalResourceProviderObjectIds = @(
-    & az ad sp list `
-        --filter "appId eq '$azureLocalResourceProviderAppId'" `
-        --query '[].id' `
-        --output tsv `
-        --only-show-errors
-)
-if($LASTEXITCODE -ne 0) {
-    throw 'Unable to query Microsoft Graph for the Microsoft.AzureStackHCI service principal.'
-}
-$azureLocalResourceProviderObjectIds = @($azureLocalResourceProviderObjectIds | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-if($azureLocalResourceProviderObjectIds.Count -ne 1) {
-    throw "Expected exactly one Microsoft.AzureStackHCI service principal, found $($azureLocalResourceProviderObjectIds.Count)."
-}
-Write-Host "Resolved Microsoft.AzureStackHCI service-principal object ID: $($azureLocalResourceProviderObjectIds[0])" -ForegroundColor Green
-
+# Register providers first: registering Microsoft.AzureStackHCI is what creates its service principal
+# in a tenant that has never used Azure Local, so the lookup below must not run before it.
 Write-Host "Preparing subscription $SubscriptionId for the event-wide LocalBox..."
 & (Join-Path $PSScriptRoot 'resource-providers.ps1')
 
 if (-not $?) {
     throw "Resource provider registration failed for subscription $SubscriptionId."
 }
+
+$azureLocalResourceProviderAppId = '1412d89f-b8a8-4111-b4fd-e82905cbd85d'
+for ($attempt = 1; $attempt -le 30; $attempt++) {
+    Update-MhhToken | Out-Null
+    $azureLocalResourceProviderObjectIds = @(
+        & az ad sp list `
+            --filter "appId eq '$azureLocalResourceProviderAppId'" `
+            --query '[].id' `
+            --output tsv `
+            --only-show-errors
+    )
+    if($LASTEXITCODE -ne 0) {
+        throw 'Unable to query Microsoft Graph for the Microsoft.AzureStackHCI service principal.'
+    }
+    $azureLocalResourceProviderObjectIds = @($azureLocalResourceProviderObjectIds | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if($azureLocalResourceProviderObjectIds.Count -gt 0) { break }
+    Start-Sleep -Seconds 10
+}
+if($azureLocalResourceProviderObjectIds.Count -ne 1) {
+    throw "Expected exactly one Microsoft.AzureStackHCI service principal, found $($azureLocalResourceProviderObjectIds.Count)."
+}
+Write-Host "Resolved Microsoft.AzureStackHCI service-principal object ID: $($azureLocalResourceProviderObjectIds[0])" -ForegroundColor Green
 
 $defaults = Get-Content (Join-Path $PSScriptRoot 'lab-defaults.json') -Raw | ConvertFrom-Json
 if($PreferredLocation.Count -eq 0) {
@@ -74,6 +84,21 @@ $PreferredLocation = @($PreferredLocation | ForEach-Object { $_ -split ',' } | F
 if ($PreferredLocation.Count -eq 0) { throw 'At least one preferred LocalBox host region is required.' }
 Initialize-MhhHostedTagPolicy -SubscriptionId $SubscriptionId -Location $PreferredLocation[0]
 Initialize-MhhHostedDefender -SubscriptionId $SubscriptionId
+
+# Challenges 5 and 7: one shared AKS platform for the whole event, deployed first because it takes
+# minutes rather than hours. A failure here does not stop the event: Challenges 1 to 4 and 6 need no
+# shared cluster, and a rerun of this hook converges the platform without touching LocalBox.
+$sharedPlatform = $null
+$sharedPlatformError = $null
+if ($participants.Count -gt 0) {
+    try {
+        $sharedPlatform = Invoke-MhhSharedPlatform -SubscriptionId $SubscriptionId -PreferredLocation $PreferredLocation -ParticipantObjectIds $participants
+    }
+    catch {
+        $sharedPlatformError = $_.Exception.Message
+        Write-Warning "Shared Challenge 5/7 platform is not ready; continuing with LocalBox. Rerun this hook after fixing: $sharedPlatformError"
+    }
+}
 
 $localBoxResourceGroupName = 'rg-localbox-shared'
 $localBoxLocations = @(
@@ -251,4 +276,28 @@ $groupCredentials
         value = $localBoxResourceGroupName
         note = 'One Challenge 6 environment for the entire event; readiness is verified by the facilitator'
     }
+}
+if ($sharedPlatform) {
+    @{ HackboxCredential = @{
+        name = 'Shared AKS Cluster'
+        value = $sharedPlatform.ClusterName
+        note = "Challenges 5 and 7; one cluster for the event in $($sharedPlatform.Location). Your namespaces are on your lab dashboard."
+    } }
+    @{ HackboxCredential = @{
+        name = 'Shared AKS Resource Group ID'
+        value = $sharedPlatform.ResourceGroupId
+        note = 'Use the subscription and resource group in this ID with az aks get-credentials'
+    } }
+    @{ HackboxCredential = @{
+        name = 'Shared AKS Status'
+        value = "Ready for $($sharedPlatform.ReadyLabs) of $($sharedPlatform.TotalLabs) participants"
+        note = "Confidential node size $($sharedPlatform.ConfidentialSize)"
+    } }
+}
+else {
+    @{ HackboxCredential = @{
+        name = 'Shared AKS Status'
+        value = 'Not ready'
+        note = 'The facilitator is preparing Challenges 5 and 7. Start with Challenges 1 to 4.'
+    } }
 }

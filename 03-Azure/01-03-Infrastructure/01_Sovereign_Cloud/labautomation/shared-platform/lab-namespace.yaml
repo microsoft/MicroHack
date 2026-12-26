@@ -1,0 +1,61 @@
+# One namespace per participant on the shared event cluster. shared-platform.ps1 replaces
+# __NAMESPACE__ and __OBJECT_ID__. Azure RBAC (Azure Kubernetes Service RBAC Writer on this
+# namespace) gives the participant write access here only.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: __NAMESPACE__
+  labels:
+    microhack-role: lab
+    microhack-participant: __OBJECT_ID__
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: baseline
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: lab-quota
+  namespace: __NAMESPACE__
+spec:
+  hard:
+    requests.cpu: "4"
+    requests.memory: 12Gi
+    limits.cpu: "12"
+    limits.memory: 24Gi
+    pods: "120"
+    services.loadbalancers: "2"
+    services.nodeports: "2"
+    persistentvolumeclaims: "6"
+    requests.storage: 30Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: lab-defaults
+  namespace: __NAMESPACE__
+spec:
+  limits:
+  - type: Container
+    defaultRequest: { cpu: 25m, memory: 64Mi }
+    default: { cpu: 500m, memory: 512Mi }
+---
+# Ingress only from this namespace, platform namespaces and the internet (LoadBalancer traffic);
+# never from another participant's namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-from-other-labs
+  namespace: __NAMESPACE__
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector: {}
+    - namespaceSelector:
+        matchExpressions:
+        - { key: microhack-role, operator: NotIn, values: [lab] }
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.244.0.0/16]

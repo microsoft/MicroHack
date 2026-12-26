@@ -1351,11 +1351,12 @@ Describe 'Lab cost-control tags' {
         $source | Should -Match "'CostControl=Ignore'"
         $source | Should -Match "CostControl\s*=\s*'Ignore'"
     }
-    It 'tags participant resources and both AKS pools' {
-        $source = Get-Content "$PSScriptRoot/../../labautomation/sovereign-lab.bicep" -Raw
+    It 'tags the shared Challenge 5/7 cluster and all three AKS pools' {
+        $source = Get-Content "$PSScriptRoot/../../labautomation/shared-platform.bicep" -Raw
         $source | Should -Match "(?s)var tags = \{[^}]*CostControl: 'Ignore'"
-        $source | Should -Match "(?s)name: 'system'\s+count: 2\s+tags: tags"
-        $source | Should -Match "(?s)resource confidentialNodePool .*?properties: \{\s+count: 2\s+tags: tags"
+        $source | Should -Match "(?s)name: 'system'.*?tags: tags"
+        $source | Should -Match "(?s)name: 'general'.*?tags: tags"
+        $source | Should -Match "(?s)name: 'cvmnodepool'.*?tags: tags"
     }
 }
 

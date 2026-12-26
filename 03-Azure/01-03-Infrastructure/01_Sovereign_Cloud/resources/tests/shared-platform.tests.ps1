@@ -182,6 +182,27 @@ Describe 'In-cluster setup bundle' {
         }
         finally { Remove-Item -LiteralPath $later -Recurse -Force -ErrorAction SilentlyContinue }
     }
+
+    It 'finds the Challenge 5 sources in the MicroHack platform layout (lab + solutions)' {
+        $content = Join-Path ([IO.Path]::GetTempPath()) "shared-platform-layout-$([guid]::NewGuid().ToString('N'))"
+        try {
+            $lab = New-Item -ItemType Directory -Path (Join-Path $content 'lab/shared-platform') -Force
+            Copy-Item "$root/labautomation/shared-platform.ps1" (Join-Path $content 'lab')
+            Copy-Item "$root/labautomation/shared-platform/*.yaml" $lab
+            $c5 = Join-Path $content 'solutions/walkthrough/challenge-05'
+            New-Item -ItemType Directory -Path "$c5/attestation", "$c5/resources/azure-voting-app/attestation/templates" -Force | Out-Null
+            Copy-Item "$root/walkthrough/challenge-05/attestation/app.py" "$c5/attestation"
+            Copy-Item "$root/walkthrough/challenge-05/resources/azure-voting-app/attestation/config_snp.json" "$c5/resources/azure-voting-app/attestation"
+            Copy-Item "$root/walkthrough/challenge-05/resources/azure-voting-app/attestation/templates/index.html" "$c5/resources/azure-voting-app/attestation/templates"
+            $out = Join-Path $content 'bundle'
+            $script = "function Update-MhhToken {}; . '$content/lab/shared-platform.ps1'; " +
+                "New-MhhSharedPlatformBundle -Labs @([pscustomobject]@{ ObjectId = 'x'; Lab = 'l'; Azure = 'a'; Edge = 'e' }) -Directory '$out' | Out-Null"
+            pwsh -NoProfile -NonInteractive -Command $script
+            $LASTEXITCODE | Should -Be 0
+            Test-Path (Join-Path $out 'app.py') | Should -BeTrue
+        }
+        finally { Remove-Item -LiteralPath $content -Recurse -Force -ErrorAction SilentlyContinue }
+    }
 }
 
 Describe 'Participant lab deployment' {

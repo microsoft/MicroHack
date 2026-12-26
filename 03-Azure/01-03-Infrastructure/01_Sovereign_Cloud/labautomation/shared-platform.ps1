@@ -293,7 +293,12 @@ function New-MhhSharedPlatformBundle {
         [Parameter(Mandatory)][string]$Directory,
         [switch]$Platform
     )
-    $hackRoot = Split-Path $PSScriptRoot -Parent
+    # In a repo checkout the hack root is the parent folder. The MicroHack platform mounts only this
+    # folder as CONTENT_ROOT/lab and the rest of the hack under CONTENT_ROOT/solutions (with walkthrough).
+    $parent = Split-Path $PSScriptRoot -Parent
+    $roots = @($parent, (Join-Path $parent 'solutions'), (Join-Path $parent 'challenges'))
+    $hackRoot = $roots | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'walkthrough/challenge-05/attestation/app.py') } | Select-Object -First 1
+    if (-not $hackRoot) { throw "Challenge 5 attestation sources not found under: $($roots -join ', ')" }
     $attestation = Join-Path $hackRoot 'walkthrough/challenge-05/attestation'
     $snapshot = Join-Path $hackRoot 'walkthrough/challenge-05/resources/azure-voting-app/attestation'
     New-Item -ItemType Directory -Force -Path $Directory | Out-Null

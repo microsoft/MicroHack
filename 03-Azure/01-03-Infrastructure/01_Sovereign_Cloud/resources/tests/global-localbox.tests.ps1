@@ -110,6 +110,8 @@ Describe 'Event-wide LocalBox orchestration' {
             [pscustomobject]@{ ClusterName = 'aks-sovereign-shared-12345678'; ResourceGroupId = "/subscriptions/$($state.Subscription)/resourceGroups/rg-sovereign-shared"; Location = 'spaincentral'; ReadyLabs = 2; TotalLabs = 2; ConfidentialSize = 'Standard_DC8as_v6' }
         }
         Mock Request-MhhComputeQuota { throw 'Unexpected quota request' }
+        Mock Remove-LocalBoxEmptyHostGroup { $false }
+        Mock Get-LocalBoxHostFailureReport { [pscustomobject]@{ Message = 'not a capacity failure'; Bootstrap = $false; Capacity = $false } }
     }
     It 'deploys once for an event and gives users from every subscription the same discovery scope' {
         $result = @(& "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation spaincentral -AllowedEntraUserIds ($users + $users[0]))
@@ -279,6 +281,67 @@ Describe 'Event-wide LocalBox orchestration' {
         Mock Start-LocalBoxHostedAutomation { @{ State = 'Ready'; RunId = 'run-1'; Attempt = 1; ResultsUri = 'https://private/results/run-1'; StatusUri = 'https://private/results/run-1/status.json'; CommandName = 'sovereign-localbox-prepare' } }
         $result = @(& "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation spaincentral -AllowedEntraUserIds $users)
         ($result.HackboxCredential | Where-Object name -eq 'Shared LocalBox Status').value | Should -Be 'Ready'
+    }
+    Context 'Capacity failures found after submission' {
+        BeforeEach {
+            $capacityFailure = {
+                $exception = [InvalidOperationException]::new("LocalBox deployment '$DeploymentName' ended as Failed. [SkuNotAvailable] The requested VM size for resource 'Following SKUs have failed for Capacity Restrictions: Standard_E32s_v5' is currently not available in location 'SpainCentral'.")
+                $exception.Data['LocalBoxCapacityFailure'] = $true
+                $exception.Data['LocalBoxHostBootstrapFailure'] = $false
+                throw $exception
+            }
+            $state.Partial = $false
+            Mock Get-AzResourceGroup { if ($state.Partial) { @{ ResourceId = $scope; ResourceGroupName = 'rg-localbox-shared' } } }
+            Mock Get-AzResource {
+                if ($state.Partial) {
+                    @{ Name = 'LocalBox-NSG'; ResourceType = 'Microsoft.Network/networkSecurityGroups'; Location = 'spaincentral' }
+                    @{ Name = 'LocalBox-Bastion'; ResourceType = 'Microsoft.Network/bastionHosts'; Location = 'spaincentral' }
+                }
+            }
+            Mock Get-AzResourceGroupDeployment { if ($state.Partial) { @{ DeploymentName = 'localbox-20261227-212758'; ProvisioningState = 'Failed' } } }
+            Mock Remove-LocalBoxEmptyHostGroup {
+                if (-not $state.Partial) { return $false }
+                $state.Events.Add('cleanup')
+                $state.Partial = $false
+                $true
+            }
+            Mock Submit-TestLocalBox {
+                if ($Location -eq 'spaincentral' -and $VmSize -eq 'Standard_E32s_v6') {
+                    throw 'VM size Standard_E32s_v6 is unavailable in spaincentral for this subscription (missing SKU or regional restriction). No deployment was submitted.'
+                }
+                $state.Events.Add("deploy:$Location/$VmSize")
+                if ($Location -eq 'spaincentral') { $state.Partial = $true }
+                @{ DeploymentName = "localbox-$Location-$VmSize"; ProvisioningState = 'Submitted' }
+            }
+            Mock Wait-LocalBoxDeployment {
+                $state.Events.Add("wait:$DeploymentName")
+                if ($DeploymentName -like 'localbox-spaincentral-*') { & $capacityFailure }
+            }
+        }
+        It 'cleans up the empty group and continues to the next region after a post-submit capacity failure' {
+            & "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation @('spaincentral', 'swedencentral') -AllowedEntraUserIds $users 3>$null | Out-Null
+            ($state.Events | Where-Object { $_ -notmatch '^(package|providers|tags|defender|shared-platform)' }) -join ',' |
+                Should -Be 'deploy:spaincentral/Standard_E32s_v5,wait:localbox-spaincentral-Standard_E32s_v5,cleanup,deploy:swedencentral/Standard_E32s_v6,wait:localbox-swedencentral-Standard_E32s_v6,automation'
+            Should -Invoke Remove-LocalBoxEmptyHostGroup -ParameterFilter { $ResourceGroupName -eq 'rg-localbox-shared' }
+            Should -Invoke Start-LocalBoxHostedAutomation -Times 1 -Exactly
+        }
+        It 'removes the leftover group of a capacity-failed deployment on rerun and reaches the next region' {
+            $state.Partial = $true
+            Mock Get-LocalBoxHostFailureReport {
+                [pscustomobject]@{ Message = '[SkuNotAvailable] Capacity Restrictions: Standard_E32s_v5'; Bootstrap = $false; Capacity = $true }
+            }
+            & "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation @('spaincentral', 'swedencentral') -AllowedEntraUserIds $users 3>$null | Out-Null
+            $state.Events.IndexOf('cleanup') | Should -BeLessThan $state.Events.IndexOf('deploy:spaincentral/Standard_E32s_v5')
+            Should -Invoke Get-LocalBoxHostFailureReport -Times 1 -Exactly -ParameterFilter { $DeploymentName -eq 'localbox-20261227-212758' }
+            Should -Invoke Submit-TestLocalBox -Times 1 -Exactly -ParameterFilter { $Location -eq 'swedencentral' -and $VmSize -eq 'Standard_E32s_v6' }
+            Should -Invoke Start-LocalBoxHostedAutomation -Times 1 -Exactly
+        }
+        It 'keeps the region pin when the cleanup guard refuses to delete the group' {
+            Mock Remove-LocalBoxEmptyHostGroup { $false }
+            { & "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation @('spaincentral', 'swedencentral') -AllowedEntraUserIds $users 3>$null } |
+                Should -Throw '*capacity candidates exhausted*No resources were deleted*Skipping swedencentral*'
+            Should -Invoke Submit-TestLocalBox -Times 0 -ParameterFilter { $Location -eq 'swedencentral' }
+        }
     }
     Context 'Host bootstrap failure recovery' {
         BeforeEach {

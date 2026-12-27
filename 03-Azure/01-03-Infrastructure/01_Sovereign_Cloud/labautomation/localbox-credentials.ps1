@@ -14,6 +14,68 @@ function Get-LocalBoxConsoleGroupCredential {
     @{ HackboxCredential = @{ name = 'Lab Group DisplayName'; value = $group.DisplayName; note = '' } }
 }
 
+function Get-LocalBoxErrorLeaf {
+    param($Status)
+    # statusMessage arrives as an object, a JSON string or (from the Az cmdlets) a serialized object.
+    if ($null -eq $Status) { return }
+    if ($Status -is [string]) {
+        if ([string]::IsNullOrWhiteSpace($Status)) { return }
+        try { $Status = $Status | ConvertFrom-Json -ErrorAction Stop }
+        catch { return [pscustomobject]@{ Code = 'UnparsedStatusMessage'; Message = $Status } }
+    }
+    $root = if ($Status.error) { $Status.error } elseif ($Status.code -or $Status.message) { $Status } else { $null }
+    if (-not $root) { return }
+    $pending = [Collections.Generic.Queue[object]]::new()
+    $pending.Enqueue($root)
+    while ($pending.Count) {
+        $errorDetail = $pending.Dequeue()
+        $children = @($errorDetail.details | Where-Object { $_ })
+        if ($children.Count) {
+            foreach ($child in $children) { $pending.Enqueue($child) }
+        }
+        else {
+            [pscustomobject]@{ Code = [string]$errorDetail.code; Message = [string]$errorDetail.message }
+        }
+    }
+}
+
+function ConvertTo-LocalBoxOperationRecord {
+    param($Operation)
+    # Older Az.Resources nests fields under Properties; current versions return them flat, with a string TargetResource.
+    $properties = if ($null -ne $Operation.Properties) { $Operation.Properties } else { $Operation }
+    $target = $properties.TargetResource
+    $targetId = if ($target -is [string]) { $target } else { [string]$target.Id }
+    $targetType = if ($target -isnot [string]) { [string]$target.ResourceType } else { '' }
+    $targetName = if ($target -isnot [string]) { [string]$target.ResourceName } else { '' }
+    if ($targetId -match '/providers/([^/]+/[^/]+)/([^/]+)$') {
+        if (-not $targetType) { $targetType = $Matches[1] }
+        if (-not $targetName) { $targetName = $Matches[2] }
+    }
+    [pscustomobject]@{
+        State = [string]$properties.ProvisioningState; Status = $properties.StatusMessage
+        TargetType = $targetType; TargetName = $targetName; TargetId = $targetId
+    }
+}
+
+function Get-LocalBoxDeploymentOperationRecords {
+    param([string]$ResourceGroupName, [string]$DeploymentName)
+    $records = @(Get-AzResourceGroupDeploymentOperation -ResourceGroupName $ResourceGroupName -DeploymentName $DeploymentName -ErrorAction Stop |
+        ForEach-Object { ConvertTo-LocalBoxOperationRecord $_ })
+    if (@($records | Where-Object State -eq 'Failed').Count) { return $records }
+    # Fall back to the raw ARM payload when the cmdlet shape hides the failed operations.
+    try {
+        $subscriptionId = (Get-AzContext -ErrorAction Stop).Subscription.Id
+        $response = Invoke-AzRestMethod -Method GET -ErrorAction Stop `
+            -Path "/subscriptions/$subscriptionId/resourceGroups/$ResourceGroupName/providers/Microsoft.Resources/deployments/$DeploymentName/operations?api-version=2021-04-01"
+        if ($response.StatusCode -eq 200) {
+            $raw = @(($response.Content | ConvertFrom-Json -ErrorAction Stop).value | ForEach-Object { ConvertTo-LocalBoxOperationRecord $_ })
+            if (@($raw | Where-Object State -eq 'Failed').Count) { return $raw }
+        }
+    }
+    catch { Write-Verbose "Raw deployment operations unavailable: $($_.Exception.Message)" }
+    $records
+}
+
 function Get-LocalBoxDeploymentFailure {
     [CmdletBinding()]
     param(
@@ -23,35 +85,22 @@ function Get-LocalBoxDeploymentFailure {
     )
 
     Update-MhhToken | Out-Null
-    $operations = @(Get-AzResourceGroupDeploymentOperation -ResourceGroupName $ResourceGroupName -DeploymentName $DeploymentName -ErrorAction Stop |
-        Where-Object { $_.Properties.ProvisioningState -eq 'Failed' })
+    $operations = @(Get-LocalBoxDeploymentOperationRecords -ResourceGroupName $ResourceGroupName -DeploymentName $DeploymentName |
+        Where-Object State -eq 'Failed')
     if (-not $operations.Count) {
         return [pscustomobject]@{ Code = 'UnknownDeploymentFailure'; Message = 'No failed operation details were returned; inspect the deployment in Azure.' }
     }
+    $wrappers = @('DeploymentFailed', 'InvalidTemplateDeployment', 'ResourceDeploymentFailure')
     foreach ($operation in $operations) {
-        $status = $operation.Properties.StatusMessage
-        if ($status -is [string]) {
-            $status = $status | ConvertFrom-Json -ErrorAction Stop
+        $details = @(Get-LocalBoxErrorLeaf $operation.Status)
+        $nested = @()
+        if ($Depth -lt 5 -and $operation.TargetType -eq 'Microsoft.Resources/deployments' -and
+            $operation.TargetId -match "^/subscriptions/$([regex]::Escape((Get-AzContext -ErrorAction Stop).Subscription.Id))/resourceGroups/$([regex]::Escape($ResourceGroupName))/providers/Microsoft.Resources/deployments/[^/]+$" -and
+            ($details.Count -eq 0 -or @($details | Where-Object { $_.Code -notin $wrappers }).Count -eq 0)) {
+            $nested = @(Get-LocalBoxDeploymentFailure -ResourceGroupName $ResourceGroupName -DeploymentName $operation.TargetName -Depth ($Depth + 1) |
+                Where-Object { $_.Code -ne 'UnknownDeploymentFailure' })
         }
-        $pending = [Collections.Generic.Queue[object]]::new()
-        if ($status.error) { $pending.Enqueue($status.error) }
-        $details = @(
-            while ($pending.Count) {
-                $errorDetail = $pending.Dequeue()
-                if ($errorDetail.details.Count) {
-                    foreach ($child in $errorDetail.details) { $pending.Enqueue($child) }
-                }
-                else {
-                    [pscustomobject]@{ Code = [string]$errorDetail.code; Message = [string]$errorDetail.message }
-                }
-            }
-        )
-        $target = $operation.Properties.TargetResource
-        if ($Depth -lt 5 -and $target.ResourceType -eq 'Microsoft.Resources/deployments' -and
-            $target.Id -match "^/subscriptions/$([regex]::Escape((Get-AzContext -ErrorAction Stop).Subscription.Id))/resourceGroups/$([regex]::Escape($ResourceGroupName))/providers/Microsoft.Resources/deployments/[^/]+$" -and
-            ($details.Count -eq 0 -or @($details | Where-Object { $_.Code -notin @('DeploymentFailed', 'InvalidTemplateDeployment') }).Count -eq 0)) {
-            Get-LocalBoxDeploymentFailure -ResourceGroupName $ResourceGroupName -DeploymentName $target.ResourceName -Depth ($Depth + 1)
-        }
+        if ($nested.Count) { $nested }
         elseif ($details.Count) { $details }
         else {
             [pscustomobject]@{ Code = 'UnknownDeploymentFailure'; Message = 'Failed operation has no usable error details; inspect the deployment in Azure.' }
@@ -59,6 +108,12 @@ function Get-LocalBoxDeploymentFailure {
     }
 }
 
+function Test-LocalBoxCapacityErrorDetail {
+    param($Detail)
+    $Detail.Code -in @('SkuNotAvailable', 'AllocationFailed', 'ZonalAllocationFailed', 'OverconstrainedAllocationRequest',
+        'OverconstrainedZonalAllocationRequest', 'QuotaExceeded') -or
+        ($Detail.Code -eq 'OperationNotAllowed' -and $Detail.Message -match '(?i)quota')
+}
 function Get-LocalBoxHostExtensionFailure {
     [CmdletBinding()]
     param(
@@ -106,7 +161,6 @@ function Get-LocalBoxHostFailureReport {
     if ($extensionDetails.Count) {
         $details = @($details | Where-Object { $_.Code -ne 'UnknownDeploymentFailure' }) + $extensionDetails
     }
-    $capacityCodes = @('SkuNotAvailable', 'AllocationFailed', 'ZonalAllocationFailed', 'QuotaExceeded')
     $message = if ($details.Count) {
         ConvertTo-LocalBoxDiagnosticText (($details | ForEach-Object { "[$($_.Code)] $($_.Message)" }) -join '; ') 2000
     }
@@ -116,7 +170,7 @@ function Get-LocalBoxHostFailureReport {
     }
     [pscustomobject]@{
         Message = $message
-        Capacity = -not $readError -and $details.Count -gt 0 -and @($details | Where-Object { $_.Code -notin $capacityCodes }).Count -eq 0
+        Capacity = -not $readError -and $details.Count -gt 0 -and @($details | Where-Object { -not (Test-LocalBoxCapacityErrorDetail $_) }).Count -eq 0
         Bootstrap = $extensionDetails.Count -gt 0 -or @($details | Where-Object { $_.Code -like 'VMExtension*' }).Count -gt 0
     }
 }
@@ -189,6 +243,42 @@ function Invoke-LocalBoxHostRecovery {
     $plan
 }
 
+function Remove-LocalBoxEmptyHostGroup {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ResourceGroupName,
+        [ValidateRange(1, 7200)][int]$TimeoutSeconds = 3600
+    )
+
+    # After a capacity failure, leftover networking would pin the next candidate and later reruns to the failed
+    # region. Delete the group only when no VM, Azure Local or Arc resource and no running deployment exists.
+    Update-MhhToken | Out-Null
+    if (-not (Get-AzResourceGroup -ErrorAction Stop | Where-Object ResourceGroupName -eq $ResourceGroupName)) { return $false }
+    $resources = @(Get-AzResource -ResourceGroupName $ResourceGroupName -ErrorAction Stop)
+    $protected = @($resources | Where-Object {
+        $_.ResourceType -match '^Microsoft\.(Compute/virtualMachines|HybridCompute|AzureStackHCI|ResourceConnector|ExtendedLocation|Kubernetes|KubernetesConfiguration|HybridContainerService)(/|$)'
+    })
+    if ($protected.Count) {
+        Write-Warning "$ResourceGroupName contains $(@($protected.ResourceType | Select-Object -Unique) -join ', '); it is kept and constrains later candidates to its region."
+        return $false
+    }
+    $active = @(Get-AzResourceGroupDeployment -ResourceGroupName $ResourceGroupName -ErrorAction Stop |
+        Where-Object { $_.ProvisioningState -in @('Accepted', 'Running', 'Creating', 'Updating', 'Waiting') })
+    if ($active.Count) {
+        Write-Warning "$ResourceGroupName has a running deployment; it is kept."
+        return $false
+    }
+    Write-Warning "[LocalBox] Deleting $ResourceGroupName ($($resources.Count) resources, no VM or Azure Local resources) left by a capacity failure, so the next candidate region is not blocked."
+    Remove-AzResourceGroup -Name $ResourceGroupName -Force -ErrorAction Stop | Out-Null
+    $deadline = (Get-Date -AsUTC).AddSeconds($TimeoutSeconds)
+    while (Get-AzResourceGroup -ErrorAction Stop | Where-Object ResourceGroupName -eq $ResourceGroupName) {
+        if ((Get-Date -AsUTC) -ge $deadline) { throw "Timed out waiting for $ResourceGroupName to be deleted after a capacity failure." }
+        Start-Sleep -Seconds 30
+        Update-MhhToken | Out-Null
+    }
+    $true
+}
+
 function Test-LocalBoxCapacityFailure {
     param([Parameter(Mandatory)][System.Management.Automation.ErrorRecord]$Failure)
 
@@ -197,7 +287,7 @@ function Test-LocalBoxCapacityFailure {
     }
     $message = "$($Failure.Exception.Message) $($Failure.ErrorDetails.Message)"
     if ($message -match 'AuthorizationFailed|Forbidden|RequestDisallowedByPolicy|InvalidAuthenticationToken') { return $false }
-    return $message -match '\b(SkuNotAvailable|AllocationFailed|ZonalAllocationFailed|QuotaExceeded)\b|VM size .+ unavailable|At least 32 unused'
+    return $message -match '\b(SkuNotAvailable|AllocationFailed|ZonalAllocationFailed|OverconstrainedAllocationRequest|OverconstrainedZonalAllocationRequest|QuotaExceeded)\b|VM size .+ unavailable|At least 32 unused'
 }
 
 function Wait-LocalBoxDeployment {

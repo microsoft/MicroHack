@@ -217,3 +217,121 @@ Describe 'LocalBox host bootstrap failure detail and recovery' {
         Should -Invoke Remove-AzResourceGroup -Times 0
     }
 }
+
+Describe 'Nested ARM preflight failures (live 949 shape)' {
+    BeforeAll {
+        if (-not (Get-Command Invoke-AzRestMethod -ErrorAction SilentlyContinue)) { function Invoke-AzRestMethod { [CmdletBinding()] param($Path, $Method) } }
+    }
+    BeforeEach {
+        Mock Update-MhhToken {}
+        Mock Write-Warning {}
+        Mock Get-AzContext { @{ Subscription = @{ Id = 'test' } } }
+        Mock Get-AzResourceGroupDeployment { @{ ProvisioningState = 'Failed' } }
+        Mock Invoke-AzRestMethod { @{ StatusCode = 404; Content = '' } }
+        $preflight = @{
+            status = 'Failed'
+            error = @{
+                code = 'InvalidTemplateDeployment'
+                message = "The template deployment 'hostVmDeployment' is not valid according to the validation procedure. See inner errors for details."
+                details = @(@{ code = 'SkuNotAvailable'
+                    message = "The requested VM size for resource 'Following SKUs have failed for Capacity Restrictions: Standard_E32s_v5' is currently not available in location 'SpainCentral'." })
+            }
+        }
+        $hostTarget = '/subscriptions/test/resourceGroups/shared/providers/Microsoft.Resources/deployments/hostVmDeployment'
+    }
+    It 'surfaces the innermost capacity error for a <Shape> operation with a <Encoding> statusMessage' -TestCases @(
+        @{ Shape = 'flat'; Encoding = 'string' }; @{ Shape = 'flat'; Encoding = 'object' }
+        @{ Shape = 'nested'; Encoding = 'string' }; @{ Shape = 'nested'; Encoding = 'object' }
+    ) {
+        param($Shape, $Encoding)
+        $status = if ($Encoding -eq 'string') { $preflight | ConvertTo-Json -Depth 10 } else { $preflight }
+        $operation = if ($Shape -eq 'flat') {
+            [pscustomobject]@{ ProvisioningState = 'Failed'; StatusMessage = $status; TargetResource = $hostTarget }
+        } else {
+            @{ Properties = @{ ProvisioningState = 'Failed'; StatusMessage = $status
+                TargetResource = @{ Id = $hostTarget; ResourceType = 'Microsoft.Resources/deployments'; ResourceName = 'hostVmDeployment' } } }
+        }
+        Mock Get-AzResourceGroupDeploymentOperation { $operation } -ParameterFilter { $DeploymentName -eq 'localbox-20261227-212758' }
+        Mock Get-AzResourceGroupDeploymentOperation {} -ParameterFilter { $DeploymentName -eq 'hostVmDeployment' }
+        $caught = $null
+        try { Wait-LocalBoxDeployment -ResourceGroupName 'shared' -DeploymentName 'localbox-20261227-212758' }
+        catch { $caught = $_ }
+        $caught.Exception.Message | Should -BeLike '*[[]SkuNotAvailable] The requested VM size*Standard_E32s_v5*SpainCentral*'
+        $caught.Exception.Message | Should -Not -Match 'UnknownDeploymentFailure'
+        Test-LocalBoxCapacityFailure $caught | Should -BeTrue
+        Test-LocalBoxHostBootstrapFailure $caught | Should -BeFalse
+    }
+    It 'reads the raw ARM operations when the cmdlet returns no failed operation' {
+        Mock Get-AzResourceGroupDeploymentOperation { [pscustomobject]@{ ProvisioningState = 'Succeeded' } }
+        Mock Invoke-AzRestMethod {
+            @{ StatusCode = 200; Content = (@{ value = @(@{ properties = @{ provisioningState = 'Failed'; statusMessage = $preflight
+                targetResource = @{ id = $hostTarget; resourceType = 'Microsoft.Resources/deployments'; resourceName = 'hostVmDeployment' } } }) } | ConvertTo-Json -Depth 12) }
+        } -ParameterFilter { $Path -like '*/deployments/localbox-test/operations*' }
+        $caught = $null
+        try { Wait-LocalBoxDeployment -ResourceGroupName 'shared' -DeploymentName 'localbox-test' }
+        catch { $caught = $_ }
+        $caught.Exception.Message | Should -BeLike '*[[]SkuNotAvailable]*'
+        Test-LocalBoxCapacityFailure $caught | Should -BeTrue
+    }
+    It 'classifies <Code> found only in deeply nested details as capacity' -TestCases @(
+        @{ Code = 'OverconstrainedAllocationRequest'; Message = 'Allocation failed.' }
+        @{ Code = 'AllocationFailed'; Message = 'Allocation failed.' }
+        @{ Code = 'ZonalAllocationFailed'; Message = 'Zonal allocation failed.' }
+        @{ Code = 'QuotaExceeded'; Message = 'Quota exceeded.' }
+        @{ Code = 'OperationNotAllowed'; Message = 'Operation could not be completed as it results in exceeding approved standardESv5Family Cores quota.' }
+    ) {
+        param($Code, $Message)
+        $status = @{ error = @{ code = 'DeploymentFailed'; details = @(@{ code = 'InvalidTemplateDeployment'; details = @(@{ code = $Code; message = $Message }) }) } } | ConvertTo-Json -Depth 10
+        Mock Get-AzResourceGroupDeploymentOperation { [pscustomobject]@{ ProvisioningState = 'Failed'; StatusMessage = $status } }
+        $caught = $null
+        try { Wait-LocalBoxDeployment -ResourceGroupName 'shared' -DeploymentName 'localbox-test' }
+        catch { $caught = $_ }
+        $caught.Exception.Message | Should -BeLike "*[[]$Code]*"
+        Test-LocalBoxCapacityFailure $caught | Should -BeTrue
+    }
+}
+
+Describe 'Cleanup of a LocalBox group left by a capacity failure' {
+    BeforeAll {
+        function Get-AzResource { [CmdletBinding()] param($ResourceGroupName) }
+        function Get-AzResourceGroup { [CmdletBinding()] param() }
+        function Remove-AzResourceGroup { [CmdletBinding()] param($Name, [switch]$Force) }
+    }
+    BeforeEach {
+        $group = @{ Exists = $true }
+        Mock Update-MhhToken {}
+        Mock Write-Warning {}
+        Mock Start-Sleep {}
+        Mock Get-AzResourceGroup { if ($group.Exists) { @{ ResourceGroupName = 'shared' } } }
+        Mock Get-AzResource {
+            @{ Name = 'LocalBox-VNet'; ResourceType = 'Microsoft.Network/virtualNetworks' }
+            @{ Name = 'LocalBox-Bastion'; ResourceType = 'Microsoft.Network/bastionHosts' }
+            @{ Name = 'localboxstaging'; ResourceType = 'Microsoft.Storage/storageAccounts' }
+        }
+        Mock Get-AzResourceGroupDeployment { @{ DeploymentName = 'localbox-test'; ProvisioningState = 'Failed' } }
+        Mock Remove-AzResourceGroup { $group.Exists = $false }
+    }
+    It 'deletes a group that holds only networking and staging resources' {
+        Remove-LocalBoxEmptyHostGroup -ResourceGroupName 'shared' | Should -BeTrue
+        Should -Invoke Remove-AzResourceGroup -Times 1 -Exactly -ParameterFilter { $Name -eq 'shared' -and $Force }
+    }
+    It 'keeps the group when it contains <Type>' -TestCases @(
+        @{ Type = 'Microsoft.Compute/virtualMachines' }; @{ Type = 'Microsoft.HybridCompute/machines' }
+        @{ Type = 'Microsoft.AzureStackHCI/clusters' }; @{ Type = 'Microsoft.ResourceConnector/appliances' }
+    ) {
+        param($Type)
+        Mock Get-AzResource { @{ Name = 'LocalBox-VNet'; ResourceType = 'Microsoft.Network/virtualNetworks' }; @{ Name = 'x'; ResourceType = $Type } }
+        Remove-LocalBoxEmptyHostGroup -ResourceGroupName 'shared' | Should -BeFalse
+        Should -Invoke Remove-AzResourceGroup -Times 0
+    }
+    It 'keeps the group while a deployment is still running' {
+        Mock Get-AzResourceGroupDeployment { @{ DeploymentName = 'localbox-test'; ProvisioningState = 'Running' } }
+        Remove-LocalBoxEmptyHostGroup -ResourceGroupName 'shared' | Should -BeFalse
+        Should -Invoke Remove-AzResourceGroup -Times 0
+    }
+    It 'does nothing when the group does not exist' {
+        $group.Exists = $false
+        Remove-LocalBoxEmptyHostGroup -ResourceGroupName 'shared' | Should -BeFalse
+        Should -Invoke Get-AzResource -Times 0
+    }
+}

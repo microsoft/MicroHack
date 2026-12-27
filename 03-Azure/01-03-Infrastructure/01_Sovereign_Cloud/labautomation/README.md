@@ -72,6 +72,11 @@ Rerunning the hook is idempotent:
   location or `localcluster-*` deployment) is deleted and redeployed once in the
   same region and size. Every other existing VM still blocks automatic region or
   size changes.
+- A capacity failure, including one that only ARM preflight of the nested
+  `hostVmDeployment` reports, moves on to the next size and then the next region.
+  The hook deletes `rg-localbox-shared` first when it contains no VM, no Azure
+  Local or Arc resources and no running deployment, so leftover networking does
+  not pin later candidates or reruns to the failed region.
 
 ## Where the time goes
 

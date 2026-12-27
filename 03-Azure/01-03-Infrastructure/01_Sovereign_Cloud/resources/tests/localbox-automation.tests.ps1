@@ -1238,7 +1238,8 @@ Describe 'Guest wait for the in-VM Azure Local deployment' {
         Set-StartupState @{ State = 'Failed'; Phase = 'Prerequisites'; Code = 'StartupPrerequisitesFailed'; Message = 'WinGet failed' }
         { Wait-LocalBoxAutomationPrerequisites -StartupStatePath $startupPath } | Should -Throw '*Prerequisites*StartupPrerequisitesFailed*WinGet failed*'
         Should -Invoke Start-Sleep -Times 0
-    }    It 'retries a download-timeout validation failure once and records the attempt first' {
+    }
+    It 'retries a download-timeout validation failure once and records the attempt first' {
         $azureLocal.Deployments = @(@{ name = 'localcluster-validate'; properties = @{ provisioningState = 'Failed'; correlationId = '40000000-0000-0000-0000-000000000001' } })
         Mock Invoke-LocalBoxAutomationValidationRetryProcess { Test-Path $markerPath | Should -BeTrue }
         $first = Get-LocalBoxAzureLocalProgress -SubscriptionId $subscription -ResourceGroupName rg-localbox-shared -Tracking @{ StartedAt = [datetime]::UtcNow } @probe

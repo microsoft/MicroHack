@@ -524,6 +524,18 @@ restrictions, at least 32 unused family vCPUs and at least 32 unused regional
 vCPUs before submission. These checks are not a capacity reservation; ARM can
 still report an allocation failure afterward.
 
+Capacity can also be rejected only by ARM preflight of the nested
+`hostVmDeployment`, after the hook's own SKU and quota checks passed and the
+resource group was created (subscription 949, 27 December 2026: `SkuNotAvailable`
+for `Standard_E32s_v5` in Spain Central, wrapped in `InvalidTemplateDeployment`).
+The failure reader follows nested deployment operations and every level of
+`error.details`, from both the current flat Az.Resources output and the older
+`Properties` shape, falling back to the raw ARM operations API. It reports the
+innermost codes and messages, so this no longer shows `UnknownDeploymentFailure`.
+`SkuNotAvailable`, `AllocationFailed`, `ZonalAllocationFailed`,
+`OverconstrainedAllocationRequest`, `QuotaExceeded` and quota-related
+`OperationNotAllowed` count as capacity failures wherever they appear.
+
 Automatic fallback is allowed only for recognized capacity failures. Canceled
 deployments, timeouts, policy/authorization errors, mixed failure causes and
 missing/unreadable diagnostics stop the job. A timeout does not establish that
@@ -539,10 +551,13 @@ Before every new candidate, the hook rereads the resource inventory:
   candidate region. Otherwise that region is skipped. Resource-group metadata
   alone does not pin the host region; fixed-registration staging storage is
   retained independently.
-- No cleanup is automatic. When a partial deployment pins the group to a region
-  where both host sizes are unavailable, retry after availability changes or
-  arrange a separately authorized cleanup/migration or fresh event. Merely
-  reordering regions cannot move the partial infrastructure.
+- After a capacity failure, the hook deletes `rg-localbox-shared` when it holds
+  no VM, no Azure Local, Arc, Resource Bridge, custom location or Kubernetes
+  resources and no running deployment, so the next candidate, including another
+  region, is allowed. A rerun does the same first when the last `localbox-*`
+  deployment failed for capacity, so it is not pinned to that region. Any other
+  partial deployment still pins the group to its region: retry after availability
+  changes or arrange a separately authorized cleanup/migration or fresh event.
 
 For TEST16, read-only checks on 10 November found both E32s sizes restricted in
 Spain Central for the selected subscription; Sweden Central listed both without

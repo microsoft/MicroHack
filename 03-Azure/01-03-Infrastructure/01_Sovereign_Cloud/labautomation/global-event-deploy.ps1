@@ -168,6 +168,7 @@ if (-not $localBoxDeployment) {
     $candidateFailures = [Collections.Generic.List[string]]::new()
     $localBoxVmSizes = @('Standard_E32s_v6', 'Standard_E32s_v5')
     $hostRecoveryUsed = $false
+    $emptyGroupsRemoved = 0
     # A rerun after a transient host bootstrap failure finds the failed VM. Recover it once, in place, when
     # Azure Local registration never started; every other existing VM still blocks automatic changes.
     if ($resourceGroup) {
@@ -184,6 +185,15 @@ if (-not $localBoxDeployment) {
             $hostRecoveryUsed = $true
             $localBoxLocations = @($plan.Location)
             $localBoxVmSizes = @($plan.VmSize)
+        }
+        elseif (-not $failedClient.Count -and $lastHostDeployment -and $lastHostDeployment.ProvisioningState -eq 'Failed') {
+            # A capacity failure found only at ARM preflight leaves networking but no VM. Remove it so this rerun
+            # can try every preferred region again instead of being pinned to the region that had no capacity.
+            $report = Get-LocalBoxHostFailureReport -ResourceGroupName $localBoxResourceGroupName -DeploymentName $lastHostDeployment.DeploymentName
+            if ($report.Capacity) {
+                Write-Warning "The previous LocalBox deployment '$($lastHostDeployment.DeploymentName)' failed for capacity: $($report.Message)"
+                if (Remove-LocalBoxEmptyHostGroup -ResourceGroupName $localBoxResourceGroupName) { $emptyGroupsRemoved++ }
+            }
         }
     }
     :locations foreach ($localBoxLocation in $localBoxLocations) {
@@ -246,12 +256,16 @@ if (-not $localBoxDeployment) {
                 Write-Warning "LocalBox capacity candidate failed: $message"
                 $candidateFailures.Add($message)
                 $localBoxDeployment = $null
+                if (Remove-LocalBoxEmptyHostGroup -ResourceGroupName $localBoxResourceGroupName) { $emptyGroupsRemoved++ }
             }
         }
     }
 
     if (-not $localBoxDeployment) {
-        throw "LocalBox capacity candidates exhausted for subscription $SubscriptionId. No resources were deleted or relocated. Retry after availability changes or arrange an approved fresh scope/migration. $($candidateFailures -join '; ')"
+        $cleanup = if ($emptyGroupsRemoved) {
+            "Resource groups left by capacity failures without any VM or Azure Local resources were deleted ($emptyGroupsRemoved); no VM or Azure Local resource was deleted or relocated."
+        } else { 'No resources were deleted or relocated.' }
+        throw "LocalBox capacity candidates exhausted for subscription $SubscriptionId. $cleanup Retry after availability changes or arrange an approved fresh scope/migration. $($candidateFailures -join '; ')"
     }
 }
 

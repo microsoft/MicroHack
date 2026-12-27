@@ -215,4 +215,8 @@ Describe 'Participant lab deployment' {
         }
         Test-Path "$root/labautomation/sovereign-lab.bicep" | Should -BeFalse
     }
+
+    It 'names the subscription deployment per location, so a lab user can return in another region' {
+        (Get-Content "$root/labautomation/deploy-lab.ps1" -Raw) | Should -Match '\$deploymentName = "lab-\$stableHash-\$effectiveLocation"'
+    }
 }

@@ -57,7 +57,9 @@ if($DeploymentType -eq 'subscription') {
 # global-event-deploy.ps1 deploys once and prepares for every participant.
 @{"HackboxCredential" = @{ name = "Resource Group Name"; value = $ResourceGroupName; note = "Your dedicated resource group (you have Owner)" }}
 
-$deploymentName = "lab-$stableHash"
+# Subscription deployments outlive the lab, and Azure pins a deployment name to its first location.
+# The platform reuses lab users and subscriptions across events, so the name includes the location.
+$deploymentName = "lab-$stableHash-$effectiveLocation"
 Write-Host "Assigning lab RBAC to participant $($AllowedEntraUserIds[0])..."
 Update-MhhToken | Out-Null
 $securityReaderScope = "/subscriptions/$SubscriptionId"

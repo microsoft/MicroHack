@@ -561,6 +561,38 @@ Describe 'Startup report monitor thresholds' {
         Mock Get-LocalBoxStartupReport { $null }
         Mock Get-ScheduledTask { @{ State = 'Ready' } }
         Mock Test-LocalBoxStartupActive { $false }
+        Mock Get-LocalBoxAzureLocalDeploymentState { 'Absent' }
+    }
+    It 'reports success when the guarded process exited but Azure Local deployed' {
+        Mock Get-LocalBoxStartupReport { @{ State = 'Running'; Phase = 'NestedDeployment' } }
+        Mock Start-Sleep { $clock.Now = $clock.Now.AddSeconds(120) }
+        Mock Get-LocalBoxAzureLocalDeploymentState { 'Succeeded' }
+        $report = Wait-LocalBoxStartupReport $id $subscription group 28800
+        $report.State | Should -Be 'Succeeded'
+        $report.Code | Should -Be 'AzureLocalDeployed'
+        Should -Invoke Get-LocalBoxAzureLocalDeploymentState -Times 1 -Exactly -ParameterFilter { $Subscription -eq $subscription -and $Group -eq 'group' }
+    }
+    It 'keeps waiting while the Azure Local deployment runs after the guarded process exited' {
+        $calls = @{ Count = 0 }
+        Mock Get-LocalBoxStartupReport { @{ State = 'Running'; Phase = 'NestedDeployment' } }
+        Mock Start-Sleep { $clock.Now = $clock.Now.AddSeconds(120) }
+        Mock Get-LocalBoxAzureLocalDeploymentState {
+            $calls.Count++
+            if ($calls.Count -lt 3) { 'Running' } else { 'Succeeded' }
+        }
+        (Wait-LocalBoxStartupReport $id $subscription group 28800).State | Should -Be 'Succeeded'
+        $calls.Count | Should -Be 3
+    }
+    It 'still fails an exited startup when ARM state is <ArmState>' -TestCases @(
+        @{ ArmState = 'Absent' }; @{ ArmState = 'Unknown' }
+    ) {
+        param($ArmState)
+        Mock Get-LocalBoxStartupReport { @{ State = 'Running'; Phase = 'NestedDeployment' } }
+        Mock Start-Sleep { $clock.Now = $clock.Now.AddSeconds(120) }
+        Mock Get-LocalBoxAzureLocalDeploymentState { $ArmState }
+        $report = Wait-LocalBoxStartupReport $id $subscription group 28800
+        $report.State | Should -Be 'Failed'
+        $report.Code | Should -Be 'StartupExited'
     }
     It 'fails at the one-hour missing-report threshold instead of waiting eight hours' {
         $report = Wait-LocalBoxStartupReport $id $subscription group 28800
@@ -835,5 +867,40 @@ Describe 'Startup lock and standalone monitor packaging' {
         $formatter.Count | Should -Be 1
         $formatter[0].Body.Extent.Text | Should -Be ('{' + "`n" + (Get-Command ConvertTo-LocalBoxDiagnosticText).Definition + "`n}")
         $ast.ParamBlock.Parameters.Name.VariablePath.UserPath | Should -Contain 'BootstrapId'
+    }
+}
+
+Describe 'Startup monitor Azure Local state probe' {
+    BeforeEach {
+        $arm = @{ Clusters = @(); Deployment = $null; ImdsFails = $false }
+        Mock Invoke-RestMethod {
+            if ($Uri -like 'http://169.254.169.254/*') {
+                if ($arm.ImdsFails) { throw 'IMDS unavailable' }
+                return @{ access_token = 'fixture-token' }
+            }
+            $Headers.Authorization | Should -Be 'Bearer fixture-token'
+            if ($Uri -like '*Microsoft.AzureStackHCI/clusters*') { return @{ value = $arm.Clusters } }
+            if ($Uri -like '*deployments/localcluster-deploy*') {
+                if (-not $arm.Deployment) { throw 'DeploymentNotFound' }
+                return @{ properties = @{ provisioningState = $arm.Deployment } }
+            }
+            throw "Unexpected request $Uri"
+        }
+    }
+    It 'treats a provisioned Azure Local cluster as deployed' {
+        $arm.Clusters = @(@{ properties = @{ provisioningState = 'Succeeded' } })
+        Get-LocalBoxAzureLocalDeploymentState -Subscription $subscription -Group group | Should -Be 'Succeeded'
+    }
+    It 'maps localcluster-deploy <State> to <Expected>' -TestCases @(
+        @{ State = 'Succeeded'; Expected = 'Succeeded' }; @{ State = 'Running'; Expected = 'Running' }
+        @{ State = 'Failed'; Expected = 'Absent' }; @{ State = $null; Expected = 'Absent' }
+    ) {
+        param($State, $Expected)
+        $arm.Deployment = $State
+        Get-LocalBoxAzureLocalDeploymentState -Subscription $subscription -Group group | Should -Be $Expected
+    }
+    It 'never reports success when the managed identity token is unavailable' {
+        $arm.ImdsFails = $true
+        Get-LocalBoxAzureLocalDeploymentState -Subscription $subscription -Group group | Should -Be 'Unknown'
     }
 }

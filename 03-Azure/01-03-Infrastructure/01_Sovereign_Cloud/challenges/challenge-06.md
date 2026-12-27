@@ -14,6 +14,8 @@ Before starting, return your Challenge 1 exercise policies to **DoNotEnforce**. 
 
 Hosted events share **one LocalBox across all subscriptions**. Find it using **Shared LocalBox Subscription ID** and **Shared LocalBox Resource Group ID** in the Console's Credentials tab. Your own VM still belongs in your assigned subscription/resource group; AKS proxy connections use the shared LocalBox subscription.
 
+In hosted events the shared LocalBox keeps building after the event opens. Start this challenge only when **Shared LocalBox Status** is **Ready**, or when the command in **Shared LocalBox Readiness Check** prints `Succeeded`. Until then, work on the other challenges.
+
 ### Explore and manage a VM
 
 * Explore the LocalBox hybrid infrastructure in the Azure Portal

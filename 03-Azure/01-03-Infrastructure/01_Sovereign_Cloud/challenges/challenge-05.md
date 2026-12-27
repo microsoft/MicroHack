@@ -8,12 +8,12 @@ VM node pool and verify the execution environment with a fresh MAA token.
 
 ## Actions
 
-- Connect to the provided AKS cluster shared with Challenge 7.
-- Validate its two Ubuntu AMD SEV-SNP nodes labelled `workload=confidential`.
+- Connect to the event's shared AKS cluster, where you have your own namespace.
+- Validate its Ubuntu AMD SEV-SNP nodes labelled `workload=confidential`.
 - Deploy the Azure Voting App to the confidential nodes.
-- Deploy the newer runtime attestation UI to the same node pool.
+- Deploy the runtime attestation UI to the same node pool. It is unprivileged and asks the facilitator's attestation agent on its own node for the token.
 - Verify pod placement and inspect the attestation claims.
-- Remove only Challenge 5 applications from `challenge-05`, retaining AKS and its pools for Challenge 7.
+- Remove only Challenge 5 applications from your namespace, retaining the shared cluster for Challenge 7.
 
 ## Success criteria
 

@@ -140,6 +140,18 @@ properties:
             Set-LocalBoxPackageConfiguration $path
             Get-Content $path -Raw | Should -Not -Match 'AzureDataStudio'
         }
+        It 'works when this script itself has CRLF line endings (Windows checkout) and upstream uses LF' {
+            [IO.File]::WriteAllText($path, ("$supported`n$retired`n").Replace("`r`n", "`n"))
+            $crlf = Join-Path ([IO.Path]::GetTempPath()) "localbox-startup-crlf-$([guid]::NewGuid().ToString('N')).ps1"
+            try {
+                $source = [IO.File]::ReadAllText("$PSScriptRoot/../../labautomation/localbox-startup.ps1").Replace("`r`n", "`n").Replace("`n", "`r`n")
+                [IO.File]::WriteAllText($crlf, $source)
+                . $crlf
+                Set-LocalBoxPackageConfiguration $path
+                Get-Content $path -Raw | Should -Not -Match 'AzureDataStudio'
+            }
+            finally { Remove-Item -LiteralPath $crlf -Force -ErrorAction SilentlyContinue }
+        }
         It 'rejects unexpected changes to the retired package block without modifying it' {
             (Get-Content $path -Raw).Replace('Install Microsoft Azure Data Studio', 'Unknown changed block') | Set-Content $path
             $before = Get-Content $path -Raw

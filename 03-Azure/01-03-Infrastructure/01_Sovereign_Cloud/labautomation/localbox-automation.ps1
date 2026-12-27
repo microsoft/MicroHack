@@ -284,11 +284,14 @@ function New-LocalBoxAutomationPackage {
     param(
         [string]$ResourceRoot = (Join-Path $PSScriptRoot '../resources'),
         [string]$Directory,
-        [string]$SourceManifestPath = (Join-Path $PSScriptRoot 'localbox-automation-source.json')
+        [string]$SourceManifestPath = (Join-Path $PSScriptRoot 'localbox-automation-source.json'),
+        [string]$LabRoot = $PSScriptRoot
     )
     $ErrorActionPreference = 'Stop'
     $files = @('prepare-localbox.ps1', 'invoke-localbox-automation.ps1', 'test-sovereign-cloud.ps1',
         'tests/localbox.health.tests.ps1', 'tests/sovereign-lab.health.tests.ps1')
+    # Host-owned helpers always ship with labautomation, so they are packaged from it rather than pinned.
+    $labFiles = @('localbox-validation-retry.ps1')
     $ownsDirectory = -not $Directory
     if ($ownsDirectory) { $Directory = Join-Path ([IO.Path]::GetTempPath()) "localbox-package-$([guid]::NewGuid())" }
     try {
@@ -322,6 +325,11 @@ function New-LocalBoxAutomationPackage {
             if ($sourceManifest -and $contents[$file] -ine $sourceManifest.files[$file]) {
                 throw "SHA256 mismatch for LocalBox guest source $file. No guest code was submitted."
             }
+        }
+        foreach ($file in $labFiles) {
+            $destination = Join-Path $package $file
+            Copy-Item -LiteralPath (Join-Path $LabRoot $file) -Destination $destination -ErrorAction Stop
+            $contents[$file] = (Get-FileHash -LiteralPath $destination -Algorithm SHA256 -ErrorAction Stop).Hash
         }
         $bytes = [Text.Encoding]::UTF8.GetBytes(($contents | ConvertTo-Json -Compress))
         $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
@@ -363,7 +371,14 @@ try {
     Remove-Item -LiteralPath $archivePath -Force
     $parametersPath = Join-Path $directory 'automation.json'
     [IO.File]::WriteAllText($parametersPath, [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__CONFIG__')))
-    & 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -NonInteractive -File "$directory\invoke-localbox-automation.ps1" -ParametersPath $parametersPath
+    $pwsh = 'C:\Program Files\PowerShell\7\pwsh.exe'
+    # The hosted pipeline can start while the upstream host bootstrap is still installing PowerShell 7.
+    $deadline = (Get-Date).AddHours(2)
+    while (-not (Test-Path -LiteralPath $pwsh -PathType Leaf)) {
+        if ((Get-Date) -gt $deadline) { throw 'PowerShell 7 did not appear on LocalBox-Client within two hours.' }
+        Start-Sleep -Seconds 60
+    }
+    & $pwsh -NoProfile -NonInteractive -File "$directory\invoke-localbox-automation.ps1" -ParametersPath $parametersPath
     exit $LASTEXITCODE
 } catch {
     Write-Error $_
@@ -525,6 +540,8 @@ function Write-LocalBoxAutomationFailureDiagnostics {
     $exitCode = if ($null -eq $InstanceView.exitCode) { 'not reported' } else { ConvertTo-LocalBoxDiagnosticText ([string]$InstanceView.exitCode) 40 }
     Write-Host "[LocalBox] Run: $RunId; execution: $(ConvertTo-LocalBoxDiagnosticText $InstanceView.executionState 80); exit code: $exitCode."
     if ($InstanceView.error) { Write-Host "[LocalBox] Execution error: $(ConvertTo-LocalBoxDiagnosticText $InstanceView.error)" }
+    try { Wait-LocalBoxBlobAccess -StorageAccountName $StorageAccountName -Container $Container }
+    catch { Write-Warning "[LocalBox] Private results are not readable yet: $(ConvertTo-LocalBoxDiagnosticText $_.Exception.Message 400)" }
     foreach ($name in @('status.json', 'upstream.xml', 'health.xml')) {
         $path = Join-Path $Directory $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
@@ -539,6 +556,257 @@ function Write-LocalBoxAutomationFailureDiagnostics {
     }
     Write-LocalBoxAutomationFailureReport -Directory $Directory -RunId $RunId -PackageHash $PackageHash -GroupId $GroupId `
         -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName
+}
+
+function Initialize-LocalBoxAutomationResults {
+    param([string]$SubscriptionId, [string]$ResourceGroupName, [string]$VmId)
+    $vm = Invoke-LocalBoxAutomationRequest -Path "$VmId`?api-version=2024-07-01"
+    $accounts = @(Invoke-LocalBoxAutomationAz @('storage', 'account', 'list', '--subscription', $SubscriptionId, '--resource-group', $ResourceGroupName) |
+        Where-Object { $_.name -match '^localbox[a-z0-9]+$' -and $_.name -notlike 'localboxdiag*' })
+    if ($accounts.Count -ne 1) { throw 'Expected exactly one LocalBox staging storage account for private automation results.' }
+    $account = $accounts[0]
+    $container = 'microhack-automation'
+    $containerId = "$($account.id)/blobServices/default/containers/$container"
+    Invoke-LocalBoxAutomationRequest -Path "$containerId`?api-version=2023-05-01" -Method PUT -Body @{ properties = @{ publicAccess = 'None' } } | Out-Null
+    Update-MhhToken | Out-Null
+    $token = Get-AzAccessToken -ResourceUrl 'https://management.azure.com/' -ErrorAction Stop
+    $jwt = if ($token.Token -is [securestring]) { [System.Net.NetworkCredential]::new('', $token.Token).Password } else { [string]$token.Token }
+    $payload = $jwt.Split('.')[1].Replace('-', '+').Replace('_', '/')
+    $payload = $payload.PadRight($payload.Length + (4 - $payload.Length % 4) % 4, '=')
+    $caller = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json).oid
+    $jwt = $null
+    foreach ($identity in @($caller, $vm.identity.principalId)) {
+        $id = [guid]::Empty
+        if (-not [guid]::TryParse([string]$identity, [ref]$id) -or $id -eq [guid]::Empty) { throw 'Unable to resolve automation identities for Blob RBAC.' }
+        Update-MhhToken | Out-Null
+        $grants = @(Get-AzRoleAssignment -ObjectId $identity -RoleDefinitionName 'Storage Blob Data Contributor' -Scope $containerId -ErrorAction Stop)
+        if (-not $grants.Count) {
+            New-AzRoleAssignment -ObjectId $identity -RoleDefinitionName 'Storage Blob Data Contributor' -Scope $containerId -ErrorAction Stop | Out-Null
+        }
+    }
+    @{ Vm = $vm; Account = $account; Container = $container }
+}
+
+function Wait-LocalBoxBlobAccess {
+    param(
+        [Parameter(Mandatory)][string]$StorageAccountName,
+        [Parameter(Mandatory)][string]$Container,
+        [ValidateRange(0, 3600)][int]$TimeoutSeconds = 900,
+        [ValidateRange(1, 300)][int]$PollSeconds = 20
+    )
+    # A new Storage Blob Data role can take several minutes to apply. Probe quietly and log once, not per attempt.
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $waiting = $false
+    do {
+        try {
+            Invoke-LocalBoxAutomationAz @('storage', 'blob', 'list', '--account-name', $StorageAccountName, '--container-name', $Container,
+                '--auth-mode', 'login', '--num-results', '1') -NoOutput
+            if ($waiting) { Write-Host '[LocalBox] Storage Blob Data access is now effective.' }
+            return
+        }
+        catch {
+            if ($_.Exception.Message -notmatch 'required permissions|AuthorizationPermissionMismatch|AuthorizationFailure|AuthorizationFailed|\b403\b') { throw }
+            if ([datetime]::UtcNow -ge $deadline) {
+                throw "Storage Blob Data access to $StorageAccountName/$Container did not become effective within $TimeoutSeconds seconds. The role assignment exists; check for deny assignments or storage network rules."
+            }
+            if (-not $waiting) {
+                Write-Host "[LocalBox] Waiting up to $TimeoutSeconds seconds for the Storage Blob Data Contributor role on $Container to take effect before reading results."
+                $waiting = $true
+            }
+            Start-Sleep -Seconds $PollSeconds
+        }
+    } while ($true)
+}
+
+function Get-LocalBoxRunCommandMetadata {
+    param($Command)
+    $metadata = @{}
+    foreach ($parameter in $Command.properties.parameters) { $metadata[$parameter.name] = $parameter.value }
+    $metadata
+}
+
+function Get-LocalBoxGuestCommandState {
+    param($Command)
+    $view = $Command.properties.instanceView
+    if ($Command.properties.provisioningState -in @('Failed', 'Canceled')) { return 'Failed' }
+    if ($Command.properties.provisioningState -in @('Creating', 'Updating') -or
+        $view.executionState -in @('Pending', 'Running', 'Unknown') -or -not $view.executionState) { return 'Active' }
+    if ($view.executionState -eq 'Succeeded' -and $null -ne $view.exitCode -and $view.exitCode -eq 0) { return 'Succeeded' }
+    'Failed'
+}
+
+function Start-LocalBoxHostedAutomation {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$SubscriptionId,
+        [Parameter(Mandatory)][string]$ResourceGroupName,
+        [Parameter(Mandatory)][guid]$AksAdminGroupObjectId,
+        [string]$ResourceRoot = (Join-Path $PSScriptRoot '../resources'),
+        [hashtable]$Package,
+        [int]$NestedTimeoutSeconds = 28800,
+        [int]$GuestTimeoutSeconds = 43200,
+        [ValidateRange(0, 3600)][int]$HandoffTimeoutSeconds = 900,
+        [ValidateRange(1, 3)][int]$MaxAttempts = 2
+    )
+    $ErrorActionPreference = 'Stop'
+    if ($AksAdminGroupObjectId -eq [guid]::Empty) { throw 'A nonempty event Entra group ID is required.' }
+    $commandName = 'sovereign-localbox-prepare'
+    $scope = "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName"
+    $vmId = "$scope/providers/Microsoft.Compute/virtualMachines/LocalBox-Client"
+    $commandPath = "$vmId/runCommands/$commandName"
+    $commandUri = "$commandPath`?api-version=2024-07-01"
+    $groupId = $AksAdminGroupObjectId.ToString()
+    $temporary = Join-Path ([IO.Path]::GetTempPath()) "localbox-automation-$([guid]::NewGuid())"
+    $evidence = @{ InstanceView = $null; ResultUri = $null; RunId = $null; Account = $null; Container = $null; PackageHash = $null }
+    New-Item -ItemType Directory -Path $temporary | Out-Null
+    $newLocalBoxHandoff = {
+        param([string]$State, [string]$RunId, [int]$Attempt)
+        @{
+            State = $State; RunId = $RunId; Attempt = $Attempt; ResultsUri = $evidence.ResultUri
+            StatusUri = "$($evidence.ResultUri)/status.json"; CommandName = $commandName; CommandPath = $commandPath
+        }
+    }
+    try {
+        if (-not $Package) { $Package = New-LocalBoxAutomationPackage -ResourceRoot $ResourceRoot -Directory $temporary }
+        $existing = Invoke-LocalBoxAutomationRequest -Path "$commandUri&`$expand=instanceView" -AllowNotFound
+        $results = Initialize-LocalBoxAutomationResults -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName -VmId $vmId
+        $evidence.Account = $results.Account
+        $evidence.Container = $results.Container
+        $base = "$($results.Account.primaryEndpoints.blob)$($results.Container)"
+        $attempt = 1
+        if ($existing) {
+            $metadata = Get-LocalBoxRunCommandMetadata $existing
+            $state = Get-LocalBoxGuestCommandState $existing
+            $existingRunId = [guid]::Empty
+            $validRun = [guid]::TryParse([string]$metadata.RunId, [ref]$existingRunId) -and $existingRunId -ne [guid]::Empty
+            $previousAttempt = 0
+            if (-not [int]::TryParse([string]$metadata.Attempt, [ref]$previousAttempt) -or $previousAttempt -lt 1) { $previousAttempt = 1 }
+            if ($state -eq 'Active') {
+                if ($metadata.PackageHash -ne $Package.Hash -or $metadata.GroupId -ne $groupId -or -not $validRun -or -not $metadata.StartedAfter) {
+                    throw 'An active LocalBox automation command belongs to different content or group. Inspect it before retrying; it was not replaced.'
+                }
+                $evidence.ResultUri = "$base/$($metadata.RunId)"
+                Write-Host "[LocalBox] Pipeline run $($metadata.RunId) (attempt $previousAttempt) is still running on LocalBox-Client; it was not resubmitted."
+                return (& $newLocalBoxHandoff 'Running' $metadata.RunId $previousAttempt)
+            }
+            if (-not $validRun) {
+                throw "The existing $commandName Run Command has no valid run metadata. Inspect it before retrying; it was not replaced."
+            }
+            $evidence.ResultUri = "$base/$($metadata.RunId)"
+            if ($state -eq 'Succeeded') {
+                $verified = $false
+                try {
+                    Wait-LocalBoxBlobAccess -StorageAccountName $results.Account.name -Container $results.Container
+                    Invoke-LocalBoxAutomationAz @('storage', 'blob', 'download', '--account-name', $results.Account.name, '--container-name', $results.Container,
+                        '--name', "$($metadata.RunId)/status.json", '--file', (Join-Path $temporary 'status.json'), '--auth-mode', 'login',
+                        '--overwrite', 'true', '--no-progress') -NoOutput
+                    $result = Get-Content -LiteralPath (Join-Path $temporary 'status.json') -Raw | ConvertFrom-Json -AsHashtable
+                    Assert-LocalBoxAutomationResult -Result $result -RunId $metadata.RunId -PackageHash $metadata.PackageHash -GroupId $metadata.GroupId `
+                        -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName
+                    $verified = $true
+                }
+                catch { Write-Warning "[LocalBox] The completed run could not be verified from its private results: $(ConvertTo-LocalBoxDiagnosticText $_.Exception.Message 400)" }
+                Write-Host "[LocalBox] Pipeline run $($metadata.RunId) already succeeded; it was not resubmitted."
+                $completedState = if ($verified) { 'Ready' } else { 'Completed' }
+                return (& $newLocalBoxHandoff $completedState $metadata.RunId $previousAttempt)
+            }
+            $view = $existing.properties.instanceView
+            Write-Host "[LocalBox] Previous pipeline run $($metadata.RunId) (attempt $previousAttempt of $MaxAttempts) ended as $(ConvertTo-LocalBoxDiagnosticText $view.executionState 80)."
+            try {
+                Write-LocalBoxAutomationFailureDiagnostics -Directory $temporary -StorageAccountName $results.Account.name -Container $results.Container `
+                    -RunId $metadata.RunId -PackageHash $metadata.PackageHash -GroupId $metadata.GroupId `
+                    -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName -InstanceView $view
+            }
+            catch { Write-Warning "[LocalBox] Failure diagnostics could not be completed: $(ConvertTo-LocalBoxDiagnosticText $_.Exception.Message 400)" }
+            if ($previousAttempt -ge $MaxAttempts) {
+                throw "The LocalBox pipeline failed on attempt $previousAttempt of $MaxAttempts. No further automatic resubmission is made. Fix the reported cause, then delete the $commandName Run Command on LocalBox-Client to allow a new attempt. Private results: $($evidence.ResultUri)"
+            }
+            $attempt = $previousAttempt + 1
+            Write-Warning "[LocalBox] Resubmitting the LocalBox pipeline once (attempt $attempt of $MaxAttempts). Completed preparation steps are reused."
+        }
+
+        :submission while ($true) {
+            $runId = [guid]::NewGuid().ToString()
+            $startedAfter = [datetime]::UtcNow.ToString('o')
+            $evidence.ResultUri = "$base/$runId"
+            $evidence.RunId = $runId
+            $evidence.PackageHash = $Package.Hash
+            $evidence.InstanceView = $null
+            $configuration = @{
+                RunId = $runId; PackageHash = $Package.Hash; SubscriptionId = $SubscriptionId
+                ResourceGroupName = $ResourceGroupName; AksAdminGroupObjectId = $groupId
+                StorageAccountName = $results.Account.name; Container = $results.Container
+                AzureLocalTimeoutSeconds = $NestedTimeoutSeconds
+            }
+            $source = New-LocalBoxGuestCommand -Configuration $configuration -Archive $Package.Archive
+            Invoke-LocalBoxAutomationRequest -Path $commandUri -Method PUT -Body @{
+                location = $results.Vm.location
+                properties = @{
+                    source = @{ script = $source }; asyncExecution = $true
+                    timeoutInSeconds = $NestedTimeoutSeconds + $GuestTimeoutSeconds
+                    parameters = @(
+                        @{ name = 'RunId'; value = $runId }, @{ name = 'PackageHash'; value = $Package.Hash }
+                        @{ name = 'GroupId'; value = $groupId }
+                        @{ name = 'StartedAfter'; value = $startedAfter }
+                        @{ name = 'Attempt'; value = [string]$attempt }
+                    )
+                }
+            } | Out-Null
+            Write-Host "[LocalBox] Submitted pipeline run $runId (attempt $attempt of $MaxAttempts). It waits for Azure Local, then prepares LocalBox and runs the health tests."
+            Write-Host "[LocalBox] Private results: $($evidence.ResultUri) (Entra authentication required)."
+            $deadline = [datetime]::UtcNow.AddSeconds($HandoffTimeoutSeconds)
+            $handoffState = 'Submitted'
+            do {
+                Update-MhhToken | Out-Null
+                $command = Invoke-LocalBoxAutomationRequest -Path "$commandUri&`$expand=instanceView"
+                if ($command.properties.provisioningState -in @('Failed', 'Canceled')) { throw "LocalBox Run Command provisioning failed. Inspect $commandPath." }
+                $view = $command.properties.instanceView
+                $reported = @($command.properties.parameters | Where-Object name -eq 'RunId')
+                if ($reported.Count -eq 1 -and $reported[0].value -eq $runId -and $view.startTime -and
+                    [datetimeoffset]$view.startTime -ge [datetimeoffset]$startedAfter) {
+                    if ($view.executionState -in @('Failed', 'Canceled', 'TimedOut') -or
+                        ($view.executionState -eq 'Succeeded' -and ($null -eq $view.exitCode -or $view.exitCode -ne 0))) {
+                        $evidence.InstanceView = $view
+                        if ($attempt -ge $MaxAttempts) {
+                            throw "The LocalBox pipeline failed right after submission on attempt $attempt of $MaxAttempts. Inspect $commandPath instanceView and $($evidence.ResultUri)."
+                        }
+                        Write-Warning "[LocalBox] Run $runId failed right after submission (attempt $attempt of $MaxAttempts); resubmitting once."
+                        try {
+                            Write-LocalBoxAutomationFailureDiagnostics -Directory $temporary -StorageAccountName $results.Account.name -Container $results.Container `
+                                -RunId $runId -PackageHash $Package.Hash -GroupId $groupId `
+                                -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName -InstanceView $view
+                        }
+                        catch { Write-Warning "[LocalBox] Failure diagnostics could not be completed: $(ConvertTo-LocalBoxDiagnosticText $_.Exception.Message 400)" }
+                        $attempt++
+                        continue submission
+                    }
+                    if ($view.executionState -in @('Running', 'Succeeded')) { $handoffState = 'Running'; break }
+                }
+                if ([datetime]::UtcNow -ge $deadline) {
+                    Write-Warning "[LocalBox] Run $runId has not reported Running within $HandoffTimeoutSeconds seconds. It stays queued on LocalBox-Client; check it with the readiness command."
+                    break
+                }
+                Start-Sleep -Seconds 30
+            } while ($true)
+            break
+        }
+        Write-Host "[LocalBox] Handoff complete: run $runId is $handoffState on LocalBox-Client and continues without this job."
+        & $newLocalBoxHandoff $handoffState $runId $attempt
+    }
+    catch {
+        $primaryFailure = $_
+        Write-Host '[LocalBox] Pipeline handoff: FAILED. LocalBox is NOT being prepared; Challenge 6 is not available.' -ForegroundColor Red
+        if ($evidence.InstanceView -and $evidence.ResultUri) {
+            try {
+                Write-LocalBoxAutomationFailureDiagnostics -Directory $temporary -StorageAccountName $evidence.Account.name -Container $evidence.Container `
+                    -RunId $evidence.RunId -PackageHash $evidence.PackageHash -GroupId $groupId `
+                    -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName -InstanceView $evidence.InstanceView
+            }
+            catch { Write-Warning "[LocalBox] Failure diagnostics could not be completed: $(ConvertTo-LocalBoxDiagnosticText $_.Exception.Message 400)" }
+        }
+        throw $primaryFailure
+    }
+    finally { Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction Stop }
 }
 
 function Invoke-LocalBoxHostedAutomation {
@@ -586,30 +854,10 @@ function Invoke-LocalBoxHostedAutomation {
         else {
             Wait-LocalBoxNestedDeployment -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName -TimeoutSeconds $NestedTimeoutSeconds
         }
-        $vm = Invoke-LocalBoxAutomationRequest -Path "$vmId`?api-version=2024-07-01"
-        $accounts = @(Invoke-LocalBoxAutomationAz @('storage', 'account', 'list', '--subscription', $SubscriptionId, '--resource-group', $ResourceGroupName) |
-            Where-Object { $_.name -match '^localbox[a-z0-9]+$' -and $_.name -notlike 'localboxdiag*' })
-        if ($accounts.Count -ne 1) { throw 'Expected exactly one LocalBox staging storage account for private automation results.' }
-        $account = $accounts[0]
-        $container = 'microhack-automation'
-        $containerId = "$($account.id)/blobServices/default/containers/$container"
-        Invoke-LocalBoxAutomationRequest -Path "$containerId`?api-version=2023-05-01" -Method PUT -Body @{ properties = @{ publicAccess = 'None' } } | Out-Null
-        Update-MhhToken | Out-Null
-        $token = Get-AzAccessToken -ResourceUrl 'https://management.azure.com/' -ErrorAction Stop
-        $jwt = if ($token.Token -is [securestring]) { [System.Net.NetworkCredential]::new('', $token.Token).Password } else { [string]$token.Token }
-        $payload = $jwt.Split('.')[1].Replace('-', '+').Replace('_', '/')
-        $payload = $payload.PadRight($payload.Length + (4 - $payload.Length % 4) % 4, '=')
-        $caller = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json).oid
-        $jwt = $null
-        foreach ($identity in @($caller, $vm.identity.principalId)) {
-            $id = [guid]::Empty
-            if (-not [guid]::TryParse([string]$identity, [ref]$id) -or $id -eq [guid]::Empty) { throw 'Unable to resolve automation identities for Blob RBAC.' }
-            Update-MhhToken | Out-Null
-            $grants = @(Get-AzRoleAssignment -ObjectId $identity -RoleDefinitionName 'Storage Blob Data Contributor' -Scope $containerId -ErrorAction Stop)
-            if (-not $grants.Count) {
-                New-AzRoleAssignment -ObjectId $identity -RoleDefinitionName 'Storage Blob Data Contributor' -Scope $containerId -ErrorAction Stop | Out-Null
-            }
-        }
+        $results = Initialize-LocalBoxAutomationResults -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName -VmId $vmId
+        $vm = $results.Vm
+        $account = $results.Account
+        $container = $results.Container
         $resultUri = "$($account.primaryEndpoints.blob)$container/$runId"
         Write-Host "Private LocalBox automation results: $resultUri (Entra authentication required)."
         if (-not $active) {
@@ -653,6 +901,7 @@ function Invoke-LocalBoxHostedAutomation {
             }
             @{ Ready = $false; Detail = "$($state.executionState); results: $resultUri" }
         } | Out-Null
+        Wait-LocalBoxBlobAccess -StorageAccountName $account.name -Container $container
         foreach ($name in @('status.json', 'health.json', 'health.xml', 'upstream.xml')) {
             Invoke-LocalBoxAutomationAz @('storage', 'blob', 'download', '--account-name', $account.name, '--container-name', $container,
                 '--name', "$runId/$name", '--file', (Join-Path $temporary $name), '--auth-mode', 'login', '--overwrite', 'true',

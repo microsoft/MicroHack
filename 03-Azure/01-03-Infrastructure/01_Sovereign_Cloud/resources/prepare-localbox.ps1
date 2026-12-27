@@ -23,9 +23,13 @@ ranges and known reservations are validated; live DHCP leases are not inspected.
 New image imports resolve latest from this cluster's Edge Marketplace catalog,
 not the Azure Compute catalog; existing working images are reused unchanged.
 Dot-source this file to load its functions without running provisioning.
-Fresh AKS creation runs asynchronously while the VM image imports. Both must
-succeed before reference VM creation. Use SequentialProvisioning for serial
-execution; existing AKS deployments retain verification-before-image ordering.
+AKS creation and the VM image import run one after the other by default (AKS,
+proxy access and MetalLB first, then the image), because both load the same
+nested cluster and an overlapped import failed with transient MOC download
+errors. OverlapProvisioning restores the earlier overlap of asynchronous AKS
+creation with the image import. SequentialProvisioning is accepted for
+compatibility and is now the default. A failed image import is deleted and
+retried up to twice within the same run.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -36,6 +40,7 @@ param(
     [string]$KubernetesRuntimeObjectId,
     [switch]$SkipAks,
     [switch]$SequentialProvisioning,
+    [switch]$OverlapProvisioning,
     [switch]$IncludeReferenceVm = $true,
     [pscredential]$ReferenceVmCredential,
     [pscredential]$NodeCredential,
@@ -651,6 +656,30 @@ function Sync-LocalBoxImage {
     Sync-LocalBoxResource -Id $Id -Expected $createExpected -CreateArguments ($CreateArguments + @('--version', $version)) -TimeoutSeconds $TimeoutSeconds -WhatIf:$WhatIfPreference
 }
 
+function Invoke-LocalBoxImageImport {
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][hashtable]$Parameters,
+        [ValidateRange(1, 5)][int]$Attempts = 3,
+        [ValidateRange(0, 3600)][int]$RetryDelaySeconds = 300
+    )
+    # A transient MOC download error leaves the image Failed. Sync-LocalBoxImage deletes and reimports a Failed
+    # image, so retrying here recovers within the same run instead of waiting for a later rerun.
+    for ($attempt = 1; ; $attempt++) {
+        try { return Sync-LocalBoxImage @Parameters -WhatIf:$WhatIfPreference }
+        catch {
+            $failure = $_
+            if ($attempt -ge $Attempts -or $WhatIfPreference) { throw }
+            $state = $null
+            try { $state = (Get-LocalBoxResource $Parameters.Id).properties.provisioningState } catch { throw $failure }
+            if ($state -ne 'Failed') { throw $failure }
+            $delay = $RetryDelaySeconds * $attempt
+            Write-Warning "VM image import attempt $attempt/$Attempts failed: $($failure.Exception.Message) The image is Failed; deleting it and importing again in $delay seconds."
+            Start-Sleep -Seconds $delay
+        }
+    }
+}
+
 function Get-LocalBoxMetalLbPlan {
     param([Parameter(Mandatory)][hashtable]$Configuration, [Parameter(Mandatory)][string]$ClusterId)
     if ($ClusterId -notmatch '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.Kubernetes/connectedClusters/[^/]+$') {
@@ -1213,9 +1242,12 @@ function Invoke-LocalBoxPreparation {
         }
         if ($Settings.ImageVersion -ne 'latest') { $imageExpected.properties.version = @{ name = $Settings.ImageVersion } }
         Write-Host "Preparing VM image $($Settings.ImageName) at $([datetime]::UtcNow.ToString('o')); download can take several hours..."
-        $image = Sync-LocalBoxImage -Id $imageId -Expected $imageExpected -ClusterId $cluster[0].id -TimeoutSeconds $timeout -CreateArguments (@('stack-hci-vm', 'image', 'create') + $common + @(
-            '--name', $Settings.ImageName, '--os-type', 'Windows', '--publisher', 'microsoftwindowsserver', '--offer', 'windowsserver',
-            '--sku', '2025-datacenter-azure-edition-smalldisk', '--storage-path-id', $storageId))
+        $image = Invoke-LocalBoxImageImport -WhatIf:$WhatIfPreference -Parameters @{
+            Id = $imageId; Expected = $imageExpected; ClusterId = $cluster[0].id; TimeoutSeconds = $timeout
+            CreateArguments = (@('stack-hci-vm', 'image', 'create') + $common + @(
+                '--name', $Settings.ImageName, '--os-type', 'Windows', '--publisher', 'microsoftwindowsserver', '--offer', 'windowsserver',
+                '--sku', '2025-datacenter-azure-edition-smalldisk', '--storage-path-id', $storageId))
+        }
         if ($aksVerificationPending) {
             Write-Host "VM image import completed at $([datetime]::UtcNow.ToString('o')); joining AKS provisioning and verifying Arc connectivity and MetalLB."
             Complete-LocalBoxAksPreparation @aksCompletion -WhatIf:$WhatIfPreference
@@ -1267,7 +1299,7 @@ if ($MyInvocation.InvocationName -ne '.') {
     $settings = @{
         SubscriptionId = $SubscriptionId; ResourceGroupName = $ResourceGroupName; ConfigPath = $ConfigPath
         AksAdminGroupObjectId = $AksAdminGroupObjectId; KubernetesRuntimeObjectId = $KubernetesRuntimeObjectId
-        SkipAks = [bool]$SkipAks; SequentialProvisioning = [bool]$SequentialProvisioning
+        SkipAks = [bool]$SkipAks; SequentialProvisioning = -not $OverlapProvisioning -or [bool]$SequentialProvisioning
         NodeCredential = $NodeCredential; VmSwitchName = $VmSwitchName
         IncludeReferenceVm = [bool]$IncludeReferenceVm; ReferenceVmCredential = $ReferenceVmCredential
         ImageName = $ImageName; ImageVersion = $ImageVersion; VmPoolStart = $VmPoolStart; VmPoolEnd = $VmPoolEnd

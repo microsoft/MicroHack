@@ -31,6 +31,9 @@ Use your [Sovereign Cloud Codespace](https://github.com/microsoft/MicroHack/blob
 > [!NOTE]
 > For hosted events, [Console automation](../../resources/hosted-events/readme.md#complete-localbox-preparation) deploys and prepares shared LocalBox infrastructure, including AKS, proxy permissions, MetalLB, the VM image and a reference VM, then verifies infrastructure health. The facilitator verifies actual participant access and Defender cloud reporting. You do not log into LocalBox-Client or run preparation; you still create your own Windows VM and deploy the challenge workloads. For a personal subscription, follow [manual setup](../../resources/manual-setup/readme.md) and [LocalBox preparation](../../resources/localbox/readme.md); an authorized owner must enable Defender for Servers and review its charges. Students in hosted labs should not change subscription-level Defender plans.
 
+> [!IMPORTANT]
+> In hosted events the event opens before LocalBox is ready: the Azure Local build, preparation and health tests continue on LocalBox-Client for several hours (see [LocalBox readiness](../../resources/hosted-events/readme.md#localbox-readiness-for-challenge-6)). Start this challenge only when the Console credential **Shared LocalBox Status** is **Ready**, or when the command in **Shared LocalBox Readiness Check** prints `Succeeded`. `Running` means preparation is still in progress; `Failed` means ask the facilitator. Challenges 1 to 5 and 7 do not depend on LocalBox.
+
 ---
 
 ## Lab Environment Architecture

@@ -297,6 +297,261 @@ function Invoke-LocalBoxAutomationRoutedHealth {
     }
 }
 
+function New-LocalBoxAutomationTerminalError {
+    param([string]$Message)
+    $exception = [InvalidOperationException]::new($Message)
+    $exception.Data['LocalBoxTerminal'] = $true
+    $exception
+}
+
+function Test-LocalBoxAutomationStartupActive {
+    param([string]$Name = 'Global\MicroHackLocalBoxStartup')
+    $mutex = $null
+    if (-not [Threading.Mutex]::TryOpenExisting($Name, [ref]$mutex)) { return $false }
+    $acquired = $false
+    try {
+        try { $acquired = $mutex.WaitOne(0) }
+        catch [Threading.AbandonedMutexException] { $acquired = $true }
+        return -not $acquired
+    }
+    finally {
+        if ($acquired) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+    }
+}
+
+function Read-LocalBoxAutomationStartupState {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    # The startup guard replaces this file atomically, but a read can still race a first write; retry next poll.
+    try { Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -ErrorAction Stop }
+    catch { return }
+}
+
+function Test-LocalBoxAutomationDownloadTimeout {
+    param($ErrorDetail)
+    if (-not $ErrorDetail) { return $false }
+    if ($ErrorDetail.details) {
+        foreach ($child in $ErrorDetail.details) {
+            if (-not (Test-LocalBoxAutomationDownloadTimeout $child)) { return $false }
+        }
+        return $true
+    }
+    return $ErrorDetail.code -eq 'UpdateDeploymentSettingsDataFailed' -and
+        $ErrorDetail.message -match 'Name=Download content for deployment' -and
+        $ErrorDetail.message -match 'Exception=Timeout of 7200 seconds reached for interface'
+}
+
+function Invoke-LocalBoxAutomationValidationRetryProcess {
+    param([string]$ScriptPath, [string]$SubscriptionId, [string]$ResourceGroupName, [string]$CorrelationId)
+    & "$PSHOME/pwsh.exe" -NoProfile -NonInteractive -File $ScriptPath -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName `
+        -OriginalValidationCorrelationId $CorrelationId -StartedAfter ([datetime]::UtcNow.ToString('o')) -RecoveryVersion 1
+    if ($LASTEXITCODE -ne 0) {
+        throw (New-LocalBoxAutomationTerminalError 'The automatic Azure Local validation retry failed. No further retry is made; inspect localcluster-validate and its deployment operations.')
+    }
+}
+
+function Invoke-LocalBoxAutomationValidationRecovery {
+    param([string]$SubscriptionId, [string]$ResourceGroupName, $Validation, [string]$RetryMarkerPath, [string]$RetryScriptPath)
+    if (Test-Path -LiteralPath $RetryMarkerPath) {
+        throw (New-LocalBoxAutomationTerminalError 'Azure Local validation localcluster-validate failed again after its one automatic retry. Inspect its deployment operations.')
+    }
+    $operations = @(Invoke-LocalBoxAz @('deployment', 'operation', 'group', 'list', '--subscription', $SubscriptionId,
+        '--resource-group', $ResourceGroupName, '--name', 'localcluster-validate'))
+    $failed = @($operations | Where-Object { $_.properties.provisioningState -eq 'Failed' })
+    if ($failed.Count -ne 1 -or $failed[0].properties.targetResource.resourceType -ine 'Microsoft.AzureStackHCI/clusters/deploymentSettings') {
+        throw (New-LocalBoxAutomationTerminalError 'Azure Local validation localcluster-validate failed outside the recognized content-download operation. Manual investigation is required.')
+    }
+    $status = $failed[0].properties.statusMessage
+    if ($status -is [string]) {
+        try { $status = $status | ConvertFrom-Json -AsHashtable -ErrorAction Stop }
+        catch { throw (New-LocalBoxAutomationTerminalError 'Unable to parse the Azure Local validation failure; automatic retry is not safe.') }
+    }
+    if (-not (Test-LocalBoxAutomationDownloadTimeout $status.error)) {
+        throw (New-LocalBoxAutomationTerminalError 'Azure Local validation localcluster-validate failed with a non-retryable error. Inspect its deployment operations.')
+    }
+    $correlation = [guid]::Empty
+    if (-not [guid]::TryParse([string]$Validation.properties.correlationId, [ref]$correlation) -or $correlation -eq [guid]::Empty) {
+        throw (New-LocalBoxAutomationTerminalError 'Cannot correlate the failed Azure Local validation; automatic retry was not started.')
+    }
+    if (-not (Test-Path -LiteralPath $RetryScriptPath -PathType Leaf)) {
+        throw (New-LocalBoxAutomationTerminalError 'The validation retry helper is missing from the automation package; automatic retry was not started.')
+    }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $RetryMarkerPath) -Force | Out-Null
+    # Record before retrying so a restarted run can never start a second retry.
+    New-Item -ItemType File -Path $RetryMarkerPath -ErrorAction Stop -Value (@{
+        CorrelationId = $correlation.ToString(); StartedAt = [datetime]::UtcNow.ToString('o')
+    } | ConvertTo-Json) | Out-Null
+    Write-Warning 'Azure Local validation hit the 7200-second content-download timeout. Running automatic validation retry 1/1.'
+    Invoke-LocalBoxAutomationValidationRetryProcess -ScriptPath $RetryScriptPath -SubscriptionId $SubscriptionId `
+        -ResourceGroupName $ResourceGroupName -CorrelationId $correlation.ToString()
+    @{ Ready = $false; Detail = 'Automatic validation retry 1/1 passed and submitted the Azure Local deployment.' }
+}
+
+function Get-LocalBoxAzureLocalResourceReadiness {
+    param([string]$SubscriptionId, [string]$ResourceGroupName)
+    $resources = @(Invoke-LocalBoxAz @('resource', 'list', '--subscription', $SubscriptionId, '--resource-group', $ResourceGroupName))
+    foreach ($type in @('Microsoft.AzureStackHCI/clusters', 'Microsoft.ResourceConnector/appliances', 'Microsoft.ExtendedLocation/customLocations')) {
+        $matching = @($resources | Where-Object type -ieq $type)
+        if ($matching.Count -gt 1) { throw (New-LocalBoxAutomationTerminalError "Expected one $type in the shared LocalBox scope.") }
+        if ($matching.Count -eq 0) { return @{ Ready = $false; Detail = "Waiting for $type." } }
+        $resource = Get-LocalBoxResource $matching[0].id
+        if ($resource.properties.provisioningState -in @('Failed', 'Canceled')) {
+            throw (New-LocalBoxAutomationTerminalError "$($matching[0].id) is $($resource.properties.provisioningState).")
+        }
+        if ($resource.properties.provisioningState -ne 'Succeeded') { return @{ Ready = $false; Detail = "Waiting for $type provisioning." } }
+        if ($type -eq 'Microsoft.AzureStackHCI/clusters' -and $resource.properties.connectivityStatus -ne 'Connected') {
+            return @{ Ready = $false; Detail = 'Waiting for Azure Local connectivity.' }
+        }
+        if ($type -eq 'Microsoft.ResourceConnector/appliances' -and $resource.properties.status -ne 'Running') {
+            return @{ Ready = $false; Detail = 'Waiting for Arc Resource Bridge.' }
+        }
+        if ($type -eq 'Microsoft.ExtendedLocation/customLocations') {
+            $extensions = @($resource.properties.clusterExtensionIds | Where-Object { $_ -match '/hybridaksextension$' })
+            if ($extensions.Count -ne 1) { return @{ Ready = $false; Detail = 'Waiting for hybridaksextension association.' } }
+            $extension = Get-LocalBoxResource $extensions[0]
+            if ($extension.properties.provisioningState -in @('Failed', 'Canceled')) { throw (New-LocalBoxAutomationTerminalError 'hybridaksextension provisioning failed.') }
+            if ($extension.properties.provisioningState -ne 'Succeeded') { return @{ Ready = $false; Detail = 'Waiting for hybridaksextension.' } }
+        }
+    }
+    @{ Ready = $true; Detail = 'Azure Local is deployed and connected; Arc Resource Bridge, custom location and hybridaksextension are ready.' }
+}
+
+function Get-LocalBoxAzureLocalProgress {
+    param(
+        [string]$SubscriptionId, [string]$ResourceGroupName, [hashtable]$Tracking,
+        [string]$StartupStatePath = 'C:\LocalBox\SovereignStartup\state.json',
+        [string]$RetryMarkerPath = 'C:\LocalBox\MicroHackAutomation\validation-retry.json',
+        [string]$RetryScriptPath,
+        [int]$StartupGraceSeconds = 7200, [int]$ExitGraceSeconds = 900
+    )
+    $scope = @('--subscription', $SubscriptionId, '--resource-group', $ResourceGroupName)
+    $deployments = @(Invoke-LocalBoxAz (@('deployment', 'group', 'list') + $scope))
+    $cluster = @($deployments | Where-Object name -eq 'localcluster-deploy')
+    $validation = @($deployments | Where-Object name -eq 'localcluster-validate')
+    if ($cluster.Count -gt 1 -or $validation.Count -gt 1) {
+        throw (New-LocalBoxAutomationTerminalError 'Ambiguous Azure Local deployment records; inspect localcluster-validate and localcluster-deploy.')
+    }
+    if ($cluster.Count) {
+        $state = $cluster[0].properties.provisioningState
+        if ($state -in @('Failed', 'Canceled')) {
+            throw (New-LocalBoxAutomationTerminalError "Azure Local deployment localcluster-deploy ended as $state. Inspect its deployment operations and the LocalBox logs on LocalBox-Client.")
+        }
+        if ($state -ne 'Succeeded') { return @{ Ready = $false; Detail = "Azure Local deployment localcluster-deploy is $state." } }
+        return Get-LocalBoxAzureLocalResourceReadiness -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName
+    }
+    if ($validation.Count) {
+        $state = $validation[0].properties.provisioningState
+        if ($state -eq 'Canceled') { throw (New-LocalBoxAutomationTerminalError 'Azure Local validation localcluster-validate was canceled.') }
+        if ($state -eq 'Failed') {
+            return Invoke-LocalBoxAutomationValidationRecovery -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName `
+                -Validation $validation[0] -RetryMarkerPath $RetryMarkerPath -RetryScriptPath $RetryScriptPath
+        }
+        return @{ Ready = $false; Detail = "Azure Local validation localcluster-validate is $state." }
+    }
+    # No Azure Local records yet: the upstream startup on this VM is still building the nested cluster.
+    $startup = Read-LocalBoxAutomationStartupState -Path $StartupStatePath
+    $now = [datetime]::UtcNow
+    if (-not $startup) {
+        if (($now - $Tracking.StartedAt).TotalSeconds -ge $StartupGraceSeconds) {
+            throw (New-LocalBoxAutomationTerminalError "No LocalBox startup report appeared within $StartupGraceSeconds seconds and no Azure Local deployment exists. Inspect the WinGetLogonScript and LocalBoxLogonScript scheduled tasks on LocalBox-Client.")
+        }
+        return @{ Ready = $false; Detail = 'Waiting for the upstream LocalBox startup to begin.' }
+    }
+    $message = [string]$startup.Message
+    if ($message.Length -gt 600) { $message = $message.Substring(0, 600) }
+    if ($startup.State -eq 'Failed') {
+        throw (New-LocalBoxAutomationTerminalError "Upstream LocalBox startup failed during $($startup.Phase) [$($startup.Code)]: $message")
+    }
+    if (Test-LocalBoxAutomationStartupActive) { $Tracking.StartupExitedAt = $null }
+    elseif (-not $Tracking.StartupExitedAt) { $Tracking.StartupExitedAt = $now }
+    elseif (($now - $Tracking.StartupExitedAt).TotalSeconds -ge $ExitGraceSeconds) {
+        throw (New-LocalBoxAutomationTerminalError "The upstream LocalBox startup stopped (last phase $($startup.Phase)) without starting the Azure Local deployment. Inspect LocalBoxLogonScript.log and New-LocalBoxCluster.log on LocalBox-Client.")
+    }
+    @{ Ready = $false; Detail = "Upstream LocalBox startup phase $($startup.Phase): $message" }
+}
+
+function Wait-LocalBoxAzureLocalReady {
+    param(
+        [Parameter(Mandatory)][string]$SubscriptionId, [Parameter(Mandatory)][string]$ResourceGroupName,
+        [ValidateRange(0, 172800)][int]$TimeoutSeconds = 28800, [ValidateRange(1, 3600)][int]$PollSeconds = 60,
+        [ValidateRange(1, 100)][int]$MaxTransientErrors = 10,
+        [hashtable]$ProbeParameters = @{}, [scriptblock]$OnProgress
+    )
+    $tracking = @{ StartedAt = [datetime]::UtcNow; StartupExitedAt = $null }
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $lastDetail = $null
+    $errors = 0
+    do {
+        try {
+            $progress = Get-LocalBoxAzureLocalProgress -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName -Tracking $tracking @ProbeParameters
+            $errors = 0
+        }
+        catch {
+            if ($_.Exception.Data['LocalBoxTerminal']) { throw }
+            $errors++
+            $reason = ($_.Exception.Message -replace '\s+', ' ').Trim()
+            if ($reason.Length -gt 300) { $reason = $reason.Substring(0, 300) + '...' }
+            if ($errors -ge $MaxTransientErrors) { throw "Azure Local readiness checks failed $errors times in a row. Last error: $reason" }
+            $progress = @{ Ready = $false; Detail = "Readiness check failed ($errors/$MaxTransientErrors), retrying: $reason" }
+        }
+        if ($progress.Ready -or $progress.Detail -ne $lastDetail) {
+            Write-Host "Azure Local: $($progress.Detail)"
+            $lastDetail = $progress.Detail
+            if ($OnProgress) {
+                try { & $OnProgress $progress.Detail }
+                catch { Write-Warning "Could not publish Azure Local progress: $($_.Exception.Message)" }
+            }
+        }
+        if ($progress.Ready) { return }
+        if ([datetime]::UtcNow -ge $deadline) {
+            throw "Azure Local did not become ready within $TimeoutSeconds seconds. Last state: $($progress.Detail)"
+        }
+        Start-Sleep -Seconds $PollSeconds
+    } while ($true)
+}
+
+function Get-LocalBoxAutomationMachineVariable {
+    param([string]$Name)
+    [Environment]::GetEnvironmentVariable($Name, 'Machine')
+}
+
+function Wait-LocalBoxAutomationPrerequisites {
+    param(
+        [ValidateRange(0, 86400)][int]$TimeoutSeconds = 10800, [ValidateRange(1, 3600)][int]$PollSeconds = 60,
+        [string]$StartupStatePath = 'C:\LocalBox\SovereignStartup\state.json'
+    )
+    # Hosted runs start right after the host VM deploys, before the upstream logon scripts install Azure CLI.
+    $deadline = [datetime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $logged = $false
+    do {
+        $missing = @(foreach ($name in @('subscriptionId', 'resourceGroup', 'tenantId', 'autoDeployClusterResource', 'LocalBoxConfigFile', 'LocalBoxDir')) {
+            if (-not (Get-LocalBoxAutomationMachineVariable $name)) { $name }
+        })
+        $env:PATH = (@($env:PATH -split [IO.Path]::PathSeparator) + @([string](Get-LocalBoxAutomationMachineVariable 'PATH') -split [IO.Path]::PathSeparator) |
+            Where-Object { $_ } | Select-Object -Unique) -join [IO.Path]::PathSeparator
+        foreach ($command in @('az', 'Get-VM')) {
+            if (-not (Get-Command $command -ErrorAction SilentlyContinue)) { $missing += $command }
+        }
+        if (-not $missing.Count) {
+            if ($logged) { Write-Host 'LocalBox-Client prerequisites are available.' }
+            return
+        }
+        $startup = Read-LocalBoxAutomationStartupState -Path $StartupStatePath
+        if ($startup -and $startup.State -eq 'Failed') {
+            throw "Upstream LocalBox startup failed during $($startup.Phase) [$($startup.Code)]: $([string]$startup.Message)"
+        }
+        if ([datetime]::UtcNow -ge $deadline) {
+            throw "LocalBox-Client prerequisites are still missing after $TimeoutSeconds seconds: $($missing -join ', '). Inspect the Bootstrap and WinGetLogonScript logs on LocalBox-Client."
+        }
+        if (-not $logged) {
+            Write-Host "Waiting for the upstream LocalBox startup to install prerequisites: $($missing -join ', ')."
+            $logged = $true
+        }
+        Start-Sleep -Seconds $PollSeconds
+    } while ($true)
+}
+
 function Invoke-LocalBoxGuestAutomation {
     param([hashtable]$Configuration, [string]$Directory, [string]$ResourceRoot, [string]$InputPath,
         [string]$ManifestPath = 'C:\LocalBox\sovereign-localbox.json')
@@ -320,6 +575,7 @@ function Invoke-LocalBoxGuestAutomation {
         if (-not $locked) { throw 'Another hosted LocalBox automation is running.' }
         Start-Transcript -LiteralPath "$Directory/automation.log" -Force | Out-Null
         $transcribing = $true
+        if ($Configuration.AzureLocalTimeoutSeconds) { Wait-LocalBoxAutomationPrerequisites }
         Initialize-LocalBoxAutomationEnvironment
         if ($Configuration.SubscriptionId -ine $env:subscriptionId -or $Configuration.ResourceGroupName -ine $env:resourceGroup) {
             throw 'Automation scope does not match the LocalBox machine environment.'
@@ -338,6 +594,23 @@ function Invoke-LocalBoxGuestAutomation {
         Wait-SovereignCheck -TimeoutSeconds 600 -Check {
             Invoke-LocalBoxAz @('storage', 'blob', 'list', '--account-name', $Configuration.StorageAccountName,
                 '--container-name', $Configuration.Container, '--auth-mode', 'login', '--num-results', '1') | Out-Null
+            Write-LocalBoxAutomationStatus $Configuration $Directory $status
+        }
+        if ($Configuration.AzureLocalTimeoutSeconds) {
+            # Hosted runs start right after the host VM deploys; wait here for the in-VM Azure Local build.
+            $status.Phase = 'AzureLocalDeployment'
+            $status.Detail = 'Waiting for the Azure Local cluster deployment.'
+            Write-LocalBoxAutomationStatus $Configuration $Directory $status
+            Wait-LocalBoxAzureLocalReady -SubscriptionId $Configuration.SubscriptionId -ResourceGroupName $Configuration.ResourceGroupName `
+                -TimeoutSeconds ([int]$Configuration.AzureLocalTimeoutSeconds) `
+                -ProbeParameters @{ RetryScriptPath = (Join-Path $ResourceRoot 'localbox-validation-retry.ps1') } -OnProgress {
+                    param($Detail)
+                    $status.Detail = $Detail
+                    $status.UpdatedAt = [datetime]::UtcNow.ToString('o')
+                    Write-LocalBoxAutomationStatus $Configuration $Directory $status
+                }
+            $status.Remove('Detail')
+            $status.Phase = 'Preparation'
             Write-LocalBoxAutomationStatus $Configuration $Directory $status
         }
         & "$ResourceRoot/prepare-localbox.ps1" -SubscriptionId $Configuration.SubscriptionId -ResourceGroupName $Configuration.ResourceGroupName `

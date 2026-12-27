@@ -4,6 +4,7 @@ trap 'status=$?; echo "ERROR: Sovereign Cloud devcontainer setup failed at line 
 
 readonly KUBECTL_VERSION="v1.36.3"
 readonly HELM_VERSION="v3.21.4"
+readonly KUBELOGIN_VERSION="v0.2.22"
 readonly RADIUS_VERSION="v0.60.0"
 readonly YQ_VERSION="v4.53.4"
 readonly BICEP_VERSION="v0.46.1"
@@ -135,6 +136,22 @@ install -m 0755 \
   "$HOME/.local/bin/helm"
 rm -rf "$HELM_TEMPORARY_DIRECTORY"
 
+# kubelogin: the shared Sovereign Cloud cluster accepts Microsoft Entra ID sign-in only
+KUBELOGIN_TEMPORARY_DIRECTORY="$(mktemp -d)"
+retry 3 curl --fail --location --silent --show-error \
+  "https://github.com/Azure/kubelogin/releases/download/${KUBELOGIN_VERSION}/kubelogin-linux-${ARCH}.zip" \
+  --output "$KUBELOGIN_TEMPORARY_DIRECTORY/kubelogin.zip"
+KUBELOGIN_CHECKSUM="$(retry 3 curl --fail --location --silent --show-error \
+  "https://github.com/Azure/kubelogin/releases/download/${KUBELOGIN_VERSION}/kubelogin-linux-${ARCH}.zip.sha256" |
+  awk '{ print $1 }')"
+printf '%s  %s\n' "$KUBELOGIN_CHECKSUM" "$KUBELOGIN_TEMPORARY_DIRECTORY/kubelogin.zip" |
+  sha256sum --check
+python3 -m zipfile -e "$KUBELOGIN_TEMPORARY_DIRECTORY/kubelogin.zip" "$KUBELOGIN_TEMPORARY_DIRECTORY"
+install -m 0755 \
+  "$KUBELOGIN_TEMPORARY_DIRECTORY/bin/linux_${ARCH}/kubelogin" \
+  "$HOME/.local/bin/kubelogin"
+rm -rf "$KUBELOGIN_TEMPORARY_DIRECTORY"
+
 # Radius CLI (rad)
 retry 3 curl --fail --location --silent --show-error \
   "https://raw.githubusercontent.com/radius-project/radius/${RADIUS_VERSION}/deploy/install.sh" \
@@ -177,9 +194,13 @@ retry 3 az bicep install \
   --version "$BICEP_VERSION" \
   --target-platform "$BICEP_PLATFORM"
 
+# Preview extensions used by walkthrough CLI alternatives (az monitor log-analytics query) must not stop
+# a participant's terminal at an interactive install prompt.
+az config set extension.use_dynamic_install=yes_without_prompt extension.dynamic_install_allow_preview=true --only-show-errors
+
 echo "Installed tool versions:"
 MISSING_TOOLING=0
-for cmd in az kubectl helm rad bicep node npm npx rustc cargo git jq yq pwsh ssh tar docker; do
+for cmd in az kubectl kubelogin helm rad bicep node npm npx rustc cargo git jq yq pwsh ssh tar docker; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     echo "$cmd: not found"
     MISSING_TOOLING=1
@@ -192,6 +213,9 @@ for cmd in az kubectl helm rad bicep node npm npx rustc cargo git jq yq pwsh ssh
       ;;
     kubectl)
       kubectl version --client 2>/dev/null | head -n 2 || true
+      ;;
+    kubelogin)
+      kubelogin --version 2>/dev/null | head -n 1 || true
       ;;
     helm)
       helm version --short 2>/dev/null || true

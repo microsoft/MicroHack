@@ -40,8 +40,35 @@ function Test-LocalBoxStartupActive {
     }
 }
 
+function Get-LocalBoxAzureLocalDeploymentState {
+    param([string]$Subscription, [string]$Group)
+    # Read-only ARM check with the Client's managed identity; any failure means "unknown", never success.
+    try {
+        $token = (Invoke-RestMethod -Headers @{ Metadata = 'true' } -TimeoutSec 30 -ErrorAction Stop `
+            -Uri 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/').access_token
+        if (-not $token) { return 'Unknown' }
+        $headers = @{ Authorization = "Bearer $token" }
+        $base = "https://management.azure.com/subscriptions/$Subscription/resourceGroups/$Group/providers"
+        $clusters = Invoke-RestMethod -Headers $headers -TimeoutSec 60 -ErrorAction Stop `
+            -Uri "$base/Microsoft.AzureStackHCI/clusters?api-version=2024-04-01"
+        if (@($clusters.value | Where-Object { $_.properties.provisioningState -eq 'Succeeded' }).Count) { return 'Succeeded' }
+        $deployment = $null
+        try {
+            $deployment = Invoke-RestMethod -Headers $headers -TimeoutSec 60 -ErrorAction Stop `
+                -Uri "$base/Microsoft.Resources/deployments/localcluster-deploy?api-version=2021-04-01"
+        }
+        catch { return 'Absent' }
+        switch ($deployment.properties.provisioningState) {
+            'Succeeded' { return 'Succeeded' }
+            { $_ -in @('Accepted', 'Running', 'Creating', 'Updating') } { return 'Running' }
+            default { return 'Absent' }
+        }
+    }
+    catch { return 'Unknown' }
+}
+
 function Wait-LocalBoxStartupReport {
-    param([string]$Id, [string]$Subscription, [string]$Group, [int]$TimeoutSeconds)
+    param([string]$Id, [string]$Subscription, [string]$Group, [int]$TimeoutSeconds, [int]$PollSeconds = 15)
     $ErrorActionPreference = 'Stop'
     $started = (Get-Date).ToUniversalTime()
     $deadline = $started.AddSeconds($TimeoutSeconds)
@@ -63,9 +90,20 @@ function Wait-LocalBoxStartupReport {
                 if (-not (Test-LocalBoxStartupActive)) {
                     $status = Get-LocalBoxStartupReport -Path 'C:\LocalBox\SovereignStartup\state.json' -Id $Id -Subscription $Subscription -Group $Group
                     if ($status -and $status.State -in @('Succeeded', 'Failed')) { return $status }
-                    $report.Code = 'StartupExited'
-                    $report.Message = 'The guarded startup process is no longer active without a terminal report. Inspect LocalBox logs; do not repeat storage initialization blindly.'
-                    return $report
+                    # Upstream startup can exit without updating its report once Azure Local is handed to ARM.
+                    $azureLocal = Get-LocalBoxAzureLocalDeploymentState -Subscription $Subscription -Group $Group
+                    if ($azureLocal -eq 'Succeeded') {
+                        $report.State = 'Succeeded'
+                        $report.Phase = 'Complete'
+                        $report.Code = 'AzureLocalDeployed'
+                        $report.Message = 'Upstream startup exited without a terminal report, but the Azure Local deployment succeeded.'
+                        return $report
+                    }
+                    if ($azureLocal -ne 'Running') {
+                        $report.Code = 'StartupExited'
+                        $report.Message = 'The guarded startup process is no longer active without a terminal report. Inspect LocalBox logs; do not repeat storage initialization blindly.'
+                        return $report
+                    }
                 }
             }
             if ((Get-Date).ToUniversalTime() -ge $deadline) {
@@ -73,7 +111,7 @@ function Wait-LocalBoxStartupReport {
                 $report.Message = 'Upstream startup did not finish within the nested-deployment budget.'
                 return $report
             }
-            Start-Sleep -Seconds 15
+            Start-Sleep -Seconds $PollSeconds
         } while ($true)
     }
     catch {

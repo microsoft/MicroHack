@@ -1252,6 +1252,7 @@ Invoke-AzJson @('deployment', 'group', 'validate', '--location', $Location) | Ou
 [pscustomobject]@{ ProvisioningState = 'Submitted'; Location = $Location }
 '@ | Set-Content (Join-Path $TestDrive 'deploy-localbox.ps1')
             $localBoxLocations = @('first-region', 'second-region')
+            $localBoxVmSizes = @('Standard_E32s_v6', 'Standard_E32s_v5')
             $localBoxResourceGroupName = 'shared'
             $candidateFailures = [Collections.Generic.List[string]]::new()
             $azureLocalResourceProviderObjectIds = @('test-object-id')
@@ -2859,5 +2860,52 @@ Describe 'Storage convergence' {
     It 'fails when storage never becomes healthy' {
         Mock Get-LocalBoxNodeState { @{ PoolHealth = 'Warning'; StorageJobs = 1 } }
         { Wait-LocalBoxStorageReady 'node' -TimeoutSeconds 0 } | Should -Throw '*Timed out*'
+    }
+}
+Describe 'LocalBox image import retry within one preparation run' {
+    BeforeEach {
+        $importParameters = @{
+            Id = '/subscriptions/test/resourceGroups/localbox/providers/Microsoft.AzureStackHCI/marketplaceGalleryImages/windows'
+            Expected = @{}; ClusterId = 'cluster'; TimeoutSeconds = 60; CreateArguments = @('stack-hci-vm', 'image', 'create')
+        }
+        $import = @{ Calls = 0; FailUntil = 1; State = 'Failed' }
+        Mock Sync-LocalBoxImage {
+            $import.Calls++
+            if ($import.Calls -le $import.FailUntil) {
+                throw "$($importParameters.Id) is Failed. moc-operator galleryimage: connection reset by peer"
+            }
+            @{ properties = @{ provisioningState = 'Succeeded'; version = @{ name = '1.0' } } }
+        }
+        Mock Get-LocalBoxResource { @{ properties = @{ provisioningState = $import.State } } }
+        Mock Start-Sleep {}
+        Mock Write-Warning {}
+    }
+    It 'deletes and reimports a Failed image in the same run with backoff' {
+        $image = Invoke-LocalBoxImageImport -Parameters $importParameters -Confirm:$false
+        $image.properties.provisioningState | Should -Be 'Succeeded'
+        Should -Invoke Sync-LocalBoxImage -Times 2 -Exactly -ParameterFilter { $Id -eq $importParameters.Id }
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 300 }
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*attempt 1/3 failed*connection reset by peer*' }
+    }
+    It 'stops after the bounded number of attempts and keeps the last error' {
+        $import.FailUntil = 10
+        { Invoke-LocalBoxImageImport -Parameters $importParameters -Confirm:$false } | Should -Throw '*connection reset by peer*'
+        Should -Invoke Sync-LocalBoxImage -Times 3 -Exactly
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 300 }
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 600 }
+    }
+    It 'does not retry when the image is not in the Failed state (<State>)' -TestCases @(
+        @{ State = 'Creating' }; @{ State = 'Succeeded' }
+    ) {
+        param($State)
+        $import.State = $State
+        { Invoke-LocalBoxImageImport -Parameters $importParameters -Confirm:$false } | Should -Throw '*connection reset by peer*'
+        Should -Invoke Sync-LocalBoxImage -Times 1 -Exactly
+        Should -Invoke Start-Sleep -Times 0
+    }
+    It 'does not retry when the image state cannot be read' {
+        Mock Get-LocalBoxResource { throw 'ResourceNotFound' }
+        { Invoke-LocalBoxImageImport -Parameters $importParameters -Confirm:$false } | Should -Throw '*connection reset by peer*'
+        Should -Invoke Sync-LocalBoxImage -Times 1 -Exactly
     }
 }

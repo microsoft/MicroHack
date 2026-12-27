@@ -161,7 +161,7 @@ Describe 'Console mount without guest resources' {
         $originalGuestRoot = $resourceRoot
         $mount = Join-Path $TestDrive ([guid]::NewGuid().ToString())
         New-Item -ItemType Directory "$mount/labautomation" | Out-Null
-        foreach ($file in @('localbox-automation.ps1', 'localbox-automation-source.json')) {
+        foreach ($file in @('localbox-automation.ps1', 'localbox-automation-source.json', 'localbox-validation-retry.ps1')) {
             Copy-Item "$resourceRoot/../labautomation/$file" "$mount/labautomation"
         }
         $sourceManifestPath = "$mount/labautomation/localbox-automation-source.json"
@@ -336,6 +336,7 @@ Describe 'Hosted LocalBox automation lifecycle' {
                 }
                 return @{}
             }
+            if ($Arguments[0..2] -join ' ' -eq 'storage blob list') { return }
             throw "Unexpected CLI request: $Arguments"
         }
     }
@@ -743,6 +744,7 @@ Invoke-TestPreparation -SubscriptionId $SubscriptionId -ResourceGroupName $Resou
         Mock Write-LocalBoxAutomationStatus {}
         Mock Wait-SovereignCheck { & $Check }
         Mock Get-LocalBoxReferenceVmReadiness { @{ PowerState = 'Running'; ArcStatus = 'Connected'; MdeProvisioningState = 'Succeeded' } }
+        Mock Wait-LocalBoxAutomationPrerequisites {}
         Mock Invoke-LocalBoxAz {
             if ($Arguments[0..1] -join ' ' -eq 'extension list') { return @{ name = 'connectedmachine' } }
             if ($Arguments[0..1] -join ' ' -eq 'connectedmachine assess-patches') {
@@ -784,6 +786,36 @@ Invoke-TestPreparation -SubscriptionId $SubscriptionId -ResourceGroupName $Resou
         $status.UpdateAssessment.Status | Should -Be 'Succeeded'
         $status.DefenderCloudReporting | Should -Be 'NotVerified'
         $env:AZURE_CONFIG_DIR | Should -Be 'caller-profile'
+    }
+    It 'waits for the in-VM Azure Local deployment before preparation when the hosted pipeline requests it' {
+        $guestConfig.AzureLocalTimeoutSeconds = 28800
+        $order = [Collections.Generic.List[string]]::new()
+        Mock Wait-LocalBoxAzureLocalReady { $order.Add('azure-local') }
+        Mock Invoke-TestPreparation { $order.Add('prepare') }
+        Mock Write-LocalBoxAutomationStatus { $order.Add("status:$($Status.Phase)") }
+        Invoke-LocalBoxGuestAutomation $guestConfig $guestDirectory $guestFixture 'input.json' -ManifestPath $manifestFile
+        ($order | Where-Object { $_ -notlike 'status:*' -or $_ -eq 'status:AzureLocalDeployment' }) -join ',' | Should -Be 'status:AzureLocalDeployment,azure-local,prepare'
+        Should -Invoke Wait-LocalBoxAutomationPrerequisites -Times 1 -Exactly
+        Should -Invoke Wait-LocalBoxAzureLocalReady -Times 1 -Exactly -ParameterFilter {
+            $TimeoutSeconds -eq 28800 -and $ProbeParameters.RetryScriptPath -like '*localbox-validation-retry.ps1'
+        }
+    }
+    It 'records a failed Azure Local wait without running preparation' {
+        $guestConfig.AzureLocalTimeoutSeconds = 28800
+        Mock Wait-LocalBoxAzureLocalReady { throw 'Azure Local deployment localcluster-deploy ended as Failed.' }
+        { Invoke-LocalBoxGuestAutomation $guestConfig $guestDirectory $guestFixture 'input.json' -ManifestPath $manifestFile } |
+            Should -Throw '*localcluster-deploy ended as Failed*'
+        Should -Invoke Invoke-TestPreparation -Times 0
+        $status = Get-Content "$guestDirectory/status.json" -Raw | ConvertFrom-Json
+        $status.State | Should -Be 'Failed'
+        $status.Phase | Should -Be 'AzureLocalDeployment'
+        Should -Invoke Send-LocalBoxAutomationFiles -Times 1
+    }
+    It 'does not wait for Azure Local when the caller already verified it' {
+        Mock Wait-LocalBoxAzureLocalReady {}
+        Invoke-LocalBoxGuestAutomation $guestConfig $guestDirectory $guestFixture 'input.json' -ManifestPath $manifestFile
+        Should -Invoke Wait-LocalBoxAzureLocalReady -Times 0
+        Should -Invoke Wait-LocalBoxAutomationPrerequisites -Times 0
     }
     Context 'Blob read and write readiness' {
         BeforeEach {
@@ -946,5 +978,274 @@ Invoke-TestPreparation -SubscriptionId $SubscriptionId -ResourceGroupName $Resou
         Mock Send-LocalBoxAutomationFiles { throw 'Blob upload failed' }
         { Invoke-LocalBoxGuestAutomation $guestConfig $guestDirectory $guestFixture 'input.json' -ManifestPath $manifestFile } | Should -Throw '*Blob upload failed*'
         $env:AZURE_CONFIG_DIR | Should -Be 'caller-profile'
+    }
+}
+
+Describe 'Non-blocking hosted LocalBox handoff' {
+    BeforeEach {
+        $lbHandoff = @{ Body = $null; Existing = $null; ExecutionState = 'Running'; ExitCode = $null; Downloads = 0; StatusRunId = $null }
+        Mock Update-MhhToken {}
+        Mock Write-Host {}
+        Mock Write-Warning {}
+        Mock Start-Sleep {}
+        Mock Wait-LocalBoxNestedDeployment { throw 'The hook must not wait for the nested deployment.' }
+        Mock Write-LocalBoxAutomationFailureDiagnostics {}
+        Mock New-LocalBoxGuestCommand { 'guest code' }
+        Mock Initialize-LocalBoxAutomationResults {
+            @{ Vm = @{ location = 'spaincentral' }; Account = @{ name = 'localbox123'; primaryEndpoints = @{ blob = 'https://localbox123.blob.core.windows.net/' } }
+               Container = 'microhack-automation' }
+        }
+        Mock Invoke-LocalBoxAutomationRequest {
+            if ($Method -eq 'PUT') { $lbHandoff.Body = $Body; return @{} }
+            if (-not $lbHandoff.Body) { return $lbHandoff.Existing }
+            @{ properties = @{
+                provisioningState = 'Succeeded'; parameters = $lbHandoff.Body.properties.parameters
+                instanceView = @{ executionState = $lbHandoff.ExecutionState; exitCode = $lbHandoff.ExitCode; startTime = [datetime]::UtcNow.AddSeconds(5).ToString('o') }
+            } }
+        }
+        Mock Invoke-LocalBoxAutomationAz {
+            if ($Arguments[0..2] -join ' ' -eq 'storage blob list') { return }
+            if ($Arguments[0..2] -join ' ' -eq 'storage blob download') {
+                $lbHandoff.Downloads++
+                $file = $Arguments[[array]::IndexOf($Arguments, '--file') + 1]
+                @{
+                    RunId = $lbHandoff.StatusRunId; PackageHash = 'package'; AksAdminGroupObjectId = $group; SubscriptionId = $subscription
+                    ResourceGroupName = 'rg-localbox-shared'; State = 'Succeeded'; Upstream = $suite; Sovereign = $suite
+                    UpdateAssessment = @{ Status = 'Succeeded'; Timestamp = [datetime]::UtcNow.ToString('o') }
+                } | ConvertTo-Json -Depth 8 | Set-Content $file
+                return
+            }
+            throw "Unexpected CLI request: $Arguments"
+        }
+        $package = @{ Hash = 'package'; Archive = 'UEs=' }
+        function New-ExistingCommand([string]$ExecutionState, $ExitCode, [string]$Attempt, [string]$PackageHash = 'package') {
+            $parameters = @(
+                @{ name = 'RunId'; value = $lbHandoff.StatusRunId }; @{ name = 'PackageHash'; value = $PackageHash }
+                @{ name = 'GroupId'; value = $group }; @{ name = 'StartedAfter'; value = '2026-12-27T00:00:00Z' }
+            )
+            if ($Attempt) { $parameters += @{ name = 'Attempt'; value = $Attempt } }
+            @{ properties = @{ provisioningState = 'Succeeded'; parameters = $parameters
+                instanceView = @{ executionState = $ExecutionState; exitCode = $ExitCode; startTime = '2026-12-27T00:01:00Z' } } }
+        }
+        $lbHandoff.StatusRunId = [guid]::NewGuid().ToString()
+    }
+    It 'submits one asynchronous pipeline that waits for Azure Local inside the VM and returns once it runs' {
+        $result = Start-LocalBoxHostedAutomation $subscription rg-localbox-shared $group -Package $package
+        $result.State | Should -Be 'Running'
+        $result.Attempt | Should -Be 1
+        $result.CommandName | Should -Be 'sovereign-localbox-prepare'
+        $result.StatusUri | Should -Be "https://localbox123.blob.core.windows.net/microhack-automation/$($result.RunId)/status.json"
+        $lbHandoff.Body.properties.asyncExecution | Should -BeTrue
+        $lbHandoff.Body.properties.timeoutInSeconds | Should -Be (28800 + 43200)
+        ($lbHandoff.Body.properties.parameters | Where-Object name -eq Attempt).value | Should -Be '1'
+        Should -Invoke New-LocalBoxGuestCommand -Times 1 -Exactly -ParameterFilter {
+            $Configuration.AzureLocalTimeoutSeconds -eq 28800 -and $Configuration.RunId -eq $result.RunId -and $Archive -eq 'UEs='
+        }
+        Should -Invoke Wait-LocalBoxNestedDeployment -Times 0
+        Should -Invoke Invoke-LocalBoxAutomationAz -Times 0 -ParameterFilter { $Arguments[2] -eq 'download' }
+    }
+    It 'does not resubmit a pipeline that is still running' {
+        $lbHandoff.Existing = New-ExistingCommand 'Running' $null '1'
+        $result = Start-LocalBoxHostedAutomation $subscription rg-localbox-shared $group -Package $package
+        $result.State | Should -Be 'Running'
+        $result.RunId | Should -Be $lbHandoff.StatusRunId
+        Should -Invoke Invoke-LocalBoxAutomationRequest -Times 0 -ParameterFilter { $Method -eq 'PUT' }
+    }
+    It 'keeps the existing guard against replacing an active run from other content' {
+        $lbHandoff.Existing = New-ExistingCommand 'Running' $null '1' 'old-package'
+        { Start-LocalBoxHostedAutomation $subscription rg-localbox-shared $group -Package $package } | Should -Throw '*different content or group*'
+        Should -Invoke Invoke-LocalBoxAutomationRequest -Times 0 -ParameterFilter { $Method -eq 'PUT' }
+    }
+    It 'does not resubmit a pipeline that already succeeded and reports verified readiness' {
+        $lbHandoff.Existing = New-ExistingCommand 'Succeeded' 0 '1'
+        $result = Start-LocalBoxHostedAutomation $subscription rg-localbox-shared $group -Package $package
+        $result.State | Should -Be 'Ready'
+        Should -Invoke Invoke-LocalBoxAutomationRequest -Times 0 -ParameterFilter { $Method -eq 'PUT' }
+        Should -Invoke Invoke-LocalBoxAutomationAz -Times 1 -Exactly -ParameterFilter { $Arguments[0..2] -join ' ' -eq 'storage blob list' }
+    }
+    It 'resubmits a failed first attempt once as attempt 2 after printing its diagnostics' {
+        $lbHandoff.Existing = New-ExistingCommand 'Failed' 1 $null
+        $result = Start-LocalBoxHostedAutomation $subscription rg-localbox-shared $group -Package $package
+        $result.Attempt | Should -Be 2
+        $result.RunId | Should -Not -Be $lbHandoff.StatusRunId
+        ($lbHandoff.Body.properties.parameters | Where-Object name -eq Attempt).value | Should -Be '2'
+        Should -Invoke Write-LocalBoxAutomationFailureDiagnostics -Times 1 -Exactly -ParameterFilter { $RunId -eq $lbHandoff.StatusRunId }
+    }
+    It 'stops after the second failed attempt without resubmitting' {
+        $lbHandoff.Existing = New-ExistingCommand 'TimedOut' 1 '2'
+        { Start-LocalBoxHostedAutomation $subscription rg-localbox-shared $group -Package $package } | Should -Throw '*failed on attempt 2 of 2*No further automatic resubmission*'
+        Should -Invoke Invoke-LocalBoxAutomationRequest -Times 0 -ParameterFilter { $Method -eq 'PUT' }
+    }
+    It 'resubmits once when the first run fails right after submission' {
+        $puts = @{ Count = 0 }
+        Mock Invoke-LocalBoxAutomationRequest {
+            if ($Method -eq 'PUT') { $puts.Count++; $lbHandoff.Body = $Body; return @{} }
+            if (-not $lbHandoff.Body) { return $null }
+            $state = if ($puts.Count -eq 1) { 'Failed' } else { 'Running' }
+            @{ properties = @{ provisioningState = 'Succeeded'; parameters = $lbHandoff.Body.properties.parameters
+                instanceView = @{ executionState = $state; exitCode = 1; startTime = [datetime]::UtcNow.AddSeconds(5).ToString('o') } } }
+        }
+        $result = Start-LocalBoxHostedAutomation $subscription rg-localbox-shared $group -Package $package
+        $result.State | Should -Be 'Running'
+        $result.Attempt | Should -Be 2
+        $puts.Count | Should -Be 2
+        Should -Invoke Write-LocalBoxAutomationFailureDiagnostics -Times 1 -Exactly
+    }
+    It 'fails the hook when the pipeline fails right after submission twice' {
+        $lbHandoff.ExecutionState = 'Failed'
+        $lbHandoff.ExitCode = 1
+        { Start-LocalBoxHostedAutomation $subscription rg-localbox-shared $group -Package $package } | Should -Throw '*failed right after submission on attempt 2 of 2*'
+        Should -Invoke Invoke-LocalBoxAutomationRequest -Times 2 -Exactly -ParameterFilter { $Method -eq 'PUT' }
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*Pipeline handoff: FAILED*' }
+        Should -Invoke Write-LocalBoxAutomationFailureDiagnostics -Times 2 -Exactly
+    }
+    It 'returns Submitted without failing when the Client has not started the command yet' {
+        $lbHandoff.ExecutionState = 'Pending'
+        $result = Start-LocalBoxHostedAutomation $subscription rg-localbox-shared $group -Package $package -HandoffTimeoutSeconds 0
+        $result.State | Should -Be 'Submitted'
+        Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*has not reported Running*' }
+    }
+}
+
+Describe 'Results Blob access propagation' {
+    BeforeEach {
+        $blob = @{ Calls = 0; FailUntil = 2; Message = 'You do not have the required permissions needed to perform this operation.' }
+        Mock Write-Host {}
+        Mock Start-Sleep {}
+        Mock Invoke-LocalBoxAutomationAz {
+            $blob.Calls++
+            if ($blob.Calls -le $blob.FailUntil) { throw "LocalBox automation Azure CLI failed: $($blob.Message)" }
+        }
+    }
+    It 'waits for role propagation and logs the wait once instead of each failed read' {
+        Wait-LocalBoxBlobAccess -StorageAccountName localbox123 -Container microhack-automation
+        $blob.Calls | Should -Be 3
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*Waiting up to*Storage Blob Data Contributor*' }
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like '*now effective*' }
+    }
+    It 'fails with a clear message when access never becomes effective' {
+        $blob.FailUntil = 100
+        { Wait-LocalBoxBlobAccess -StorageAccountName localbox123 -Container microhack-automation -TimeoutSeconds 0 } |
+            Should -Throw '*did not become effective*'
+    }
+    It 'does not wait on errors that are not permission propagation' {
+        $blob.Message = 'StorageAccountNotFound'
+        { Wait-LocalBoxBlobAccess -StorageAccountName localbox123 -Container microhack-automation } | Should -Throw '*StorageAccountNotFound*'
+        Should -Invoke Start-Sleep -Times 0
+    }
+}
+
+Describe 'Guest wait for the in-VM Azure Local deployment' {
+    BeforeAll {
+        if (-not (Get-Command Invoke-LocalBoxAz -ErrorAction SilentlyContinue)) {
+            function Invoke-LocalBoxAz { param($Arguments, $TimeoutSeconds, [switch]$NoOutput) }
+        }
+        if (-not (Get-Command Get-LocalBoxResource -ErrorAction SilentlyContinue)) {
+            function Get-LocalBoxResource { param($Id, $TimeoutSeconds) }
+        }
+    }
+    BeforeEach {
+        $azureLocal = @{ Polls = 0; Deployments = @(); Startup = $null; Active = $true; ResourcesReady = $true }
+        $startupPath = Join-Path $TestDrive "state-$([guid]::NewGuid()).json"
+        $markerPath = Join-Path $TestDrive "retry-$([guid]::NewGuid()).json"
+        $retryScript = Join-Path $TestDrive 'localbox-validation-retry.ps1'
+        Set-Content $retryScript '# retry helper'
+        $probe = @{ StartupStatePath = $startupPath; RetryMarkerPath = $markerPath; RetryScriptPath = $retryScript }
+        Mock Start-Sleep {}
+        Mock Write-Host {}
+        Mock Write-Warning {}
+        Mock Test-LocalBoxAutomationStartupActive { $azureLocal.Active }
+        Mock Invoke-LocalBoxAutomationValidationRetryProcess {}
+        Mock Invoke-LocalBoxAz {
+            switch ($Arguments[0..2] -join ' ') {
+                'deployment group list' { $azureLocal.Polls++; return $azureLocal.Deployments }
+                'resource list --subscription' {
+                    foreach ($type in @('Microsoft.AzureStackHCI/clusters', 'Microsoft.ResourceConnector/appliances', 'Microsoft.ExtendedLocation/customLocations')) {
+                        @{ type = $type; id = "/$type/test" }
+                    }
+                    return
+                }
+                'deployment operation group' {
+                    return @(@{ properties = @{ provisioningState = 'Failed'; targetResource = @{ resourceType = 'Microsoft.AzureStackHCI/clusters/deploymentSettings' }
+                        statusMessage = @{ error = @{ code = 'UpdateDeploymentSettingsDataFailed'
+                            message = 'Name=Download content for deployment; Exception=Timeout of 7200 seconds reached for interface' } } } })
+                }
+            }
+            throw "Unexpected CLI request: $Arguments"
+        }
+        Mock Get-LocalBoxResource {
+            @{ properties = @{ provisioningState = 'Succeeded'; connectivityStatus = 'Connected'; status = 'Running'
+                clusterExtensionIds = @('/test/hybridaksextension') } }
+        }
+        function Set-StartupState([hashtable]$State) { $State | ConvertTo-Json | Set-Content $startupPath }
+    }
+    It 'follows startup, validation and deployment until Azure Local is ready, publishing each change once' {
+        Set-StartupState @{ State = 'Running'; Phase = 'NestedDeployment'; Message = 'Building nested cluster' }
+        $validate = @{ name = 'localcluster-validate'; properties = @{ provisioningState = 'Succeeded' } }
+        Mock Invoke-LocalBoxAz {
+            $azureLocal.Polls++
+            if ($azureLocal.Polls -le 2) { return }
+            if ($azureLocal.Polls -eq 3) { return @{ name = 'localcluster-validate'; properties = @{ provisioningState = 'Running' } } }
+            $validate
+            @{ name = 'localcluster-deploy'; properties = @{ provisioningState = $(if ($azureLocal.Polls -eq 4) { 'Running' } else { 'Succeeded' }) } }
+        } -ParameterFilter { ($Arguments[0..2] -join ' ') -eq 'deployment group list' }
+        $published = [Collections.Generic.List[string]]::new()
+        Wait-LocalBoxAzureLocalReady -SubscriptionId $subscription -ResourceGroupName rg-localbox-shared -PollSeconds 1 `
+            -ProbeParameters $probe -OnProgress { param($Detail) $published.Add($Detail) }
+        $azureLocal.Polls | Should -Be 5
+        $published.Count | Should -Be 4
+        $published[0] | Should -BeLike '*NestedDeployment*Building nested cluster*'
+        $published[-1] | Should -BeLike 'Azure Local is deployed and connected*'
+    }
+    It 'stops immediately with the upstream message when startup reports Failed' {
+        Set-StartupState @{ State = 'Failed'; Phase = 'BaseImages'; Code = 'BaseImageDownloadFailed'; Message = 'AzCopy failed with HTTP 403' }
+        { Wait-LocalBoxAzureLocalReady -SubscriptionId $subscription -ResourceGroupName rg-localbox-shared -ProbeParameters $probe } |
+            Should -Throw '*startup failed during BaseImages*BaseImageDownloadFailed*HTTP 403*'
+        Should -Invoke Start-Sleep -Times 0
+    }
+    It 'fails when localcluster-deploy fails' {
+        $azureLocal.Deployments = @(@{ name = 'localcluster-deploy'; properties = @{ provisioningState = 'Failed' } })
+        { Wait-LocalBoxAzureLocalReady -SubscriptionId $subscription -ResourceGroupName rg-localbox-shared -ProbeParameters $probe } |
+            Should -Throw '*localcluster-deploy ended as Failed*'
+    }
+    It 'fails when the startup process exits without starting Azure Local' {
+        Set-StartupState @{ State = 'Running'; Phase = 'NestedDeployment'; Message = 'Building' }
+        $azureLocal.Active = $false
+        { Wait-LocalBoxAzureLocalReady -SubscriptionId $subscription -ResourceGroupName rg-localbox-shared -PollSeconds 1 `
+            -ProbeParameters ($probe + @{ ExitGraceSeconds = 0 }) } | Should -Throw '*startup stopped*without starting the Azure Local deployment*'
+    }
+    It 'tolerates transient Azure CLI errors' {
+        $azureLocal.Deployments = @(@{ name = 'localcluster-deploy'; properties = @{ provisioningState = 'Succeeded' } })
+        $cliErrors = @{ Count = 0 }
+        Mock Invoke-LocalBoxAz {
+            $cliErrors.Count++
+            if ($cliErrors.Count -le 2) { throw 'Azure CLI timed out.' }
+            $azureLocal.Deployments
+        } -ParameterFilter { ($Arguments[0..2] -join ' ') -eq 'deployment group list' }
+        Wait-LocalBoxAzureLocalReady -SubscriptionId $subscription -ResourceGroupName rg-localbox-shared -PollSeconds 1 -ProbeParameters $probe
+        $cliErrors.Count | Should -Be 3
+    }
+    It 'waits for the upstream startup to install Azure CLI and Hyper-V tools before continuing' {
+        $tools = @{ Polls = 0 }
+        Mock Get-LocalBoxAutomationMachineVariable { if ($Name -eq 'PATH') { 'C:\Tools' } else { 'value' } }
+        Mock Get-Command { $tools.Polls++; if ($tools.Polls -gt 2) { @{ Name = $Name } } } -ParameterFilter { $Name -in @('az', 'Get-VM') }
+        Wait-LocalBoxAutomationPrerequisites -StartupStatePath $startupPath -PollSeconds 1
+        Should -Invoke Start-Sleep -Times 1 -Exactly
+        Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -like 'Waiting for the upstream LocalBox startup to install prerequisites*az*Get-VM*' }
+    }
+    It 'stops waiting for prerequisites when the upstream startup reports Failed' {
+        Mock Get-LocalBoxAutomationMachineVariable { $null }
+        Set-StartupState @{ State = 'Failed'; Phase = 'Prerequisites'; Code = 'StartupPrerequisitesFailed'; Message = 'WinGet failed' }
+        { Wait-LocalBoxAutomationPrerequisites -StartupStatePath $startupPath } | Should -Throw '*Prerequisites*StartupPrerequisitesFailed*WinGet failed*'
+        Should -Invoke Start-Sleep -Times 0
+    }    It 'retries a download-timeout validation failure once and records the attempt first' {
+        $azureLocal.Deployments = @(@{ name = 'localcluster-validate'; properties = @{ provisioningState = 'Failed'; correlationId = '40000000-0000-0000-0000-000000000001' } })
+        Mock Invoke-LocalBoxAutomationValidationRetryProcess { Test-Path $markerPath | Should -BeTrue }
+        $first = Get-LocalBoxAzureLocalProgress -SubscriptionId $subscription -ResourceGroupName rg-localbox-shared -Tracking @{ StartedAt = [datetime]::UtcNow } @probe
+        $first.Ready | Should -BeFalse
+        Should -Invoke Invoke-LocalBoxAutomationValidationRetryProcess -Times 1 -Exactly -ParameterFilter { $CorrelationId -eq '40000000-0000-0000-0000-000000000001' }
+        { Get-LocalBoxAzureLocalProgress -SubscriptionId $subscription -ResourceGroupName rg-localbox-shared -Tracking @{ StartedAt = [datetime]::UtcNow } @probe } |
+            Should -Throw '*failed again after its one automatic retry*'
+        Should -Invoke Invoke-LocalBoxAutomationValidationRetryProcess -Times 1 -Exactly
     }
 }

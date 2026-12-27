@@ -109,6 +109,21 @@ The tests do not allocate capacity, delete resources or prove the alternate SKU
 works in a live event. See [ARM recovery and the TEST16 status](../hosted-events/readme.md#localbox-arm-capacity-failures);
 a new Console run remains the integration gate.
 
+### Non-blocking hook, readiness and host bootstrap recovery
+
+Run `Invoke-Pester ./global-localbox.tests.ps1,./localbox-arm-recovery.tests.ps1,./localbox-automation.tests.ps1,./localbox-startup.tests.ps1 -Output Detailed`.
+These offline tests cover: the hook returning after the host deployment and the
+pipeline handoff, with **Shared LocalBox Status**, **Readiness Check** and
+**Results** credentials; idempotent reruns of `Start-LocalBoxHostedAutomation`
+(running or succeeded runs are not resubmitted, a failed run is resubmitted once,
+a second failure stops); the guest wait for the in-VM Azure Local deployment
+(startup failure, deployment failure, transient CLI errors, one validation retry);
+the real `Bootstrap` extension message replacing `UnknownDeploymentFailure`; one
+automatic host recovery in the same region and size, also on rerun, and refusal
+once Azure Local registration started; quiet Blob role propagation waits; and the
+startup watch reporting success when Azure Local deployed after the upstream
+process exited.
+
 On 10 November 2026, the combined ARM-recovery, global LocalBox, deployment,
 preparation, hosted-tag-policy, hosted-Defender, shared-AKS and quota-reuse suites
 passed **563 tests**, with none failed or skipped. A separate GET-only Azure CLI
@@ -410,7 +425,12 @@ that shared storage and networks precede workload provisioning. Fresh AKS creati
 uses `--no-wait` after synchronous validation, overlaps the image import, and then
 joins AKS readiness/Arc connectivity/MetalLB before creating the reference VM.
 Tests cover submission, validation, image and AKS failures; existing-AKS reuse;
-`-SkipAks`; `-WhatIf`; and the explicit `-SequentialProvisioning` fallback.
+`-SkipAks`; `-WhatIf`; and the `-SequentialProvisioning` path, which is now the
+script default (`-OverlapProvisioning` restores the overlap). The overlap tests
+exercise `Invoke-LocalBoxPreparation` directly, which keeps both modes.
+`Invoke-LocalBoxImageImport` tests cover deleting and reimporting a Failed image
+up to twice in the same run with a 5 then 10 minute backoff, and no retry when the
+image is not Failed or its state cannot be read.
 Image import still uses the existing version, placement and failed-image recovery
 guards. A cold live deployment is needed to measure actual overlap and contention;
 mocked ordering is not a performance benchmark.

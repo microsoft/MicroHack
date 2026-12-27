@@ -8,8 +8,10 @@ This runbook covers the FY27 EMEA Cloud & AI Hackathons program described in the
 > Challenges 5 and 7 now run on **one shared AKS platform per event** instead of one AKS cluster, K3s VM and Bastion per participant. See [Shared Challenge 5/7 platform](#shared-challenge-57-platform). The dated evidence below predates that change; its participant K3s and region-fallback findings describe the old design.
 
 Hosted provisioning automates LocalBox deployment, nested readiness, preparation
-and infrastructure health before shared and participant stages. Event leads do
-not routinely log into LocalBox-Client or invoke preparation. This does **not**
+and infrastructure health. The global hook returns once the LocalBox host VM is
+deployed and hands the rest to LocalBox-Client, so shared and participant stages
+no longer wait for LocalBox; see [LocalBox readiness for Challenge 6](#localbox-readiness-for-challenge-6).
+Event leads do not routinely log into LocalBox-Client or invoke preparation. This does **not**
 automate participant exercises or prove attendee access and cloud security reporting.
 
 On **9 November 2026**, the final Console retry for a 25-lab, seven-subscription
@@ -38,9 +40,12 @@ nested Challenge 6 Windows VMs; retain the [LocalBox capacity limits and rehears
 
 The BGInfo fix was present and the subsequent-logon Pester task was registered
 on the event Client, but the historical startup watcher still reported
-`StartupExited` without a successful terminal report. This diagnostic discrepancy
-remains unresolved; do not equate it with a failed current infrastructure health
-run or claim that all startup-monitor behavior has been validated.
+`StartupExited` without a successful terminal report. The same symptom appeared
+again on 27 December 2026 although Azure Local deployed fine. The watch now checks
+ARM before reporting `StartupExited` and reports success when Azure Local deployed
+(see [Guarded startup](#guarded-startup-for-new-client-vms)); do not equate the
+historical report with a failed infrastructure health run or claim that all
+startup-monitor behavior has been validated live.
 
 Older TEST06/12/13/14 observations below are dated diagnostic history, not the
 current event status. Preserve their original failures and measurement boundaries.
@@ -59,7 +64,7 @@ validate recovery end to end. It does not change the earlier event's successful 
 2. Sign in to the [Hacks Console](https://emea.microhack.cloud) with the supplied account using Entra sign-in. Complete MFA/password setup. Run the [prerequisites check](https://emea.microhack.cloud/prerequisites).
 3. Create a **New Hackathon** for each event iteration and select the Sovereign Cloud content pack. Use `Country-Hack type-Date-Use case` for live events and `Test-Country-Short title` for tests.
 4. Set the event time zone, start slightly before attendees arrive and end with an appropriate buffer. Enable the event. Participant access is limited to its configured window.
-5. Set automatic provisioning at least **24 hours before** a Sovereign event. LocalBox preparation includes a multi-hour image download. An accepted deployment is not a ready environment.
+5. Set automatic provisioning at least **24 hours before** a Sovereign event. The event can open about 30 to 60 minutes after the global deployment starts, but Challenge 6 becomes available only when LocalBox reports ready, typically **10 to 12 hours** after the global deployment starts, and up to about 20 hours when the VM image download is slow (the Azure Local build takes about 5 hours and the VM image download several more). An accepted deployment is not a ready environment.
 6. Set teams and participants per team before provisioning. **Teams equal labs and the lab count is locked once provisioning starts.** Add late registrants to existing teams instead.
 7. Preview content and review the live estimate, including shared LocalBox costs and licensing. The guide's Sovereign budget is **USD 2,000**; obtain program-lead approval for exceptions. Normal validation uses **exactly one lab**, not a load test. Content Leads own scale testing.
 
@@ -236,9 +241,12 @@ releasing a subscription. This hook is not part of manual/BYOS preparation.
 
 ## Complete LocalBox preparation
 
-The global hook now remains active through nested deployment, default Sovereign
-preparation, and infrastructure health checks. No organizer login, host password
-reset, or manual preparation invocation is required for a greenfield hosted event.
+The global hook waits only for the LocalBox **host VM** ARM deployment. It then
+submits one asynchronous Managed Run Command, `sovereign-localbox-prepare`, on
+LocalBox-Client and returns. That command waits inside the VM for the Azure Local
+build, then runs the default Sovereign preparation and infrastructure health
+checks without the Console job. No organizer login, host password reset, or
+manual preparation invocation is required for a greenfield hosted event.
 It does not publish LocalBox administrator credentials.
 
 The [orchestrator](../../labautomation/localbox-automation.ps1) implements:
@@ -253,10 +261,14 @@ The [orchestrator](../../labautomation/localbox-automation.ps1) implements:
    and verify every SHA256. Never mix partial local files with downloaded files
    or fall back to a moving `main` branch. A content hash identifies the package,
    which is reused in the Managed Run Command payload after ARM completion.
-3. Wait for `localbox-*` ARM completion, then `localcluster-deploy`, connected
-   Azure Local, a running Arc Resource Bridge, custom location and
-   `hybridaksextension`. A successful Client bootstrap extension is not sufficient.
-4. Run `sovereign-localbox-prepare` asynchronously on LocalBox-Client as **SYSTEM**,
+3. Wait for `localbox-*` ARM completion (the host VM, about 15 minutes), then
+   submit `sovereign-localbox-prepare` and return. Inside the VM, the command
+   waits for `localcluster-deploy`, connected Azure Local, a running Arc Resource
+   Bridge, custom location and `hybridaksextension`, using the Client's managed
+   identity. A successful Client bootstrap extension is not sufficient. A failed
+   upstream startup (`C:\LocalBox\SovereignStartup\state.json`) or a failed
+   `localcluster-deploy` stops the command with that message.
+4. Continue in the same Run Command on LocalBox-Client as **SYSTEM**,
    explicitly using PowerShell 7. The [guest runner](../invoke-localbox-automation.ps1)
    prepares storage, logical networks, AKS, proxy RBAC, MetalLB, the Windows
    image and the default reference VM.
@@ -268,32 +280,30 @@ The [orchestrator](../../labautomation/localbox-automation.ps1) implements:
    also installs its bundled `kubelogin` dependency there. Only the runner and its
    child health process receive the private tools PATH; existing installations
    and the machine PATH are not changed. Retries validate and reuse this client.
-   For a **new AKS cluster**, preparation validates AKS synchronously, then uses
-   [`az aksarc create --no-wait`](https://learn.microsoft.com/cli/azure/aksarc#az-aksarc-create)
-   to let Azure provision it while the Windows VM image imports. Storage and
-   logical networks are prepared first. CLI commands remain serial with the
-   existing isolated authentication profile; no competing CLI workers or shared
-   token-cache writers are introduced. After image completion, preparation
-   requires AKS provisioning success, the expected configuration, Arc connectivity,
-   proxy access and MetalLB before creating the reference VM. The final Full
-   readiness gate is unchanged.
+   For a **new AKS cluster**, preparation validates and creates AKS, verifies
+   proxy access and MetalLB, and only then imports the Windows VM image. The two
+   no longer overlap: both load the same nested cluster, and an overlapped import
+   failed with a transient `moc-operator galleryimage ... connection reset by peer`
+   error on 27 December 2026. A VM image import that ends as Failed is deleted and
+   imported again in the same run, up to two more times (after 5 and 10 minutes).
+   Storage and logical networks are prepared first. CLI commands remain serial
+   with the existing isolated authentication profile. The final Full readiness
+   gate is unchanged.
 
-   Completed or legacy existing AKS deployments retain verification-before-image
-   ordering on retries. A matching accepted/running `pciDeployment-<cluster>`
-   is instead reused while the image imports; AKS creation is not repeated.
+   A matching accepted/running `pciDeployment-<cluster>` from an earlier run is
+   waited for, not repeated, before the image import starts.
    `aksarc` 1.5.117 can return `ResourceNotFound` after submitting this deployment
    because it immediately reads resources that ARM has not created yet. Only
    that cluster-specific error can be reconciled, and only against a new
    correlation with matching cluster, custom location and region in an
    accepted/running/succeeded ARM deployment. Missing, stale, failed, conflicting
    or unreadable evidence still fails; this confirms submission, not readiness.
-   Manual preparation supports `-SequentialProvisioning` to restore serial
-   provisioning if contention is suspected. `-SkipAks` and `-WhatIf` retain their
-   existing behavior. If preparation fails after asynchronous submission, AKS may
-   continue provisioning in Azure; the error is propagated and nothing is rolled
-   back. Inspect both resource states before retrying rather than deleting the
-   environment. The parent guest timeout still applies. Compare equivalent cold
-   deployments before treating the potential ~71-minute saving as measured.
+   Manual preparation supports `-OverlapProvisioning` to restore the earlier
+   overlap of asynchronous AKS creation with the image import; `-SequentialProvisioning`
+   is still accepted and is the default. `-SkipAks` and `-WhatIf` retain their
+   existing behavior. If preparation fails, nothing is rolled back. Inspect the
+   resource states before retrying rather than deleting the environment. The
+   parent guest timeout still applies.
 
    TEST12 exercised this race on 7 November 2026: `aksarc` reported a missing
    cluster at **05:51:31 UTC**, while its ARM deployment was already running
@@ -351,10 +361,15 @@ The [orchestrator](../../labautomation/localbox-automation.ps1) implements:
    not by the health tests. It mitigates the observed Azure/Kubernetes state
    mismatch, but does not establish the underlying provider cause or guarantee
    against future drift.
-7. Require a zero guest exit code, matching run/content/group/scope metadata,
-   nonempty passing suites without skipped/not-run tests, and matching NUnit XML
-   before publishing global discovery credentials and returning to Console.
-   After these validations, Console Live Output prints **Infrastructure health:
+7. Mark the run Succeeded only with a zero guest exit code and passing suites.
+   The Console job does not wait for this. A later rerun of the global hook
+   finds the Succeeded command, verifies its private `status.json` against the
+   run/content/group/scope metadata and the suite counts, publishes
+   **Shared LocalBox Status: Ready**, and submits nothing. The blocking
+   `Invoke-LocalBoxHostedAutomation` function (kept for manual organizer use)
+   still requires a zero guest exit code, matching run/content/group/scope metadata,
+   nonempty passing suites without skipped/not-run tests, and matching NUnit XML.
+   After these validations, it prints **Infrastructure health:
    PASSED**, actual upstream and Sovereign passed/failed/skipped/not-run counts,
    reference-VM onboarding, the timestamped update-assessment result and the
    private reports link. This summary covers shared LocalBox, not the subsequent
@@ -362,7 +377,8 @@ The [orchestrator](../../labautomation/localbox-automation.ps1) implements:
    sign-in remain explicitly listed as manual checks.
    A failed execution, unavailable report or failed validation instead prints
    **Readiness gate: FAILED - infrastructure health is NOT VERIFIED** and
-   propagates the error. For a correlated terminal guest execution, Console also
+   propagates the error. For a correlated terminal guest execution, Console (the
+   blocking function, or a hook rerun that finds a failed run) also
    attempts to retrieve the original run's status and NUnit reports. It displays
    the run ID, execution/exit status, last guest phase, bounded error details,
    actual suite counts, and up to ten failed test names/reasons per suite.
@@ -397,15 +413,75 @@ locally resolved nested Windows credentials. Generated reference-VM credentials
 remain DPAPI-protected under SYSTEM; do not copy them into Console output or
 attempt to decrypt them from a different Windows account.
 
+### LocalBox readiness for Challenge 6
+
+The global hook returns, and the event can open, once the shared Challenge 5/7
+cluster is ready (or reported Not ready) and the LocalBox host VM is deployed,
+normally **30 to 60 minutes** after the global deployment starts. Challenges 1 to
+5 and 7 can start immediately. **Challenge 6 is available once LocalBox reports
+ready, typically 10 to 12 hours after the global deployment starts (up to about 20 hours when the VM image download is slow).** Tell
+participants this at the event kickoff.
+
+The hook publishes three readiness credentials to every participant:
+
+| Credential | Value |
+| --- | --- |
+| **Shared LocalBox Status** | `Preparing` while the pipeline runs; `Ready` when a hook rerun has verified a successful run |
+| **Shared LocalBox Readiness Check** | An `az vm run-command show ... --query instanceView.executionState` command. `Running` means preparation continues, `Succeeded` means Challenge 6 can start, `Failed` means facilitator action is needed |
+| **Shared LocalBox Results** | The private `status.json` of the current run (facilitators; Entra sign-in and Storage Blob Data access required) |
+
+Participants have Reader on `rg-localbox-shared`, so they can run the readiness
+check or open **LocalBox-Client > Run command > sovereign-localbox-prepare** in
+the portal. The dashboard value is written when the hook runs and does not change
+by itself; the readiness check always shows the live state. Facilitators can
+follow progress in `status.json`: its `Phase` moves through `Preparation`,
+`AzureLocalDeployment` (with a `Detail` such as the upstream startup phase or
+`localcluster-deploy is Running`), `Preparation` again, `ReferenceVmOnboarding`,
+`UpdateAssessment`, `KubernetesClient`, `Pester` and `Complete`.
+
+**Rerunning the global hook is safe at any time.** It never resubmits a running
+or succeeded pipeline. If the pipeline failed, the rerun prints the failed run's
+diagnostics and resubmits it once (attempt 2 of 2); completed preparation steps
+are reused. A second failure turns the hook red with the reason; fix the cause,
+delete the `sovereign-localbox-prepare` Run Command on LocalBox-Client, then rerun
+the hook. An active command from different content or a different event group is
+still never replaced.
+
+Before the hook or `Invoke-LocalBoxHostedAutomation` reads private results, it
+grants itself Storage Blob Data Contributor on the results container (as before)
+and then waits up to 15 minutes for that role to take effect, logging the wait
+once instead of printing a permission error for every attempt.
+
+The hook still fails (red) and blocks the event for genuine early failures: no
+LocalBox host capacity in any preferred region and size, a host deployment that
+fails again after the one automatic recovery described in
+[LocalBox host bootstrap failures](#localbox-host-bootstrap-failures), or a
+pipeline that fails within 15 minutes of submission.
+
 ### Timeouts and scheduling
 
-The ARM wait allows six hours per submitted capacity candidate, nested readiness eight hours, and the
-Managed Run Command twelve hours (with five additional minutes for host polling).
-These are independent ceilings, **not** expected durations. Confirm with the
-Console operator that its global-job limit accommodates the intended run; token
-refresh cannot prevent a platform-enforced job timeout. Subscription and
-participant jobs now start **after** this global readiness gate, rather than
-overlapping nested deployment.
+The ARM wait allows six hours per submitted capacity candidate. The LocalBox
+pipeline Run Command allows eight hours for the in-VM Azure Local build plus
+twelve hours for preparation and health tests (20 hours in total). These are
+independent ceilings, **not** expected durations. The Console job itself now ends
+after the host VM deployment and the pipeline handoff, so its global-job limit no
+longer has to cover the multi-hour LocalBox build. Subscription and participant
+jobs start after the hook returns and overlap the LocalBox build.
+
+Where the time goes in a cold deployment. Values marked *observed* come from the 26 and 27 December 2026 runs; the others are planning estimates from earlier test runs (for example TEST14 needed 3h46m of guest execution including the image import).
+
+| Stage | Typical duration | Runs in |
+| --- | --- | --- |
+| Shared Challenge 5/7 AKS | about 10 minutes (observed) | Console job |
+| LocalBox host VM (`localbox-*` ARM deployment) | about 15 minutes (observed) | Console job |
+| Azure Local build (upstream startup, base images, `localcluster-validate`, `localcluster-deploy`) | about 5 hours (observed) | LocalBox-Client |
+| AKS on Azure Local, proxy access, MetalLB | about 1 hour | LocalBox-Client |
+| Edge Marketplace VM image import (1.9 GB) | 2 to 13 hours (observed: about 1% per 8 minutes, which is about 13 hours) | LocalBox-Client |
+| Reference VM, MDE, update assessment, health tests | about 1 to 2 hours | LocalBox-Client |
+
+The image download speed depends on the Edge Marketplace and nested network
+path; the automation does not try to speed it up. Plan the event start so that
+Challenge 6 is scheduled late in the agenda or on the second day.
 
 The subsequent preparation script took **4 hours 24 minutes 26 seconds** in the
 TEST4 run reported on 25 October 2026, including reference-VM creation. This is
@@ -456,7 +532,9 @@ the original deployment stopped, so no competing deployment is submitted.
 Before every new candidate, the hook rereads the resource inventory:
 
 - If any VM exists in the LocalBox group, stop for organizer inspection rather
-  than resize/recreate it or change its immutable startup payload.
+  than resize/recreate it or change its immutable startup payload. The only
+  exception is the one automatic recovery of a host bootstrap failure described
+  in [LocalBox host bootstrap failures](#localbox-host-bootstrap-failures).
 - Existing networking/workspace and other regional resources must match the
   candidate region. Otherwise that region is skipped. Resource-group metadata
   alone does not pin the host region; fixed-registration staging storage is
@@ -485,6 +563,27 @@ was started. The next Console run remains pending.
 Re-import the updated content pack before retrying Console. A failed global
 stage correctly prevents shared and participant deployments; guest health tests
 cannot run until the host and nested infrastructure exist.
+
+#### LocalBox host bootstrap failures
+
+The upstream Jumpstart `Bootstrap` custom script extension on LocalBox-Client can
+fail on transient download errors, for example
+`Install-PSResource : Response returned status code package: Not Found` from the
+PowerShell Gallery (subscription 949, 27 December 2026). ARM often reports such a
+failure without operation details. The hook now reads the VM extension instance
+view and failed deployment operations and prints the real message (redacted and
+bounded) instead of `UnknownDeploymentFailure`.
+
+A host bootstrap failure is recovered automatically **once**, but only while
+Azure Local registration has not started: no Arc machines, Azure Local,
+Arc Resource Bridge, custom location or Kubernetes resources, and no
+`localcluster-*` deployment in `rg-localbox-shared`. The hook then deletes
+`rg-localbox-shared` and redeploys the host in the **same region and VM size**.
+The same rule applies when a rerun finds a host that failed this way earlier, so
+a transient start-up failure no longer needs manual resource group deletion.
+A second bootstrap failure fails the hook with the message. Any other existing
+VM, including one with a failed deployment for another reason or one where
+Azure Local registration has started, still blocks automatic changes as before.
 
 #### Guarded startup for new Client VMs
 
@@ -566,7 +665,10 @@ The guard replaces the recognized upstream base-VHD download/checksum block:
   upstream storage initialization is not safe to repeat blindly. Unsupported
   upstream template/script changes also fail explicitly rather than dropping protection.
 
-While neither `localcluster-validate` nor `localcluster-deploy` exists, Console
+While neither `localcluster-validate` nor `localcluster-deploy` exists, the
+hosted pipeline on LocalBox-Client reads `C:\LocalBox\SovereignStartup\state.json`
+directly and stops with the reported phase, code and message when the startup
+fails. The blocking `Invoke-LocalBoxHostedAutomation` path instead
 uses the read-only `sovereign-localbox-startup-watch` Managed Run Command.
 It verifies the startup identity and scope, then reports the failure phase, code
 and bounded diagnostic message (for example, `BaseImages`,
@@ -576,8 +678,14 @@ the gate; after a **two-minute monitoring grace period**, a Running report must
 have a live owner of the guarded startup mutex. The upstream script deliberately
 unregisters its scheduled task before desktop setup and final tests, so task
 registration is not used as process-liveness evidence. After the lock is released,
-the monitor rereads the report to handle completion between observations; absence
-of a terminal report remains a failure. Lock ownership alone never establishes
+the monitor rereads the report to handle completion between observations. The
+upstream logon script can exit without updating the report once it has handed
+Azure Local to ARM, which previously ended the watch as `StartupExited` although
+the cluster deployed fine. The watch now checks ARM with the Client's managed
+identity: a provisioned Azure Local cluster or a succeeded `localcluster-deploy`
+is reported as success (`AzureLocalDeployed`), a running `localcluster-deploy` is
+waited for, and anything else (including an unreadable ARM state) remains a
+`StartupExited` failure. Lock ownership alone never establishes
 startup success. Monitor failures include bounded, redacted underlying diagnostics
 using the same formatter as Console. Inspect the protected
 `C:\LocalBox\SovereignStartup\state.json` and the LocalBox startup logs.
@@ -651,10 +759,15 @@ interface`. It requires exactly one failed deployment-settings operation and
 recognized error details. Other validation failures, cancellation, deployment
 failures, unreadable diagnostics and ambiguous state still stop the job.
 
-The host submits the asynchronous Managed Run Command
-`sovereign-localbox-validation-retry` on LocalBox-Client. Keep
+In the hosted pipeline, the `sovereign-localbox-prepare` command runs
 [localbox-validation-retry.ps1](../../labautomation/localbox-validation-retry.ps1)
-in the imported `labautomation` directory.
+itself, in a child PowerShell 7 process on LocalBox-Client, and records the
+attempt in `C:\LocalBox\MicroHackAutomation\validation-retry.json` before starting
+it so a restarted run can never retry twice. The blocking
+`Invoke-LocalBoxHostedAutomation` path still submits the asynchronous Managed
+Run Command `sovereign-localbox-validation-retry`. Keep
+[localbox-validation-retry.ps1](../../labautomation/localbox-validation-retry.ps1)
+in the imported `labautomation` directory; it is packaged into the pipeline.
 
 Before using Azure CLI, the standalone Run Command refreshes its process PATH
 from the persisted machine/user paths, retaining existing entries. The VM agent

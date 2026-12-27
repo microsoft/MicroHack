@@ -27,7 +27,7 @@ Submit-TestLocalBox @PSBoundParameters
     function Get-AzRoleAssignment { param($ObjectId, $RoleDefinitionName, $RoleDefinitionId, $Scope) }
     function New-AzRoleAssignment { param($ObjectId, $RoleDefinitionName, $Scope) }
     function Wait-LocalBoxDeployment { param($ResourceGroupName, $DeploymentName) }
-    function Invoke-LocalBoxHostedAutomation { param($SubscriptionId, $ResourceGroupName, $AksAdminGroupObjectId, $Package) }
+    function Start-LocalBoxHostedAutomation { param($SubscriptionId, $ResourceGroupName, $AksAdminGroupObjectId, $Package) }
     function New-LocalBoxAutomationPackage {}
     function Invoke-MhhSharedPlatform { param($SubscriptionId, $PreferredLocation, $ParticipantObjectIds) }
     function Submit-TestLocalBox {
@@ -92,7 +92,7 @@ Describe 'Event-wide LocalBox orchestration' {
         Mock Get-AzRoleAssignment {}
         Mock New-AzRoleAssignment { $state.Assignments.Add(@{ User = $ObjectId; Role = $RoleDefinitionName; Scope = $Scope }) }
         Mock Wait-LocalBoxDeployment { $state.Events.Add('wait') }
-        Mock Invoke-LocalBoxHostedAutomation { $state.Events.Add('automation'); @{ ResultsUri = 'https://private/results' } }
+        Mock Start-LocalBoxHostedAutomation { $state.Events.Add('automation'); @{ State = 'Running'; RunId = 'run-1'; Attempt = 1; ResultsUri = 'https://private/results/run-1'; StatusUri = 'https://private/results/run-1/status.json'; CommandName = 'sovereign-localbox-prepare' } }
         Mock Submit-TestLocalBox {
             $state.Events.Add("deploy:$SubscriptionId")
             @{ DeploymentName = 'localbox-new'; ProvisioningState = 'Submitted' }
@@ -122,7 +122,7 @@ Describe 'Event-wide LocalBox orchestration' {
         ($result.HackboxCredential | Where-Object name -eq 'Shared AKS Cluster').value | Should -Be 'aks-sovereign-shared-12345678'
         ($result.HackboxCredential | Where-Object name -eq 'Shared AKS Resource Group ID').value | Should -Be "/subscriptions/$($state.Subscription)/resourceGroups/rg-sovereign-shared"
         ($result.HackboxCredential | Where-Object name -eq 'Shared AKS Status').value | Should -Be 'Ready for 2 of 2 participants'
-        Should -Invoke Invoke-LocalBoxHostedAutomation -Times 1 -Exactly -ParameterFilter {
+        Should -Invoke Start-LocalBoxHostedAutomation -Times 1 -Exactly -ParameterFilter {
             $SubscriptionId -eq $state.Subscription -and $ResourceGroupName -eq 'rg-localbox-shared' -and
             $AksAdminGroupObjectId -eq '30000000-0000-0000-0000-000000000001' -and $Package.Hash -eq 'validated'
         }
@@ -183,7 +183,7 @@ Describe 'Event-wide LocalBox orchestration' {
         Should -Invoke Submit-TestLocalBox -Times 2 -Exactly
         Should -Invoke Submit-TestLocalBox -Times 1 -Exactly -ParameterFilter { $VmSize -eq 'Standard_E32s_v5' -and $Location -eq 'spaincentral' }
         $state.Events[-1] | Should -Be 'automation'
-        Should -Invoke Invoke-LocalBoxHostedAutomation -Times 1 -Exactly
+        Should -Invoke Start-LocalBoxHostedAutomation -Times 1 -Exactly
     }
     It 'does not move partial regional infrastructure even when preferences are reordered' {
         Mock Get-AzResourceGroup { @{ ResourceId = $scope; ResourceGroupName = 'rg-localbox-shared' } }
@@ -201,7 +201,7 @@ Describe 'Event-wide LocalBox orchestration' {
         { & "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation @('spaincentral', 'swedencentral') -AllowedEntraUserIds $users } |
             Should -Throw '*capacity candidates exhausted*No resources were deleted*'
         Should -Invoke Submit-TestLocalBox -Times 2 -Exactly
-        Should -Invoke Invoke-LocalBoxHostedAutomation -Times 0
+        Should -Invoke Start-LocalBoxHostedAutomation -Times 0
     }
     It 'rechecks inventory after failure and never changes size when a VM appeared' {
         Mock Get-AzResourceGroup { @{ ResourceId = $scope; ResourceGroupName = 'rg-localbox-shared' } }
@@ -214,7 +214,7 @@ Describe 'Event-wide LocalBox orchestration' {
         { & "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation spaincentral -AllowedEntraUserIds $users } |
             Should -Throw '*VM already exists*'
         Should -Invoke Submit-TestLocalBox -Times 1 -Exactly
-        Should -Invoke Invoke-LocalBoxHostedAutomation -Times 0
+        Should -Invoke Start-LocalBoxHostedAutomation -Times 0
     }
     It 'handles capacity failure while resuming an active deployment without skipping the wait' {
         Mock Get-AzResourceGroup { @{ ResourceId = $scope; ResourceGroupName = 'rg-localbox-shared' } }
@@ -240,7 +240,7 @@ Describe 'Event-wide LocalBox orchestration' {
             'defender' { Mock Initialize-MhhHostedDefender { throw 'Test failure' } }
             'roles' { Mock Get-AzRoleAssignment { throw 'Test failure' } }
             'wait' { Mock Wait-LocalBoxDeployment { throw 'Test failure' } }
-            'automation' { Mock Invoke-LocalBoxHostedAutomation { throw 'Test failure' } }
+            'automation' { Mock Start-LocalBoxHostedAutomation { throw 'Test failure' } }
             'deploy' { Mock Submit-TestLocalBox { throw 'Test failure' } }
             'graph' { Mock az { $global:LASTEXITCODE = 1 } }
         }
@@ -262,6 +262,81 @@ Describe 'Event-wide LocalBox orchestration' {
         { & "$fixture/$Hook" -SubscriptionId 'wrong-subscription' -PreferredLocation spaincentral -AllowedEntraUserIds $users } | Should -Throw '*context must target*'
         Should -Invoke Register-TestProviders -Times 0
         Should -Invoke Submit-TestLocalBox -Times 0
+    }
+    It 'returns after the host deploys and hands LocalBox preparation to the Client without waiting for it' {
+        $result = @(& "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation spaincentral -AllowedEntraUserIds $users)
+        $state.Events -join ',' | Should -BeLike '*deploy:*,wait,automation'
+        Should -Invoke Start-LocalBoxHostedAutomation -Times 1 -Exactly
+        Should -Invoke Wait-LocalBoxDeployment -Times 1 -Exactly
+        ($result.HackboxCredential | Where-Object name -eq 'Shared LocalBox Status').value | Should -Be 'Preparing'
+        ($result.HackboxCredential | Where-Object name -eq 'Shared LocalBox Status').note | Should -BeLike '*Challenges 1 to 5 and 7*'
+        $check = $result.HackboxCredential | Where-Object name -eq 'Shared LocalBox Readiness Check'
+        $check.value | Should -BeLike "az vm run-command show --subscription $($state.Subscription) --resource-group rg-localbox-shared --vm-name LocalBox-Client --run-command-name sovereign-localbox-prepare*executionState*"
+        ($result.HackboxCredential | Where-Object name -eq 'Shared LocalBox Results').value | Should -Be 'https://private/results/run-1/status.json'
+        $result | ConvertTo-Json -Depth 10 | Should -Not -Match '[\u2013\u2014]'
+    }
+    It 'publishes Ready when an earlier pipeline run already succeeded' {
+        Mock Start-LocalBoxHostedAutomation { @{ State = 'Ready'; RunId = 'run-1'; Attempt = 1; ResultsUri = 'https://private/results/run-1'; StatusUri = 'https://private/results/run-1/status.json'; CommandName = 'sovereign-localbox-prepare' } }
+        $result = @(& "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation spaincentral -AllowedEntraUserIds $users)
+        ($result.HackboxCredential | Where-Object name -eq 'Shared LocalBox Status').value | Should -Be 'Ready'
+    }
+    Context 'Host bootstrap failure recovery' {
+        BeforeEach {
+            $bootstrapFailure = {
+                $exception = [InvalidOperationException]::new("LocalBox deployment '$DeploymentName' ended as Failed. [VMExtensionFailed] Install-PSResource : Response returned status code package: Not Found")
+                $exception.Data['LocalBoxCapacityFailure'] = $false
+                $exception.Data['LocalBoxHostBootstrapFailure'] = $true
+                $exception.Data['LocalBoxFailureDetail'] = '[VMExtensionFailed] Install-PSResource : Response returned status code package: Not Found'
+                throw $exception
+            }
+            Mock Invoke-LocalBoxHostRecovery { $state.Events.Add('recover'); [pscustomobject]@{ Recoverable = $true; Location = 'spaincentral'; VmSize = 'Standard_E32s_v6' } }
+        }
+        It 'deletes and redeploys once in the same region and size after a transient bootstrap failure' {
+            $waits = @{ Count = 0 }
+            Mock Wait-LocalBoxDeployment {
+                $waits.Count++
+                $state.Events.Add("wait:$($waits.Count)")
+                if ($waits.Count -eq 1) { & $bootstrapFailure }
+            }
+            & "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation @('spaincentral', 'swedencentral') -AllowedEntraUserIds $users 3>$null | Out-Null
+            Should -Invoke Invoke-LocalBoxHostRecovery -Times 1 -Exactly -ParameterFilter {
+                $ResourceGroupName -eq 'rg-localbox-shared' -and $FailureMessage -like '*Install-PSResource*Not Found*'
+            }
+            Should -Invoke Submit-TestLocalBox -Times 2 -Exactly -ParameterFilter { $Location -eq 'spaincentral' -and $VmSize -eq 'Standard_E32s_v6' }
+            Should -Invoke Submit-TestLocalBox -Times 0 -ParameterFilter { $Location -eq 'swedencentral' -or $VmSize -eq 'Standard_E32s_v5' }
+            $state.Events -join ',' | Should -BeLike '*wait:1,recover,deploy:*,wait:2,automation'
+        }
+        It 'fails with the real message after a second bootstrap failure and recovers only once' {
+            Mock Wait-LocalBoxDeployment { & $bootstrapFailure }
+            { & "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation spaincentral -AllowedEntraUserIds $users 3>$null } |
+                Should -Throw '*failed again after one automatic recovery*Install-PSResource*'
+            Should -Invoke Invoke-LocalBoxHostRecovery -Times 1 -Exactly
+            Should -Invoke Submit-TestLocalBox -Times 2 -Exactly
+            Should -Invoke Start-LocalBoxHostedAutomation -Times 0
+        }
+        It 'recovers a failed host found on rerun using the existing region and size' {
+            Mock Get-AzResourceGroup { @{ ResourceId = $scope; ResourceGroupName = 'rg-localbox-shared' } } -ParameterFilter { -not $state.Recovered }
+            Mock Invoke-LocalBoxHostRecovery { $state.Recovered = $true; [pscustomobject]@{ Recoverable = $true; Location = 'swedencentral'; VmSize = 'Standard_E32s_v5' } }
+            Mock Get-AzResourceGroupDeployment { @{ DeploymentName = 'localbox-failed'; ProvisioningState = 'Failed' } }
+            Mock Get-AzResource {
+                if (-not $state.Recovered) { @{ Name = 'LocalBox-Client'; ResourceType = 'Microsoft.Compute/virtualMachines'; Location = 'swedencentral' } }
+            }
+            Mock Get-LocalBoxHostFailureReport { [pscustomobject]@{ Message = '[VMExtensionFailed] Install-PSResource failed'; Bootstrap = $true; Capacity = $false } }
+            & "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation spaincentral -AllowedEntraUserIds $users 3>$null | Out-Null
+            Should -Invoke Invoke-LocalBoxHostRecovery -Times 1 -Exactly
+            Should -Invoke Submit-TestLocalBox -Times 1 -Exactly -ParameterFilter { $Location -eq 'swedencentral' -and $VmSize -eq 'Standard_E32s_v5' }
+            Should -Invoke Start-LocalBoxHostedAutomation -Times 1 -Exactly
+        }
+        It 'keeps blocking automatic changes for a failed host that is not a bootstrap failure' {
+            Mock Get-AzResourceGroup { @{ ResourceId = $scope; ResourceGroupName = 'rg-localbox-shared' } }
+            Mock Get-AzResourceGroupDeployment { @{ DeploymentName = 'localbox-failed'; ProvisioningState = 'Failed' } }
+            Mock Get-AzResource { @{ Name = 'LocalBox-Client'; ResourceType = 'Microsoft.Compute/virtualMachines'; Location = 'spaincentral' } }
+            Mock Get-LocalBoxHostFailureReport { [pscustomobject]@{ Message = '[OSProvisioningTimedOut] guest agent'; Bootstrap = $false; Capacity = $false } }
+            { & "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation spaincentral -AllowedEntraUserIds $users } |
+                Should -Throw '*VM already exists*OSProvisioningTimedOut*No VM was resized or deleted*'
+            Should -Invoke Invoke-LocalBoxHostRecovery -Times 0
+            Should -Invoke Submit-TestLocalBox -Times 0
+        }
     }
     It 'rejects invalid event participant IDs before provisioning' {
         { & "$fixture/global-event-deploy.ps1" -SubscriptionId $state.Subscription -PreferredLocation spaincentral -AllowedEntraUserIds @('invalid') } | Should -Throw '*valid event participant*'

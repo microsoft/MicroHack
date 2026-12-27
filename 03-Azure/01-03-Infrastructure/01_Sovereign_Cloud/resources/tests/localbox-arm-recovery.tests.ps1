@@ -144,3 +144,76 @@ Describe 'LocalBox asynchronous ARM failures' {
         Test-LocalBoxCapacityFailure $caught | Should -BeFalse
     }
 }
+
+Describe 'LocalBox host bootstrap failure detail and recovery' {
+    BeforeAll {
+        function Invoke-AzRestMethod { [CmdletBinding()] param($Path, $Method) }
+        function Get-AzResource { [CmdletBinding()] param($ResourceGroupName) }
+        function Get-AzResourceGroup { [CmdletBinding()] param() }
+        function Remove-AzResourceGroup { [CmdletBinding()] param($Name, [switch]$Force) }
+    }
+    BeforeEach {
+        Mock Update-MhhToken {}
+        Mock Write-Warning {}
+        Mock Start-Sleep {}
+        Mock Get-AzContext { @{ Subscription = @{ Id = 'test' } } }
+        Mock Get-AzResourceGroupDeployment { @{ ProvisioningState = 'Failed' } }
+        Mock Get-AzResourceGroupDeploymentOperation {}
+        $extensions = @{ value = @(
+            @{ name = 'Bootstrap'; properties = @{ provisioningState = 'Failed'; instanceView = @{
+                statuses = @(@{ code = 'ProvisioningState/failed/1'; level = 'Error'
+                    message = "Install-PSResource : Response returned status code package: Not Found. password=fixture-secret" })
+            } } }
+            @{ name = 'AzureMonitorWindowsAgent'; properties = @{ provisioningState = 'Succeeded'; instanceView = @{
+                statuses = @(@{ code = 'ProvisioningState/succeeded'; level = 'Info'; message = 'Enable succeeded' })
+            } } }
+        ) }
+        Mock Invoke-AzRestMethod {
+            if ($Path -like '*/extensions?*') { return @{ StatusCode = 200; Content = ($extensions | ConvertTo-Json -Depth 10) } }
+            @{ StatusCode = 200; Content = (@{ location = 'spaincentral'; properties = @{ hardwareProfile = @{ vmSize = 'Standard_E32s_v6' } } } | ConvertTo-Json -Depth 5) }
+        }
+        Mock Get-AzResource { @(@{ Name = 'LocalBox-Client'; ResourceType = 'Microsoft.Compute/virtualMachines' }, @{ Name = 'LocalBox-VNet'; ResourceType = 'Microsoft.Network/virtualNetworks' }) }
+        Mock Get-AzResourceGroup {}
+        Mock Remove-AzResourceGroup {}
+    }
+    It 'replaces UnknownDeploymentFailure with the host extension instance view message' {
+        $caught = $null
+        try { Wait-LocalBoxDeployment -ResourceGroupName 'shared' -DeploymentName 'localbox-test' }
+        catch { $caught = $_ }
+        $caught.Exception.Message | Should -BeLike "*ended as Failed*[[]VMExtensionFailed] Host VM extension 'Bootstrap' failed: Install-PSResource : Response returned status code package: Not Found*"
+        $caught.Exception.Message | Should -Not -Match 'UnknownDeploymentFailure|fixture-secret|AzureMonitorWindowsAgent'
+        Test-LocalBoxHostBootstrapFailure $caught | Should -BeTrue
+        Test-LocalBoxCapacityFailure $caught | Should -BeFalse
+    }
+    It 'does not classify a capacity failure as a bootstrap failure' {
+        Mock Get-AzResourceGroupDeploymentOperation {
+            @{ Properties = @{ ProvisioningState = 'Failed'; StatusMessage = @{ error = @{ code = 'SkuNotAvailable'; message = 'capacity' } } } }
+        }
+        $caught = $null
+        try { Wait-LocalBoxDeployment -ResourceGroupName 'shared' -DeploymentName 'localbox-test' }
+        catch { $caught = $_ }
+        Test-LocalBoxHostBootstrapFailure $caught | Should -BeFalse
+        Test-LocalBoxCapacityFailure $caught | Should -BeTrue
+        Should -Invoke Invoke-AzRestMethod -Times 0
+    }
+    It 'deletes the resource group and returns the existing region and size when registration never started' {
+        $plan = Invoke-LocalBoxHostRecovery -ResourceGroupName 'shared' -FailureMessage 'Install-PSResource failed'
+        $plan.Location | Should -Be 'spaincentral'
+        $plan.VmSize | Should -Be 'Standard_E32s_v6'
+        Should -Invoke Remove-AzResourceGroup -Times 1 -Exactly -ParameterFilter { $Name -eq 'shared' -and $Force }
+    }
+    It 'refuses automatic recovery once Azure Local registration has started (<Blocker>)' -TestCases @(
+        @{ Blocker = 'Microsoft.HybridCompute/machines' }; @{ Blocker = 'Microsoft.AzureStackHCI/clusters' }; @{ Blocker = 'localcluster-validate' }
+    ) {
+        param($Blocker)
+        if ($Blocker -like 'localcluster-*') {
+            Mock Get-AzResourceGroupDeployment { @(@{ DeploymentName = 'localbox-test'; ProvisioningState = 'Failed' }, @{ DeploymentName = $Blocker; ProvisioningState = 'Running' }) }
+        }
+        else {
+            Mock Get-AzResource { @(@{ Name = 'LocalBox-Client'; ResourceType = 'Microsoft.Compute/virtualMachines' }, @{ Name = 'AzLHOST1'; ResourceType = $Blocker }) }
+        }
+        { Invoke-LocalBoxHostRecovery -ResourceGroupName 'shared' -FailureMessage 'Install-PSResource failed' } |
+            Should -Throw '*Install-PSResource failed*Automatic recovery was not attempted*'
+        Should -Invoke Remove-AzResourceGroup -Times 0
+    }
+}

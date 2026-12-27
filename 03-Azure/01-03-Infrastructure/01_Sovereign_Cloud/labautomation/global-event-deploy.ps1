@@ -5,8 +5,12 @@ Deploys the event-wide shared platforms for Sovereign Cloud MicroHack labs.
 Runs once per event in the Console-selected lowest-GUID subscription, before
 shared subscription preparation. Deploys the shared Challenge 5/7 AKS platform
 first (shared-platform.ps1; a failure is reported but does not stop the event),
-then one LocalBox for Challenge 6. All event participants receive access and
-nonsecret discovery credentials. Participant VMs remain in their assigned scopes.
+then the LocalBox host for Challenge 6. The hook returns once the LocalBox host VM
+is deployed and the rest of the LocalBox pipeline (Azure Local build, preparation
+and health tests) runs as one asynchronous Run Command on LocalBox-Client, so the
+event can start while Challenge 6 is still being prepared. All event participants
+receive access and nonsecret discovery and readiness credentials. Participant VMs
+remain in their assigned scopes.
 For Microsoft-hosted environments only: assigns and verifies the MCAPS control-tag
 initiative and enables paid Defender for Servers P2 with Endpoint protection before
 deploying resources. Do not use this hook for BYOS setup.
@@ -151,16 +155,39 @@ if ($localBoxDeployment) {
         Wait-LocalBoxDeployment -ResourceGroupName $localBoxResourceGroupName -DeploymentName $localBoxDeployment.DeploymentName
     }
     catch {
-        if (-not (Test-LocalBoxCapacityFailure $_)) { throw }
-        Write-Warning $_.Exception.Message
+        if (Test-LocalBoxHostBootstrapFailure $_) {
+            Write-Warning "The resumed LocalBox host deployment failed during host bootstrap: $($_.Exception.Message)"
+        }
+        elseif (-not (Test-LocalBoxCapacityFailure $_)) { throw }
+        else { Write-Warning $_.Exception.Message }
         $localBoxDeployment = $null
     }
 }
 
 if (-not $localBoxDeployment) {
     $candidateFailures = [Collections.Generic.List[string]]::new()
+    $localBoxVmSizes = @('Standard_E32s_v6', 'Standard_E32s_v5')
+    $hostRecoveryUsed = $false
+    # A rerun after a transient host bootstrap failure finds the failed VM. Recover it once, in place, when
+    # Azure Local registration never started; every other existing VM still blocks automatic changes.
+    if ($resourceGroup) {
+        $failedClient = @(Get-AzResource -ResourceGroupName $localBoxResourceGroupName -ResourceType 'Microsoft.Compute/virtualMachines' -ErrorAction Stop |
+            Where-Object { $_.Name -eq 'LocalBox-Client' -and $_.ResourceType -eq 'Microsoft.Compute/virtualMachines' })
+        $lastHostDeployment = Get-AzResourceGroupDeployment -ResourceGroupName $localBoxResourceGroupName -ErrorAction Stop |
+            Where-Object { $_.DeploymentName -like 'localbox-*' } | Sort-Object Timestamp -Descending | Select-Object -First 1
+        if ($failedClient.Count -and $lastHostDeployment -and $lastHostDeployment.ProvisioningState -eq 'Failed') {
+            $report = Get-LocalBoxHostFailureReport -ResourceGroupName $localBoxResourceGroupName -DeploymentName $lastHostDeployment.DeploymentName
+            if (-not $report.Bootstrap -or $report.Capacity) {
+                throw "A VM already exists in $localBoxResourceGroupName and LocalBox deployment '$($lastHostDeployment.DeploymentName)' failed: $($report.Message) Automatic LocalBox SKU/region changes are blocked; inspect the failed deployment. No VM was resized or deleted."
+            }
+            $plan = Invoke-LocalBoxHostRecovery -ResourceGroupName $localBoxResourceGroupName -FailureMessage $report.Message
+            $hostRecoveryUsed = $true
+            $localBoxLocations = @($plan.Location)
+            $localBoxVmSizes = @($plan.VmSize)
+        }
+    }
     :locations foreach ($localBoxLocation in $localBoxLocations) {
-        foreach ($localBoxVmSize in @('Standard_E32s_v6', 'Standard_E32s_v5')) {
+        foreach ($localBoxVmSize in $localBoxVmSizes) {
             Update-MhhToken | Out-Null
             $existingGroup = Get-AzResourceGroup -ErrorAction Stop | Where-Object ResourceGroupName -eq $localBoxResourceGroupName
             $resources = if ($existingGroup) {
@@ -179,9 +206,9 @@ if (-not $localBoxDeployment) {
                 $candidateFailures.Add($message)
                 continue locations
             }
-            try {
+            $hostSubmission = {
                 Write-Host "Submitting shared LocalBox deployment in $localBoxLocation using $localBoxVmSize..." -ForegroundColor Cyan
-                $localBoxDeployment = & (Join-Path $PSScriptRoot 'deploy-localbox.ps1') `
+                $submitted = & (Join-Path $PSScriptRoot 'deploy-localbox.ps1') `
                     -SubscriptionId $SubscriptionId `
                     -ResourceGroupName $localBoxResourceGroupName `
                     -Location $localBoxLocation `
@@ -191,15 +218,31 @@ if (-not $localBoxDeployment) {
                     -UseConsoleCredentials `
                     -NoWait
 
-                if (-not $localBoxDeployment -or $localBoxDeployment.ProvisioningState -ne 'Submitted') {
+                if (-not $submitted -or $submitted.ProvisioningState -ne 'Submitted') {
                     throw "LocalBox deployment submission did not return the expected Submitted state."
                 }
-                Wait-LocalBoxDeployment -ResourceGroupName $localBoxResourceGroupName -DeploymentName $localBoxDeployment.DeploymentName
+                Wait-LocalBoxDeployment -ResourceGroupName $localBoxResourceGroupName -DeploymentName $submitted.DeploymentName
+                $submitted
+            }
+            try {
+                $localBoxDeployment = & $hostSubmission
                 break locations
             }
             catch {
-                if (-not (Test-LocalBoxCapacityFailure $_)) { throw }
-                $message = "$localBoxLocation/$localBoxVmSize : $(ConvertTo-LocalBoxDiagnosticText $_.Exception.Message 2000)"
+                $hostFailure = $_
+                if (-not $hostRecoveryUsed -and (Test-LocalBoxHostBootstrapFailure $hostFailure)) {
+                    $hostRecoveryUsed = $true
+                    $detail = $hostFailure.Exception.Data['LocalBoxFailureDetail']
+                    if (-not $detail) { $detail = $hostFailure.Exception.Message }
+                    Invoke-LocalBoxHostRecovery -ResourceGroupName $localBoxResourceGroupName -FailureMessage $detail | Out-Null
+                    try { $localBoxDeployment = & $hostSubmission }
+                    catch {
+                        throw "LocalBox host deployment in $localBoxLocation/$localBoxVmSize failed again after one automatic recovery. No further automatic recovery is attempted; inspect $localBoxResourceGroupName. $($_.Exception.Message)"
+                    }
+                    break locations
+                }
+                if (-not (Test-LocalBoxCapacityFailure $hostFailure)) { throw }
+                $message = "$localBoxLocation/$localBoxVmSize : $(ConvertTo-LocalBoxDiagnosticText $hostFailure.Exception.Message 2000)"
                 Write-Warning "LocalBox capacity candidate failed: $message"
                 $candidateFailures.Add($message)
                 $localBoxDeployment = $null
@@ -255,9 +298,21 @@ foreach ($participantObjectId in $participants) {
 }
 
 $groupId = ($groupCredentials.HackboxCredential | Where-Object name -eq 'Lab Group ObjectId').value
-$automation = Invoke-LocalBoxHostedAutomation -SubscriptionId $SubscriptionId -ResourceGroupName $localBoxResourceGroupName `
+# Hand the multi-hour remainder (Azure Local build, preparation, health tests) to one asynchronous Run Command
+# on LocalBox-Client so the event can start now. Challenge 6 opens when that command reports success.
+$automation = Start-LocalBoxHostedAutomation -SubscriptionId $SubscriptionId -ResourceGroupName $localBoxResourceGroupName `
     -AksAdminGroupObjectId $groupId -Package $localBoxAutomationPackage
-Write-Host "LocalBox preparation and health checks completed. Private results: $($automation.ResultsUri)"
+$readinessCommand = "az vm run-command show --subscription $SubscriptionId --resource-group $localBoxResourceGroupName --vm-name LocalBox-Client --run-command-name $($automation.CommandName) --instance-view --query instanceView.executionState --output tsv"
+if ($automation.State -eq 'Ready') {
+    Write-Host "LocalBox is ready. Private results: $($automation.ResultsUri)" -ForegroundColor Green
+    $localBoxStatus = 'Ready'
+    $localBoxStatusNote = 'Challenge 6 can start now. Preparation and health tests passed.'
+}
+else {
+    Write-Host "LocalBox host is deployed. Azure Local build, preparation and health tests continue on LocalBox-Client (run $($automation.RunId), attempt $($automation.Attempt)). Private results: $($automation.ResultsUri)" -ForegroundColor Green
+    $localBoxStatus = 'Preparing'
+    $localBoxStatusNote = 'Challenge 6 opens when the LocalBox readiness check shows Succeeded, typically 10 to 12 hours after the global deployment started (longer when the VM image download is slow). Start with Challenges 1 to 5 and 7.'
+}
 
 $groupCredentials
 @{ HackboxCredential = @{
@@ -277,6 +332,21 @@ $groupCredentials
         note = 'One Challenge 6 environment for the entire event; readiness is verified by the facilitator'
     }
 }
+@{ HackboxCredential = @{
+    name = 'Shared LocalBox Status'
+    value = $localBoxStatus
+    note = $localBoxStatusNote
+} }
+@{ HackboxCredential = @{
+    name = 'Shared LocalBox Readiness Check'
+    value = $readinessCommand
+    note = "Succeeded means LocalBox is ready for Challenge 6; Running means preparation continues; Failed means ask the facilitator. Portal: LocalBox-Client > Run command > $($automation.CommandName)."
+} }
+@{ HackboxCredential = @{
+    name = 'Shared LocalBox Results'
+    value = $automation.StatusUri
+    note = 'Facilitators: private status.json with the current phase and test results (Entra sign-in and Storage Blob Data access required)'
+} }
 if ($sharedPlatform) {
     @{ HackboxCredential = @{
         name = 'Shared AKS Cluster'

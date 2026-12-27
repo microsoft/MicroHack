@@ -95,6 +95,8 @@ function Set-LocalBoxPackageConfiguration {
         id: Microsoft.AzureDataStudio
         source: winget
 '@
+    # A Windows checkout (core.autocrlf) gives this script CRLF line endings; compare like with like.
+    $block = $block.Replace("`r`n", "`n")
     $pattern = '(?m)^' + [regex]::Escape($block) + '[ \t]*(?:\n|$)'
     $matches = [regex]::Matches($text, $pattern)
     if ($matches.Count -eq 0 -and $text -notmatch 'AzureDataStudio') { return }
